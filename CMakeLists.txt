@@ -319,6 +319,7 @@ enable_testing()
 # Add Google Test from external directory
 add_subdirectory(libs/imgproc)
 add_subdirectory(libs/segcore)
+add_subdirectory(libs/edgefit)
 add_subdirectory(external/googletest)
 
 # Add unit tests
