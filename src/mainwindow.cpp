@@ -139,8 +139,9 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionPaste, &QAction::triggered, this, &MainWindow::PastePolygon);
   connect(ui->actionDelete, &QAction::triggered, [this]() { ui->label->DeleteSelectedPolygon(); });
 
-  // Connect polygon canvas signal to auto-save
+  // Connect polygon canvas signal to auto-save and status update
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
+  connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::UpdateStatusBar);
   connect(ui->label, &PolygonCanvas::CurrentClassChanged, this, [this](int class_id) {
     current_class_id_ = class_id;
     UpdateStatusBar();
@@ -660,15 +661,10 @@ void MainWindow::LoadImageAtIndex(int index)
   std::string text = ReadFileAsString(labelPath);
   if (!text.empty())
   {
-    auto segs = segcore::NormalizedFormatToSegments(text, qimg.width(), qimg.height());
-    auto& anns = project_core_.GetAnnotations(current_artifact_id_);
-    for (auto& s : segs)
-    {
-      auto id = anns.BeginSegment(s.class_id);
-      for (auto& p : s.points)
-        anns.AddPoint(id, p);
-      anns.CommitSegment(id);
-    }
+    // Loaded labels are the baseline: they must not be undoable (Ctrl+Z right after
+    // opening an image would otherwise remove them and auto-save the loss).
+    project_core_.GetAnnotations(current_artifact_id_)
+        .LoadSegments(segcore::NormalizedFormatToSegments(text, qimg.width(), qimg.height()));
   }
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);

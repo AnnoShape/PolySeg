@@ -100,6 +100,91 @@ TEST_F(AnnotationSetTest, RemovePointShrinks)
   EXPECT_EQ(seg->points.size(), 3u);
 }
 
+TEST_F(AnnotationSetTest, RemovePointKeepsMinimalCommittedPolygon)
+{
+  SegmentId id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.AddPoint(id, {5, 10});
+  set_.CommitSegment(id);
+  set_.RemovePoint(id, 0);
+  const Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  EXPECT_EQ(seg->points.size(), 3u);
+}
+
+TEST_F(AnnotationSetTest, RemovePointWorksOnInProgressAndUndoes)
+{
+  SegmentId id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.RemovePoint(id, 0);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 1u);
+  EXPECT_EQ(set_.GetInProgress()->points[0].x, 10);
+
+  set_.Undo();
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 2u);
+  EXPECT_EQ(set_.GetInProgress()->points[0].x, 0);
+}
+
+TEST_F(AnnotationSetTest, LoadSegmentsIsNotUndoable)
+{
+  Segment loaded;
+  loaded.class_id = 2;
+  loaded.points = {{0, 0}, {10, 0}, {5, 10}};
+  set_.LoadSegments({loaded, loaded});
+  ASSERT_EQ(set_.GetSegments().size(), 2u);
+  EXPECT_NE(set_.GetSegments()[0].id, set_.GetSegments()[1].id);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 2);
+  EXPECT_FALSE(set_.CanUndo());
+}
+
+TEST_F(AnnotationSetTest, AddSegmentKeepsInProgressAndUndoesInOneStep)
+{
+  SegmentId drawing = set_.BeginSegment(0);
+  set_.AddPoint(drawing, {1, 1});
+
+  SegmentId added = set_.AddSegment(3, {{0, 0}, {10, 0}, {5, 10}});
+  ASSERT_NE(added, kInvalidSegmentId);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->id, drawing);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
+  ASSERT_NE(set_.GetSegment(added), nullptr);
+  EXPECT_EQ(set_.GetSegment(added)->class_id, 3);
+
+  set_.Undo();
+  EXPECT_EQ(set_.GetSegment(added), nullptr);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
+}
+
+TEST_F(AnnotationSetTest, AddSegmentRejectsDegeneratePolygon)
+{
+  EXPECT_EQ(set_.AddSegment(0, {{0, 0}, {10, 0}}), kInvalidSegmentId);
+  EXPECT_TRUE(set_.GetSegments().empty());
+}
+
+TEST_F(AnnotationSetTest, UndoDropsSelectionOfRemovedSegment)
+{
+  SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  set_.Undo();
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+}
+
+TEST_F(AnnotationSetTest, UndoDeleteRestoresSegmentUnselected)
+{
+  SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  set_.DeleteSegment(id);
+  set_.Undo();
+  const Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  EXPECT_FALSE(seg->selected);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+}
+
 TEST_F(AnnotationSetTest, InsertPointInsertsAtIndex)
 {
   SegmentId id = set_.BeginSegment(0);

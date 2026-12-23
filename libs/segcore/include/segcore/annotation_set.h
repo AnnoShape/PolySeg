@@ -20,7 +20,10 @@ class AnnotationSet : public IAnnotationSet
   void InsertPoint(SegmentId id, int index, Point2D p) override;
   void MovePoint(SegmentId id, int index, Point2D new_pos) override;
   void RemovePoint(SegmentId id, int index) override;
+  void ReplacePoints(const std::vector<PointsUpdate>& updates) override;
   bool CommitSegment(SegmentId id) override;
+  SegmentId AddSegment(int class_id, const std::vector<Point2D>& points) override;
+  void LoadSegments(const std::vector<Segment>& segments) override;
   void DeleteSegment(SegmentId id) override;
   void ClearAll() override;
 
@@ -47,6 +50,11 @@ class AnnotationSet : public IAnnotationSet
 
  private:
   Segment* FindSegment(SegmentId id);
+  // Committed segment or the in-progress one.
+  Segment* FindAnySegment(SegmentId id);
+  // Drops a selection that no longer refers to an existing segment and keeps
+  // Segment::selected in sync with selected_id_ (needed after undo/redo).
+  void SyncSelection();
 
   std::vector<Segment> segments_;
   Segment in_progress_;

@@ -23,7 +23,11 @@ class MockAnnotationSet : public segcore::IAnnotationSet
   MOCK_METHOD(void, InsertPoint, (segcore::SegmentId, int, segcore::Point2D), (override));
   MOCK_METHOD(void, MovePoint, (segcore::SegmentId, int, segcore::Point2D), (override));
   MOCK_METHOD(void, RemovePoint, (segcore::SegmentId, int), (override));
+  MOCK_METHOD(void, ReplacePoints, (const std::vector<segcore::PointsUpdate>&), (override));
   MOCK_METHOD(bool, CommitSegment, (segcore::SegmentId), (override));
+  MOCK_METHOD(segcore::SegmentId, AddSegment, (int, const std::vector<segcore::Point2D>&),
+              (override));
+  MOCK_METHOD(void, LoadSegments, (const std::vector<segcore::Segment>&), (override));
   MOCK_METHOD(void, DeleteSegment, (segcore::SegmentId), (override));
   MOCK_METHOD(void, ClearAll, (), (override));
   MOCK_METHOD(const segcore::Segment*, GetSegment, (segcore::SegmentId), (const, override));

@@ -408,20 +408,11 @@ void PolygonCanvas::LoadAnnotations(const QString& filepath, const QVector<QColo
   }
 
   class_colors_ = class_colors;
-  annotation_set_->ClearAll();
+  drawing_class_id_ = -1;
 
   std::string text = file.readAll().toStdString();
   auto segments = segcore::NormalizedFormatToSegments(text, img_size.width(), img_size.height());
-
-  for (const auto& seg : segments)
-  {
-    auto id = annotation_set_->BeginSegment(seg.class_id);
-    for (const auto& p : seg.points)
-    {
-      annotation_set_->AddPoint(id, p);
-    }
-    annotation_set_->CommitSegment(id);
-  }
+  annotation_set_->LoadSegments(segments);
 
   update();
   spdlog::info("Loaded {} polygons from: {}", segments.size(), filepath.toStdString());
@@ -438,13 +429,12 @@ void PolygonCanvas::ClearAllPolygons()
 void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPoint>& points, int class_id,
                                          const QColor&)
 {
-  if (points.size() < 3 || annotation_set_ == nullptr) return;
-  auto id = annotation_set_->BeginSegment(class_id);
-  for (const auto& p : points)
-  {
-    annotation_set_->AddPoint(id, qt_adapter::FromQPoint(p));
-  }
-  annotation_set_->CommitSegment(id);
+  if (points.size() < segcore::kMinPolygonPoints || annotation_set_ == nullptr) return;
+  // One undoable step that leaves a polygon the user is drawing untouched
+  std::vector<segcore::Point2D> pts;
+  pts.reserve(static_cast<size_t>(points.size()));
+  for (const auto& p : points) pts.push_back(qt_adapter::FromQPoint(p));
+  if (annotation_set_->AddSegment(class_id, pts) == segcore::kInvalidSegmentId) return;
   emit PolygonsChanged();
   repaint();
   spdlog::info("Added plugin polygon with {} points (class_id={})", points.size(), class_id);

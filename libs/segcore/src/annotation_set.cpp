@@ -152,15 +152,22 @@ void AnnotationSet::CancelInProgress()
 
 void AnnotationSet::RemovePoint(SegmentId id, int index)
 {
-  Segment* seg = FindSegment(id);
+  Segment* seg = FindAnySegment(id);
   if (!seg || index < 0 || index >= static_cast<int>(seg->points.size()))
+  {
+    return;
+  }
+  // A committed polygon must keep at least kMinPolygonPoints vertices: a smaller one would be
+  // dropped silently by the serializer while still being shown on the canvas.
+  const bool committed = !(has_in_progress_ && in_progress_.id == id);
+  if (committed && static_cast<int>(seg->points.size()) <= kMinPolygonPoints)
   {
     return;
   }
   Point2D removed = seg->points[index];
   undo_stack_.Push({[this, id, index, removed]()
                     {
-                      Segment* s = FindSegment(id);
+                      Segment* s = FindAnySegment(id);
                       if (s && index <= static_cast<int>(s->points.size()))
                       {
                         s->points.insert(s->points.begin() + index, removed);
@@ -168,12 +175,53 @@ void AnnotationSet::RemovePoint(SegmentId id, int index)
                     },
                     [this, id, index]()
                     {
-                      Segment* s = FindSegment(id);
+                      Segment* s = FindAnySegment(id);
                       if (s && index < static_cast<int>(s->points.size()))
                       {
                         s->points.erase(s->points.begin() + index);
                       }
                     }});
+}
+
+Segment* AnnotationSet::FindAnySegment(SegmentId id)
+{
+  if (has_in_progress_ && in_progress_.id == id)
+  {
+    return &in_progress_;
+  }
+  return FindSegment(id);
+}
+
+void AnnotationSet::ReplacePoints(const std::vector<PointsUpdate>& updates)
+{
+  std::vector<PointsUpdate> before;
+  std::vector<PointsUpdate> after;
+  for (const auto& u : updates)
+  {
+    Segment* seg = FindAnySegment(u.id);
+    if (!seg || seg->points == u.points)
+    {
+      continue;
+    }
+    before.push_back({u.id, seg->points});
+    after.push_back(u);
+  }
+  if (after.empty())
+  {
+    return;
+  }
+  auto apply = [this](const std::vector<PointsUpdate>& list)
+  {
+    for (const auto& u : list)
+    {
+      Segment* s = FindAnySegment(u.id);
+      if (s)
+      {
+        s->points = u.points;
+      }
+    }
+  };
+  undo_stack_.Push({[apply, before]() { apply(before); }, [apply, after]() { apply(after); }});
 }
 
 bool AnnotationSet::CommitSegment(SegmentId id)
@@ -182,7 +230,7 @@ bool AnnotationSet::CommitSegment(SegmentId id)
   {
     return false;
   }
-  if (static_cast<int>(in_progress_.points.size()) < 3)
+  if (static_cast<int>(in_progress_.points.size()) < kMinPolygonPoints)
   {
     return false;
   }
@@ -208,6 +256,50 @@ bool AnnotationSet::CommitSegment(SegmentId id)
          }
        }});
   return true;
+}
+
+SegmentId AnnotationSet::AddSegment(int class_id, const std::vector<Point2D>& points)
+{
+  if (static_cast<int>(points.size()) < kMinPolygonPoints)
+  {
+    return kInvalidSegmentId;
+  }
+  Segment seg;
+  seg.id = next_id_++;
+  seg.class_id = class_id;
+  seg.points = points;
+  undo_stack_.Push({[this, id = seg.id]()
+                    {
+                      segments_.erase(std::remove_if(segments_.begin(), segments_.end(),
+                                                     [id](const Segment& s) { return s.id == id; }),
+                                      segments_.end());
+                    },
+                    [this, seg]()
+                    {
+                      auto it = std::find_if(segments_.begin(), segments_.end(),
+                                             [&](const Segment& s) { return s.id == seg.id; });
+                      if (it == segments_.end())
+                      {
+                        segments_.push_back(seg);
+                      }
+                    }});
+  return seg.id;
+}
+
+void AnnotationSet::LoadSegments(const std::vector<Segment>& segments)
+{
+  segments_.clear();
+  for (const auto& loaded : segments)
+  {
+    Segment seg = loaded;
+    seg.id = next_id_++;
+    seg.selected = false;
+    segments_.push_back(std::move(seg));
+  }
+  in_progress_ = Segment{};
+  has_in_progress_ = false;
+  selected_id_ = kInvalidSegmentId;
+  undo_stack_.Clear();
 }
 
 void AnnotationSet::DeleteSegment(SegmentId id)
@@ -349,11 +441,25 @@ void AnnotationSet::SetClipboard(const Segment* segment)
 void AnnotationSet::Undo()
 {
   undo_stack_.Undo();
+  SyncSelection();
 }
 
 void AnnotationSet::Redo()
 {
   undo_stack_.Redo();
+  SyncSelection();
+}
+
+void AnnotationSet::SyncSelection()
+{
+  if (selected_id_ != kInvalidSegmentId && FindSegment(selected_id_) == nullptr)
+  {
+    selected_id_ = kInvalidSegmentId;
+  }
+  for (auto& seg : segments_)
+  {
+    seg.selected = (seg.id == selected_id_);
+  }
 }
 
 bool AnnotationSet::CanUndo() const
