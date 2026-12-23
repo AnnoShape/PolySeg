@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 
 #include "edgedetector.h"
 #include "logger.h"
@@ -193,6 +194,35 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   QPixmap pix = pixmap();
   if (!pix.isNull()) cursor_pos_ = ClampToImageBounds(cursor_pos_, pix.size());
 
+  bool ctrl  = ev->modifiers().testFlag(Qt::ControlModifier);
+  bool shift = ev->modifiers().testFlag(Qt::ShiftModifier);
+
+  snap_point_mode_ = ctrl && shift;
+  if (snap_point_mode_)
+  {
+    UpdateSnapHighlight();
+    ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
+    ctrl_delete_point_index_ = -1;
+    ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
+    ctrl_insert_point_a_ = -1;
+    ctrl_insert_point_b_ = -1;
+  }
+  else
+  {
+    snap_highlight_point_index_ = -1;
+    snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
+    if (ctrl && !shift)
+      UpdateCtrlHighlight();
+    else
+    {
+      ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
+      ctrl_delete_point_index_ = -1;
+      ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
+      ctrl_insert_point_a_ = -1;
+      ctrl_insert_point_b_ = -1;
+    }
+  }
+
   if (drag_segment_id_ != segcore::kInvalidSegmentId && !drag_active_ &&
       (ev->pos() - drag_press_pos_).manhattanLength() >= DRAG_START_DISTANCE)
   {
@@ -219,6 +249,40 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   // Only the left button starts a drag; other presses must not cancel one in progress
   if (ev->button() != Qt::LeftButton) return;
   ResetDrag();
+
+  bool ctrl  = ev->modifiers().testFlag(Qt::ControlModifier);
+  bool shift = ev->modifiers().testFlag(Qt::ShiftModifier);
+
+  if (ctrl && shift)
+  {
+    const segcore::Segment* seg = nullptr;
+    segcore::SegmentId seg_id = segcore::kInvalidSegmentId;
+
+    const auto* ip = annotation_set_->GetInProgress();
+    if (ip != nullptr)
+    {
+      seg = ip;
+      seg_id = ip->id;
+    }
+    else
+    {
+      auto sel_id = annotation_set_->GetSelectedSegmentId();
+      if (sel_id != segcore::kInvalidSegmentId)
+      {
+        seg = annotation_set_->GetSegment(sel_id);
+        seg_id = sel_id;
+      }
+    }
+
+    if (seg != nullptr && !seg->points.empty())
+    {
+      int idx = FindNearestPointIndex(*seg, pos);
+      annotation_set_->MovePoint(seg_id, idx, qt_adapter::FromQPoint(pos));
+      emit PolygonsChanged();
+      repaint();
+    }
+    return;
+  }
 
   float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
 
@@ -325,6 +389,10 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   }
 
   bool ctrl = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+  bool shift = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
+
+  // Ctrl+Shift+Click is fully handled on press (move nearest point)
+  if (ctrl && shift) return;
 
   // Ctrl+Click on selected segment: insert point on nearest edge
   if (ctrl)
@@ -641,6 +709,124 @@ bool PolygonCanvas::HasClipboard() const
   return annotation_set_ != nullptr && annotation_set_->HasClipboard();
 }
 
+void PolygonCanvas::UpdateSnapHighlight()
+{
+  if (annotation_set_ == nullptr)
+  {
+    snap_highlight_point_index_ = -1;
+    snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
+    return;
+  }
+
+  const segcore::Segment* seg = nullptr;
+  segcore::SegmentId seg_id = segcore::kInvalidSegmentId;
+
+  const auto* ip = annotation_set_->GetInProgress();
+  if (ip != nullptr)
+  {
+    seg = ip;
+    seg_id = ip->id;
+  }
+  else
+  {
+    auto sel_id = annotation_set_->GetSelectedSegmentId();
+    if (sel_id != segcore::kInvalidSegmentId)
+    {
+      seg = annotation_set_->GetSegment(sel_id);
+      seg_id = sel_id;
+    }
+  }
+
+  if (seg == nullptr || seg->points.empty())
+  {
+    snap_highlight_point_index_ = -1;
+    snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
+    return;
+  }
+
+  snap_highlight_segment_id_ = seg_id;
+  snap_highlight_point_index_ = FindNearestPointIndex(*seg, cursor_pos_);
+}
+
+void PolygonCanvas::UpdateCtrlHighlight()
+{
+  ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
+  ctrl_delete_point_index_ = -1;
+  ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
+  ctrl_insert_point_a_ = -1;
+  ctrl_insert_point_b_ = -1;
+
+  if (annotation_set_ == nullptr) return;
+
+  float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
+
+  // Check in-progress segment first (matching mousePressEvent drag priority)
+  const auto* ip = annotation_set_->GetInProgress();
+  if (ip != nullptr)
+  {
+    for (int i = 0; i < static_cast<int>(ip->points.size()); ++i)
+    {
+      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i)]),
+                              cursor_pos_, tolerance))
+      {
+        ctrl_delete_segment_id_ = ip->id;
+        ctrl_delete_point_index_ = i;
+        return;
+      }
+    }
+  }
+
+  auto sel_id = annotation_set_->GetSelectedSegmentId();
+  if (sel_id == segcore::kInvalidSegmentId) return;
+  const auto* seg = annotation_set_->GetSegment(sel_id);
+  if (seg == nullptr) return;
+
+  // Check selected segment for nearby point (delete). A minimal polygon cannot lose a vertex,
+  // so no delete highlight is shown for it.
+  for (int i = 0; i < static_cast<int>(seg->points.size()); ++i)
+  {
+    if (IsPointNearPosition(qt_adapter::ToQPoint(seg->points[static_cast<size_t>(i)]),
+                            cursor_pos_, tolerance))
+    {
+      if (static_cast<int>(seg->points.size()) > segcore::kMinPolygonPoints)
+      {
+        ctrl_delete_segment_id_ = sel_id;
+        ctrl_delete_point_index_ = i;
+      }
+      return;
+    }
+  }
+
+  // No nearby point: show insert edge highlight
+  if (static_cast<int>(seg->points.size()) >= 2)
+  {
+    int n = static_cast<int>(seg->points.size());
+    int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPoint(cursor_pos_));
+    ctrl_insert_segment_id_ = sel_id;
+    ctrl_insert_point_a_ = (idx - 1 + n) % n;
+    ctrl_insert_point_b_ = idx % n;
+  }
+}
+
+int PolygonCanvas::FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const
+{
+  int nearest = 0;
+  float min_dist_sq = std::numeric_limits<float>::max();
+  for (int i = 0; i < static_cast<int>(seg.points.size()); ++i)
+  {
+    QPoint p = qt_adapter::ToQPoint(seg.points[static_cast<size_t>(i)]);
+    float dx = static_cast<float>(p.x() - pos.x());
+    float dy = static_cast<float>(p.y() - pos.y());
+    float dist_sq = dx * dx + dy * dy;
+    if (dist_sq < min_dist_sq)
+    {
+      min_dist_sq = dist_sq;
+      nearest = i;
+    }
+  }
+  return nearest;
+}
+
 bool PolygonCanvas::IsPointNearPosition(const QPoint& point, const QPoint& position,
                                         float tolerance) const
 {
@@ -751,6 +937,41 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     }
     painter.setPen(QPen(color.darker(120), line_width));
     painter.drawLine(DisplayPoint(seg, 0), DisplayPoint(seg, n - 1));
+
+    if (snap_highlight_segment_id_ == seg.id && snap_highlight_point_index_ >= 0
+        && snap_highlight_point_index_ < static_cast<int>(seg.points.size()))
+    {
+      QPoint sp = qt_adapter::ToQPoint(
+          seg.points[static_cast<size_t>(snap_highlight_point_index_)]) * scalar_;
+      painter.setPen(QPen(Qt::yellow, 2));
+      painter.setBrush(Qt::NoBrush);
+      painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
+    }
+
+    if (ctrl_delete_segment_id_ == seg.id && ctrl_delete_point_index_ >= 0
+        && ctrl_delete_point_index_ < static_cast<int>(seg.points.size()))
+    {
+      QPoint sp = qt_adapter::ToQPoint(
+          seg.points[static_cast<size_t>(ctrl_delete_point_index_)]) * scalar_;
+      painter.setPen(QPen(Qt::red, 2));
+      painter.setBrush(Qt::NoBrush);
+      painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
+    }
+
+    if (ctrl_insert_segment_id_ == seg.id && ctrl_insert_point_a_ >= 0
+        && ctrl_insert_point_b_ >= 0
+        && ctrl_insert_point_a_ < static_cast<int>(seg.points.size())
+        && ctrl_insert_point_b_ < static_cast<int>(seg.points.size()))
+    {
+      painter.setPen(QPen(QColor(0, 200, 0), 2));
+      painter.setBrush(Qt::NoBrush);
+      QPoint pa = qt_adapter::ToQPoint(
+          seg.points[static_cast<size_t>(ctrl_insert_point_a_)]) * scalar_;
+      QPoint pb = qt_adapter::ToQPoint(
+          seg.points[static_cast<size_t>(ctrl_insert_point_b_)]) * scalar_;
+      painter.drawEllipse(pa, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
+      painter.drawEllipse(pb, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
+    }
   }
 }
 
@@ -780,6 +1001,26 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
 
   painter.setPen(QPen(color.darker(), LINE_WIDTH));
   painter.drawLine(DisplayPoint(*ip, 0), DisplayPoint(*ip, n - 1));
+
+  if (snap_highlight_segment_id_ == ip->id && snap_highlight_point_index_ >= 0
+      && snap_highlight_point_index_ < static_cast<int>(ip->points.size()))
+  {
+    QPoint sp = qt_adapter::ToQPoint(
+        ip->points[static_cast<size_t>(snap_highlight_point_index_)]) * scalar_;
+    painter.setPen(QPen(Qt::yellow, 2));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
+  }
+
+  if (ctrl_delete_segment_id_ == ip->id && ctrl_delete_point_index_ >= 0
+      && ctrl_delete_point_index_ < static_cast<int>(ip->points.size()))
+  {
+    QPoint sp = qt_adapter::ToQPoint(
+        ip->points[static_cast<size_t>(ctrl_delete_point_index_)]) * scalar_;
+    painter.setPen(QPen(Qt::red, 2));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
+  }
 }
 
 // ---------------------------------------------------------------------------

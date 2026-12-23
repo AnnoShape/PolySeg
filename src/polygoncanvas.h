@@ -126,6 +126,9 @@ class PolygonCanvas : public QLabel
   QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
+  void UpdateSnapHighlight();
+  void UpdateCtrlHighlight();
+  int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
 
   bool AnyEdgeAssistModeOn() const;
   void PrepareEdgeAssist();
@@ -174,6 +177,16 @@ class PolygonCanvas : public QLabel
 
   QPoint cursor_pos_;
   float scalar_ = 1.0f;
+
+  bool snap_point_mode_ = false;
+  int snap_highlight_point_index_ = -1;
+  segcore::SegmentId snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
+
+  segcore::SegmentId ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
+  int ctrl_delete_point_index_ = -1;
+  segcore::SegmentId ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
+  int ctrl_insert_point_a_ = -1;
+  int ctrl_insert_point_b_ = -1;
 
   EdgeDetector::Result edges_;
   bool snap_to_edges_ = false;
