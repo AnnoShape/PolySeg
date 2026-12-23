@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 
+#include <QApplication>
 #include <QBrush>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -133,6 +134,10 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
           &PolygonCanvas::SetGradientSnapEnabled);
   connect(ui->actionLiveWire, &QAction::toggled, ui->label, &PolygonCanvas::SetLiveWireEnabled);
+  connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
+          [this]() { FitPolygonsToEdges(true); });
+  connect(ui->actionFitAllToEdges, &QAction::triggered, this,
+          [this]() { FitPolygonsToEdges(false); });
   connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
           &MainWindow::ShowEdgeAssistSettings);
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
@@ -1240,6 +1245,63 @@ void MainWindow::ShowProjectSettings()
   }
 }
 
+void MainWindow::FitPolygonsToEdges(bool selected_only)
+{
+  PolygonCanvas* canvas = ui->label;
+  if (!canvas->GetEdgeAssist().HasImage() || canvas->GetAnnotationSet() == nullptr)
+  {
+    QMessageBox::information(this, "Fit to Edges", "Load an image first.");
+    return;
+  }
+  if (canvas->GetAnnotationSet()->GetInProgress() != nullptr)
+  {
+    QMessageBox::information(this, "Fit to Edges",
+                             "Finish (Enter) or cancel (Esc) the polygon being drawn first.");
+    return;
+  }
+  if (selected_only &&
+      canvas->GetAnnotationSet()->GetSelectedSegmentId() == segcore::kInvalidSegmentId)
+  {
+    QMessageBox::information(this, "Fit to Edges",
+                             "Select a polygon first, or use Fit All Polygons to Edges.");
+    return;
+  }
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  PolygonCanvas::FitProposal proposal = canvas->ComputeFitProposal(selected_only, false);
+  QApplication::restoreOverrideCursor();
+  if (proposal.IsEmpty())
+  {
+    QMessageBox::information(this, "Fit to Edges", "No polygons to fit.");
+    return;
+  }
+
+  QString label_path;
+  if (!project_directory_.isEmpty() && !current_image_path_.isEmpty())
+    label_path = "labels/" + QFileInfo(current_image_path_).completeBaseName() + ".txt";
+
+  EdgeFitPreviewDialog dialog(
+      canvas->GetPixmap().toImage(),
+      [canvas](const QRect& roi, float scale)
+      { return canvas->GetEdgeAssist().RenderIsotherms(roi, scale); },
+      proposal.before,
+      [canvas, selected_only](bool snap_vertices)
+      { return canvas->ComputeFitProposal(selected_only, snap_vertices).after; },
+      label_path, this);
+  dialog.resize(1000, 800);
+  if (dialog.exec() != QDialog::Accepted)
+  {
+    statusBar()->showMessage("Fit to edges cancelled - annotations unchanged", 3000);
+    canvas->update();
+    return;
+  }
+
+  proposal.after = dialog.GetAfter();
+  canvas->ApplyFitProposal(proposal);
+  statusBar()->showMessage(
+      QString("Fitted %1 polygon(s) to edges (Ctrl+Z to undo)").arg(proposal.ids.size()), 5000);
+}
+
 void MainWindow::ShowEdgeAssistSettings()
 {
   PolygonCanvas* canvas = ui->label;
@@ -1644,6 +1706,7 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Ctrl+G</b></td><td>Snap vertices to thermal edge (toggle)</td></tr>
 <tr><td><b>Shift+Click / Shift+Drag</b></td><td>Snap this vertex (inverts the toggle for one click)</td></tr>
 <tr><td><b>Ctrl+W</b></td><td>Livewire edges between vertices (toggle)</td></tr>
+<tr><td><b>Ctrl+Shift+F</b></td><td>Fit selected polygon to edges (preview, undoable)</td></tr>
 </table>
 
 <h3>Classes</h3>
@@ -1787,6 +1850,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
   action_map["Livewire Edges"] = ui->actionLiveWire;
+  action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)

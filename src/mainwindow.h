@@ -76,6 +76,7 @@ class MainWindow : public QMainWindow
   void ShowProjectStatistics();
 
   // Edge assist (thermal edges)
+  void FitPolygonsToEdges(bool selected_only);
   void ShowEdgeAssistSettings();
 
   // Edit operations

@@ -1065,3 +1065,33 @@ void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
     painter.restore();
   }
 }
+
+PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
+                                                             bool snap_vertices)
+{
+  FitProposal proposal;
+  if (annotation_set_ == nullptr || !edge_assist_.HasImage()) return proposal;
+  if (!edge_assist_.EnsureField()) return proposal;
+
+  const auto sel_id = annotation_set_->GetSelectedSegmentId();
+  for (const auto& seg : annotation_set_->GetSegments())
+  {
+    if (selected_only && seg.id != sel_id) continue;
+    if (seg.points.size() < 3) continue;
+    proposal.ids.push_back(seg.id);
+    proposal.before.push_back(seg.points);
+    proposal.after.push_back(edge_assist_.FitPolygon(seg.points, snap_vertices));
+  }
+  return proposal;
+}
+
+void PolygonCanvas::ApplyFitProposal(const FitProposal& proposal)
+{
+  if (annotation_set_ == nullptr || proposal.IsEmpty()) return;
+  std::vector<segcore::PointsUpdate> updates;
+  for (size_t i = 0; i < proposal.ids.size(); ++i)
+    updates.push_back({proposal.ids[i], proposal.after[i]});
+  annotation_set_->ReplacePoints(updates);
+  emit PolygonsChanged();
+  repaint();
+}

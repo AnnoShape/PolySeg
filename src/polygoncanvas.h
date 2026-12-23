@@ -85,6 +85,19 @@ class PolygonCanvas : public QLabel
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
 
+  struct FitProposal
+  {
+    std::vector<segcore::SegmentId> ids;
+    std::vector<std::vector<segcore::Point2D>> before;
+    std::vector<std::vector<segcore::Point2D>> after;
+    bool IsEmpty() const { return ids.empty(); }
+  };
+  // Proposes edge-fitted versions of the selected polygon (or all polygons).
+  // Does not modify annotations.
+  FitProposal ComputeFitProposal(bool selected_only, bool snap_vertices);
+  // Applies a proposal as one undoable step.
+  void ApplyFitProposal(const FitProposal& proposal);
+
  signals:
   void PolygonsChanged();
   void CurrentClassChanged(int class_id);

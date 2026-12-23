@@ -124,6 +124,9 @@
     <addaction name="actionGradientSnap"/>
     <addaction name="actionLiveWire"/>
     <addaction name="separator"/>
+    <addaction name="actionFitSelectedToEdges"/>
+    <addaction name="actionFitAllToEdges"/>
+    <addaction name="separator"/>
     <addaction name="actionEdgeAssistSettings"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
@@ -418,6 +421,25 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+W</string>
+   </property>
+  </action>
+  <action name="actionFitSelectedToEdges">
+   <property name="text">
+    <string>Fit Selected Polygon to Edges...</string>
+   </property>
+   <property name="toolTip">
+    <string>Re-trace the selected polygon along thermal edges, with before/after preview (Ctrl+Shift+F)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+F</string>
+   </property>
+  </action>
+  <action name="actionFitAllToEdges">
+   <property name="text">
+    <string>Fit All Polygons to Edges...</string>
+   </property>
+   <property name="toolTip">
+    <string>Re-trace all polygons of the current image along thermal edges, with preview</string>
    </property>
   </action>
   <action name="actionEdgeAssistSettings">

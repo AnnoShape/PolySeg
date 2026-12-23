@@ -2,13 +2,19 @@
 #define EDGEASSISTDIALOGS_H
 
 #include <QDialog>
+#include <QImage>
+
+#include <functional>
+#include <vector>
 
 #include "edgeassist.h"
+#include <segcore/types.h>
 
 class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class QRadioButton;
 class QSpinBox;
 
 class EdgeAssistSettingsDialog : public QDialog
@@ -49,6 +55,46 @@ class EdgeAssistSettingsDialog : public QDialog
   QCheckBox* scale_with_image_;
   QSpinBox* reference_width_;
   QLabel* effective_;
+};
+
+// Before/after preview for "Fit polygon to edges". The caller supplies a
+// function that recomputes the proposal (e.g. when "snap vertices" is toggled).
+class EdgeFitPreviewDialog : public QDialog
+{
+  Q_OBJECT
+
+ public:
+  using Polygons = std::vector<std::vector<segcore::Point2D>>;
+  using RecomputeFn = std::function<Polygons(bool snap_vertices)>;
+  // Renders the isotherms of an image region at the given zoom (region top-left at 0, 0).
+  using IsothermFn = std::function<QImage(const QRect& roi, float scale)>;
+
+  EdgeFitPreviewDialog(const QImage& image, IsothermFn isotherms, const Polygons& before,
+                       RecomputeFn recompute, const QString& target_file,
+                       QWidget* parent = nullptr);
+  const Polygons& GetAfter() const { return after_; }
+  bool SnapVertices() const;
+
+ private:
+  void Recompute();
+  void Render();
+
+  QImage image_;
+  IsothermFn isotherm_fn_;
+  QImage isotherms_;
+  Polygons before_;
+  Polygons after_;
+  RecomputeFn recompute_;
+  QRect roi_;
+  int zoom_ = 1;
+
+  QLabel* view_;
+  QLabel* stats_;
+  QRadioButton* show_before_;
+  QRadioButton* show_after_;
+  QRadioButton* show_both_;
+  QCheckBox* show_isotherms_;
+  QCheckBox* snap_vertices_;
 };
 
 #endif  // EDGEASSISTDIALOGS_H
