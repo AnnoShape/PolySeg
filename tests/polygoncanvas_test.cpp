@@ -2,12 +2,17 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QPixmap>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QTest>
 
 #include "polygoncanvas.h"
 #include <segcore/annotation_set.h>
 #include <segcore/iannotation_set.h>
+#include <segcore/normalized_format_serializer.h>
 #include <segcore/segment.h>
 #include <segcore/types.h>
 
@@ -475,6 +480,83 @@ TEST_F(PolygonCanvasTest, CanRedoDelegatesToMock)
   canvas_->SetAnnotationSet(&mock_);
   EXPECT_CALL(mock_, CanRedo()).WillOnce(testing::Return(false));
   EXPECT_FALSE(canvas_->CanRedo());
+}
+
+namespace
+{
+
+QByteArray ReadAll(const QString& path)
+{
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly)) return {};
+  return f.readAll();
+}
+
+}  // namespace
+
+TEST_F(PolygonCanvasTest, ExportWithoutAnnotationSetFails)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  QString error;
+  EXPECT_FALSE(canvas_->ExportAnnotations(dir.filePath("a.txt"), 0, &error));
+  EXPECT_FALSE(error.isEmpty());
+  EXPECT_FALSE(QFile::exists(dir.filePath("a.txt")));
+}
+
+TEST_F(PolygonCanvasTest, ExportWithoutImageFails)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  canvas_->SetAnnotationSet(&mock_);
+  QString error;
+  EXPECT_FALSE(canvas_->ExportAnnotations(dir.filePath("a.txt"), 0, &error));
+  EXPECT_FALSE(error.isEmpty());
+  EXPECT_FALSE(QFile::exists(dir.filePath("a.txt")));
+}
+
+TEST_F(PolygonCanvasTest, ExportWritesNormalizedFormatByteForByte)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("a.txt");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write("stale content that is longer than the new label file ...............\n");
+  }
+
+  segcore::Segment seg;
+  seg.class_id = 2;
+  seg.points = {{10, 20}, {80, 20}, {80, 60}};
+  std::vector<segcore::Segment> segments{seg};
+  ON_CALL(mock_, GetSegments()).WillByDefault(testing::ReturnRef(segments));
+
+  QPixmap pixmap(100, 80);
+  pixmap.fill(Qt::black);
+  canvas_->setPixmap(pixmap);
+  canvas_->SetAnnotationSet(&mock_);
+
+  QString error;
+  ASSERT_TRUE(canvas_->ExportAnnotations(path, 0, &error)) << error.toStdString();
+  EXPECT_EQ(ReadAll(path),
+            QByteArray::fromStdString(segcore::SegmentsToNormalizedFormat(segments, 100, 80)));
+  EXPECT_EQ(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{"a.txt"});
+}
+
+TEST_F(PolygonCanvasTest, ExportFailureReportsError)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  QPixmap pixmap(100, 80);
+  pixmap.fill(Qt::black);
+  canvas_->setPixmap(pixmap);
+  canvas_->SetAnnotationSet(&mock_);
+
+  const QString path = dir.filePath("missing/a.txt");
+  QString error;
+  EXPECT_FALSE(canvas_->ExportAnnotations(path, 0, &error));
+  EXPECT_TRUE(error.contains(path)) << error.toStdString();
 }
 
 int main(int argc, char** argv)
