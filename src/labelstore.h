@@ -41,8 +41,8 @@ class LabelStore
   enum class PromoteResult
   {
     kNoMeta,    // nothing to promote, no file was touched
-    kPromoted,  // .meta renamed to .txt
-    kFailed     // rename failed (any previous .txt has already been removed)
+    kPromoted,  // .txt now holds the .meta content, .meta removed
+    kFailed     // reading .meta or writing .txt failed; both files are unchanged
   };
 
   // Aggregates computed by ComputeStatistics().
@@ -73,17 +73,20 @@ class LabelStore
 
   // Raw label text; empty when the file is missing or cannot be read.
   std::string ReadLabelText(const QString& image) const;
-  // Writes the label text. Empty text deletes the label file (an image without
-  // polygons has no label file); otherwise the labels directory is created on
-  // demand.
-  void WriteLabelText(const QString& image, const std::string& text) const;
+  // Writes the label text atomically (see atomicfile.h): readers never see a
+  // truncated file and a failed write keeps the previous label. Empty text
+  // deletes the label file (an image without polygons has no label file);
+  // otherwise the labels directory is created on demand. Returns false on
+  // failure; `error`, when given, receives the reason.
+  bool WriteLabelText(const QString& image, const std::string& text,
+                      QString* error = nullptr) const;
 
   // Parsed labels in pixel coordinates of a `width` x `height` image. Returns
   // std::nullopt when there is no label file or it is empty.
   std::optional<std::vector<segcore::Segment>> ReadLabels(const QString& image, int width,
                                                           int height) const;
-  void WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
-                   int height) const;
+  bool WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
+                   int height, QString* error = nullptr) const;
 
   // Review convention (baseName).
   QString MetaPath(const QString& image) const;
@@ -94,8 +97,12 @@ class LabelStore
   // detections are waiting in a .meta file.
   bool IsUnreviewed(const QString& image) const;
 
-  // Replaces the approved label with the .meta file.
-  PromoteResult PromoteMetaToApproved(const QString& image) const;
+  // Replaces the approved label with the content of the .meta file. The .txt is
+  // replaced atomically first and the .meta is removed only afterwards, so at
+  // every moment at least one of the two files holds the annotations. If the
+  // .meta cannot be removed after a successful write the result is still
+  // kPromoted (the image counts as approved; the stale .meta is harmless).
+  PromoteResult PromoteMetaToApproved(const QString& image, QString* error = nullptr) const;
   // Removes the .meta file. Returns true when a .meta file existed.
   bool DeleteMeta(const QString& image) const;
 

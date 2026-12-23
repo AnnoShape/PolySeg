@@ -7,6 +7,8 @@
 
 #include <segcore/normalized_format_serializer.h>
 
+#include "atomicfile.h"
+
 LabelStore::LabelStore(const QString& project_directory) : project_directory_(project_directory) {}
 
 void LabelStore::SetProjectDirectory(const QString& project_directory)
@@ -46,21 +48,27 @@ std::string LabelStore::ReadLabelText(const QString& image) const
   return f.readAll().toStdString();
 }
 
-void LabelStore::WriteLabelText(const QString& image, const std::string& text) const
+bool LabelStore::WriteLabelText(const QString& image, const std::string& text,
+                                QString* error) const
 {
   const QString path = LabelPath(image);
   if (text.empty())
   {
-    QFile::remove(path);
-    return;
+    if (!QFile::exists(path) || QFile::remove(path)) return true;
+    if (error != nullptr) *error = QString("Cannot remove empty label file %1").arg(path);
+    return false;
   }
 
   const QString labels_dir = LabelsDirectory();
   QDir dir;
-  if (!dir.exists(labels_dir)) dir.mkpath(labels_dir);
+  if (!dir.exists(labels_dir) && !dir.mkpath(labels_dir))
+  {
+    if (error != nullptr) *error = QString("Cannot create labels directory %1").arg(labels_dir);
+    return false;
+  }
 
-  QFile f(path);
-  if (f.open(QIODevice::WriteOnly | QIODevice::Text)) f.write(QByteArray::fromStdString(text));
+  return atomicfile::WriteFile(path, QByteArray::fromStdString(text), atomicfile::Mode::kText,
+                               error);
 }
 
 std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(const QString& image,
@@ -71,10 +79,10 @@ std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(const QStrin
   return segcore::NormalizedFormatToSegments(text, width, height);
 }
 
-void LabelStore::WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments,
-                             int width, int height) const
+bool LabelStore::WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments,
+                             int width, int height, QString* error) const
 {
-  WriteLabelText(image, segcore::SegmentsToNormalizedFormat(segments, width, height));
+  return WriteLabelText(image, segcore::SegmentsToNormalizedFormat(segments, width, height), error);
 }
 
 QString LabelStore::MetaPath(const QString& image) const
@@ -102,16 +110,32 @@ bool LabelStore::IsUnreviewed(const QString& image) const
   return !HasApprovedLabel(image);
 }
 
-LabelStore::PromoteResult LabelStore::PromoteMetaToApproved(const QString& image) const
+LabelStore::PromoteResult LabelStore::PromoteMetaToApproved(const QString& image,
+                                                            QString* error) const
 {
   const QString meta_path = MetaPath(image);
   const QString label_path = ApprovedLabelPath(image);
 
   if (!QFile::exists(meta_path)) return PromoteResult::kNoMeta;
 
-  if (QFile::exists(label_path)) QFile::remove(label_path);
+  // Copy instead of rename: QFile::rename() refuses to overwrite, and removing
+  // the old .txt first would open a window in which a crash loses it.
+  QFile meta(meta_path);
+  if (!meta.open(QIODevice::ReadOnly))
+  {
+    if (error != nullptr)
+      *error = QString("Cannot read %1: %2").arg(meta_path, meta.errorString());
+    return PromoteResult::kFailed;
+  }
+  const QByteArray content = meta.readAll();
+  meta.close();
 
-  return QFile::rename(meta_path, label_path) ? PromoteResult::kPromoted : PromoteResult::kFailed;
+  // Binary mode: the .meta bytes are copied unchanged.
+  if (!atomicfile::WriteFile(label_path, content, atomicfile::Mode::kBinary, error))
+    return PromoteResult::kFailed;
+
+  QFile::remove(meta_path);
+  return PromoteResult::kPromoted;
 }
 
 bool LabelStore::DeleteMeta(const QString& image) const
