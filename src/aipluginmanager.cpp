@@ -92,24 +92,26 @@ bool AIPluginManager::IsPluginAvailable() const
   return QFile::exists(script);
 }
 
-QString AIPluginManager::BuildPluginCommand(const QString& args_template,
-                                            const QMap<QString, QString>& variables) const
-{
-  QString result = args_template;
-
-  // Replace all {variable} placeholders with actual values
-  for (auto it = variables.begin(); it != variables.end(); ++it)
-  {
-    QString placeholder = "{" + it.key() + "}";
-    result.replace(placeholder, it.value());
-  }
-
-  return result;
-}
-
-void AIPluginManager::ExecutePluginCommand(const QString& command, const QStringList& args)
+plugincommand::Invocation AIPluginManager::BuildInvocation(const QString& args_template,
+                                                           const QMap<QString, QString>& variables)
 {
   const PluginConfig& plugin = project_config_->GetPluginConfig();
+  const QString notice = plugincommand::IgnoredEnvSetupNotice(plugin.env_setup);
+  if (!notice.isEmpty())
+  {
+    spdlog::warn("{}", notice.toStdString());
+    emit StatusMessage(notice, 10000);
+  }
+  return plugincommand::Build(plugin, args_template, variables, project_directory_);
+}
+
+void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invocation)
+{
+  if (!invocation.IsValid())
+  {
+    QMessageBox::critical(nullptr, "Plugin Error", invocation.error);
+    return;
+  }
 
   QProcess process;
   process.setProcessChannelMode(QProcess::MergedChannels);
@@ -121,39 +123,14 @@ void AIPluginManager::ExecutePluginCommand(const QString& command, const QString
     spdlog::info("Working directory: {}", project_directory_.toStdString());
   }
 
-  QString full_command = command;
-  QStringList full_args = args;
-
-  // If env_setup is provided, wrap the command in a shell with env setup
-  if (!plugin.env_setup.isEmpty())
-  {
-    // Build shell command: env_setup && command args...
-    QString shell_command = plugin.env_setup + " && " + command;
-    for (const QString& arg : args)
-    {
-      shell_command += " " + arg;
-    }
-
-    full_command = "bash";
-    full_args = QStringList() << "-c" << shell_command;
-
-    spdlog::info("Executing with env setup: bash -c \"{}\"", shell_command.toStdString());
-  }
-  else
-  {
-    QString cmd_str = command;
-    for (const QString& arg : args)
-    {
-      cmd_str += " " + arg;
-    }
-    spdlog::info("Executing: {}", cmd_str.toStdString());
-  }
-
-  process.start(full_command, full_args);
+  spdlog::info("Executing: {}", plugincommand::FormatForLog(invocation).toStdString());
+  process.start(invocation.program, invocation.arguments);
 
   if (!process.waitForStarted())
   {
-    QMessageBox::critical(nullptr, "Plugin Error", "Failed to start plugin command:\n" + command);
+    QMessageBox::critical(
+        nullptr, "Plugin Error",
+        "Failed to start plugin command:\n" + invocation.program + "\n\n" + process.errorString());
     return;
   }
 
@@ -410,22 +387,7 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     vars[it.key()] = it.value();
   }
 
-  // Build command arguments
-  QString args_string = BuildPluginCommand(plugin.detect_args, vars);
-  QStringList args;
-
-  // Resolve script path
-  QString script = plugin.script_path;
-  if (!script.startsWith("/"))
-  {
-    script = project_directory_ + "/" + script;
-  }
-  args.append(script);
-
-  // Add parsed arguments
-  args.append(args_string.split(" ", Qt::SkipEmptyParts));
-
-  ExecutePluginCommand(plugin.command, args);
+  ExecutePluginCommand(BuildInvocation(plugin.detect_args, vars));
 }
 
 bool AIPluginManager::WriteDataYaml(QString* error) const
@@ -536,20 +498,12 @@ void AIPluginManager::RunTrainModel()
   vars["val_count"] = QString::number(project_config_->GetValCount());
   vars["test_count"] = QString::number(project_config_->GetTestCount());
 
-  // Build command arguments
-  QString args_string = BuildPluginCommand(plugin.train_args, vars);
-  QStringList args;
-
-  // Resolve script path
-  QString script = plugin.script_path;
-  if (!script.startsWith("/"))
+  const plugincommand::Invocation invocation = BuildInvocation(plugin.train_args, vars);
+  if (!invocation.IsValid())
   {
-    script = project_directory_ + "/" + script;
+    QMessageBox::critical(nullptr, "Plugin Error", invocation.error);
+    return;
   }
-  args.append(script);
-
-  // Add parsed arguments
-  args.append(args_string.split(" ", Qt::SkipEmptyParts));
 
   QMessageBox::StandardButton reply = QMessageBox::question(
       nullptr, "Start Training",
@@ -670,41 +624,14 @@ void AIPluginManager::RunTrainModel()
           });
 
   // Start process
-  QString full_command = plugin.command;
-  QStringList full_args = args;
-
-  // If env_setup is provided, wrap the command in a shell with env setup
-  if (!plugin.env_setup.isEmpty())
-  {
-    // Build shell command: env_setup && command args...
-    QString shell_command = plugin.env_setup + " && " + plugin.command;
-    for (const QString& arg : args)
-    {
-      shell_command += " " + arg;
-    }
-
-    full_command = "bash";
-    full_args = QStringList() << "-c" << shell_command;
-
-    spdlog::info("Executing training with env setup: bash -c \"{}\"",
-                 shell_command.toStdString());
-  }
-  else
-  {
-    QString cmd_str = plugin.command;
-    for (const QString& arg : args)
-    {
-      cmd_str += " " + arg;
-    }
-    spdlog::info("Executing: {}", cmd_str.toStdString());
-  }
-
-  training_process_->start(full_command, full_args);
+  spdlog::info("Executing training: {}", plugincommand::FormatForLog(invocation).toStdString());
+  training_process_->start(invocation.program, invocation.arguments);
 
   if (!training_process_->waitForStarted())
   {
     QMessageBox::critical(nullptr, "Plugin Error",
-                          "Failed to start training command:\n" + plugin.command);
+                          "Failed to start training command:\n" + invocation.program + "\n\n" +
+                              training_process_->errorString());
     training_process_->deleteLater();
     training_process_ = nullptr;
     return;
@@ -827,43 +754,23 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     vars[it.key()] = it.value();
   }
 
-  // Build command arguments
-  QString args_string = BuildPluginCommand(plugin.detect_args, vars);
-  QStringList args;
-
-  // Resolve script path
-  QString script = plugin.script_path;
-  if (!script.startsWith("/"))
+  const plugincommand::Invocation invocation = BuildInvocation(plugin.detect_args, vars);
+  if (!invocation.IsValid())
   {
-    script = project_directory_ + "/" + script;
+    spdlog::error("{}", invocation.error.toStdString());
+    return;
   }
-  args.append(script);
-  args.append(args_string.split(" ", Qt::SkipEmptyParts));
 
   // Execute plugin
   QProcess process;
   process.setProcessChannelMode(QProcess::MergedChannels);
-
-  spdlog::info("Batch detect: {}", image_path.toStdString());
-
-  QString full_command = plugin.command;
-  QStringList full_args = args;
-
-  // If env_setup is provided, wrap the command in a shell with env setup
-  if (!plugin.env_setup.isEmpty())
+  if (!project_directory_.isEmpty())
   {
-    // Build shell command: env_setup && command args...
-    QString shell_command = plugin.env_setup + " && " + plugin.command;
-    for (const QString& arg : args)
-    {
-      shell_command += " " + arg;
-    }
-
-    full_command = "bash";
-    full_args = QStringList() << "-c" << shell_command;
+    process.setWorkingDirectory(project_directory_);
   }
 
-  process.start(full_command, full_args);
+  spdlog::info("Batch detect: {}", plugincommand::FormatForLog(invocation).toStdString());
+  process.start(invocation.program, invocation.arguments);
 
   if (!process.waitForStarted())
   {
