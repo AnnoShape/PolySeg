@@ -303,11 +303,12 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
       return;
     }
 
-    // Plain click on a vertex of the polygon being drawn is ignored (a duplicate point would be
-    // added otherwise).
+    // Plain click on a vertex of the polygon being drawn: the first vertex closes it,
+    // any other vertex is ignored (a duplicate point would be added otherwise).
     const segcore::Segment* ip = annotation_set_->GetInProgress();
     if (ip != nullptr && ip->id == seg_id)
     {
+      if (index == 0) FinishCurrentPolygon();
       return;
     }
     // Plain click on a vertex of the selected polygon: regular click handling below

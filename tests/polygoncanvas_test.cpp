@@ -139,6 +139,22 @@ TEST_F(PolygonCanvasTest, ClickOnVertexWithoutMoveDoesNotMovePoint)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(50, 20));
 }
 
+TEST_F(PolygonCanvasTest, ClickOnFirstVertexWhileDrawingCommitsPolygon)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegment(segcore::SegmentId{1})).WillOnce(testing::Return(true));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(11, 21));
+}
+
 TEST_F(PolygonCanvasTest, RightClickNearVertexCommitsInsteadOfDragging)
 {
   canvas_->SetAnnotationSet(&mock_);
