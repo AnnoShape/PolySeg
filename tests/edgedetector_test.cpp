@@ -180,6 +180,20 @@ TEST(EdgeDetectorTest, ColourImageIsConvertedToGrey)
   EXPECT_GT(EdgeCount(r), 0);
 }
 
+TEST(EdgeDetectorTest, ImagesSmallerThanKernelHaveNoEdges)
+{
+  for (const QSize size : {QSize(1, 1), QSize(2, 2), QSize(1, 40), QSize(40, 2), QSize(4, 4)})
+  {
+    const EdgeDetector::Result r = EdgeDetector::Detect(
+        MakeGray(size.width(), size.height(), [](int x, int y) { return (x + y) % 2 ? 255 : 0; }));
+    ASSERT_TRUE(r.isValid()) << size.width() << "x" << size.height();
+    EXPECT_EQ(r.width, size.width());
+    EXPECT_EQ(r.height, size.height());
+    EXPECT_EQ(EdgeCount(r), 0);
+    EXPECT_EQ(r.overlay.size(), size);
+  }
+}
+
 // --- SnapToEdge ---------------------------------------------------------------------------------
 
 EdgeDetector::Result MakeEdges(int w, int h, const std::function<bool(int x, int y)>& fn)
