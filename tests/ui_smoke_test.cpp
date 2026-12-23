@@ -796,6 +796,26 @@ TEST(ConfigurationPageTest, DisablesDevicesThatWereNotDetected)
   EXPECT_TRUE(Child<QRadioButton>(page, "device_cpu_radio_")->isEnabled());
 }
 
+TEST(ConfigurationPageTest, RestoresAndStoresValues)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetConfidenceThreshold(0.29);
+  wizard.SetNmsIouThreshold(0.57);
+  wizard.SetDeviceMode("cpu");
+  auto* page = wizard.page(Page_Configuration);
+
+  page->initializePage();
+  EXPECT_EQ(Child<QSlider>(page, "confidence_slider_")->value(), 29);
+  EXPECT_EQ(Child<QSlider>(page, "nms_slider_")->value(), 57);
+  EXPECT_TRUE(Child<QRadioButton>(page, "device_cpu_radio_")->isChecked());
+
+  Child<QSpinBox>(page, "image_size_spin_")->setValue(512);
+  EXPECT_TRUE(page->validatePage());
+  EXPECT_DOUBLE_EQ(wizard.GetConfidenceThreshold(), 0.29);
+  EXPECT_DOUBLE_EQ(wizard.GetNmsIouThreshold(), 0.57);
+  EXPECT_EQ(wizard.GetCustomSettings().value("image_size"), "512");
+}
+
 TEST(DownloadPageTest, IncompleteUntilInitializedWithoutDownload)
 {
   PluginWizard wizard(nullptr, "/tmp/project");

@@ -59,11 +59,12 @@ void ConfigurationPage::UpdateDeviceAvailability()
 void ConfigurationPage::initializePage()
 {
   // Restore previous values
-  int confidence_val = static_cast<int>(wizard_->GetConfidenceThreshold() * 100);
+  // Round, not truncate: 0.29 * 100 is 28.999... and would lose a step on every visit.
+  int confidence_val = qRound(wizard_->GetConfidenceThreshold() * 100);
   ui_->confidence_slider_->setValue(confidence_val);
   OnConfidenceSliderChanged(confidence_val);
 
-  int nms_val = static_cast<int>(wizard_->GetNmsIouThreshold() * 100);
+  int nms_val = qRound(wizard_->GetNmsIouThreshold() * 100);
   ui_->nms_slider_->setValue(nms_val);
   OnNmsSliderChanged(nms_val);
 
