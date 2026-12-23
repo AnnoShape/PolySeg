@@ -1093,6 +1093,8 @@ void MainWindow::CreateNewProject()
   {
     QMessageBox::critical(this, "Save Failed",
                           "The project file could not be written.\n\n" + last_save_error_);
+    // Do not open (or add to recent projects) a project without a project file.
+    return;
   }
 
   // Open new project in a new window
