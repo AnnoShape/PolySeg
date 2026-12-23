@@ -132,3 +132,37 @@ TEST(YoloSerializerTest, RoundTripStableAcrossMultipleCycles)
     }
   }
 }
+
+TEST(YoloDeserializerTest, SkipsLineWithNonFiniteCoordinate)
+{
+  const std::string text =
+      "0 0.1 0.2 nan 0.4 0.5 0.6\n"
+      "0 0.1 0.2 0.3 inf 0.5 0.6\n"
+      "0 0.1 0.2 0.3 -infinity 0.5 0.6\n"
+      "1 0.1 0.2 0.3 0.4 0.5 0.6\n";
+  auto segs = NormalizedFormatToSegments(text, 100, 100);
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].class_id, 1);
+  EXPECT_EQ(segs[0].id, 1u);
+}
+
+TEST(YoloDeserializerTest, SkipsLineWithPartiallyNumericToken)
+{
+  const std::string text =
+      "0 0.1 0.2 0,3 0.4 0.5 0.6\n"
+      "0 0.1 0.2 0.3abc 0.4 0.5 0.6\n"
+      "0x 0.1 0.2 0.3 0.4 0.5 0.6\n"
+      "2 0.1 0.2 0.3 0.4 0.5 0.6\n";
+  auto segs = NormalizedFormatToSegments(text, 100, 100);
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].class_id, 2);
+}
+
+TEST(YoloDeserializerTest, AcceptsLeadingPlusAndExponent)
+{
+  auto segs = NormalizedFormatToSegments("+4 +0.1 2e-1 0.3 0.4 0.5 0.6\n", 100, 100);
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].class_id, 4);
+  EXPECT_EQ(segs[0].points[0].x, 10);
+  EXPECT_EQ(segs[0].points[0].y, 20);
+}

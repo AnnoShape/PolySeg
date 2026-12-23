@@ -1,11 +1,40 @@
 #include <segcore/normalized_format_serializer.h>
 
+#include <charconv>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
+#include <system_error>
 
 namespace segcore
 {
+
+namespace
+{
+
+// Parses a whole token as a number independently of the C locale. std::stod
+// follows LC_NUMERIC, which Qt sets from the environment: with a decimal-comma
+// locale "0.164062" silently parsed as 0 and the next save overwrote the file.
+// A leading '+' is accepted for compatibility with the previous parser.
+template <typename T>
+bool ParseToken(const std::string& token, T& value)
+{
+  const char* begin = token.data();
+  const char* end = token.data() + token.size();
+  if (begin != end && *begin == '+')
+  {
+    ++begin;
+  }
+  const auto [ptr, ec] = std::from_chars(begin, end, value);
+  return ec == std::errc() && ptr == end;
+}
+
+bool ParseCoordinate(const std::string& token, double& value)
+{
+  return ParseToken(token, value) && std::isfinite(value);
+}
+
+}  // namespace
 
 std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h)
 {
@@ -50,23 +79,30 @@ std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, 
     {
       continue;
     }
-    try
-    {
-      Segment seg;
-      seg.id = next_id++;
-      seg.class_id = std::stoi(tokens[0]);
-      for (size_t i = 1; i + 1 < tokens.size(); i += 2)
-      {
-        double nx = std::stod(tokens[i]);
-        double ny = std::stod(tokens[i + 1]);
-        seg.points.push_back({static_cast<int>(std::round(nx * w)), static_cast<int>(std::round(ny * h))});
-      }
-      result.push_back(std::move(seg));
-    }
-    catch (const std::exception&)
+    Segment seg;
+    if (!ParseToken(tokens[0], seg.class_id))
     {
       continue;
     }
+    bool valid = true;
+    for (size_t i = 1; i + 1 < tokens.size(); i += 2)
+    {
+      double nx = 0.0;
+      double ny = 0.0;
+      if (!ParseCoordinate(tokens[i], nx) || !ParseCoordinate(tokens[i + 1], ny))
+      {
+        valid = false;
+        break;
+      }
+      seg.points.push_back(
+          {static_cast<int>(std::round(nx * w)), static_cast<int>(std::round(ny * h))});
+    }
+    if (!valid)
+    {
+      continue;
+    }
+    seg.id = next_id++;
+    result.push_back(std::move(seg));
   }
   return result;
 }
