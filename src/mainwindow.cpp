@@ -45,6 +45,7 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "atomicfile.h"
+#include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -230,6 +231,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionKeyboardShortcuts, &QAction::triggered, this,
           &MainWindow::ShowKeyboardShortcuts);
   connect(ui->actionEditShortcuts, &QAction::triggered, this, &MainWindow::EditShortcuts);
+  connect(ui->actionShowClassGuideline, &QAction::triggered, this,
+          &MainWindow::ToggleClassGuideline);
   connect(ui->actionAbout, &QAction::triggered, this, &MainWindow::ShowAboutDialog);
 
   // Image navigation keys are routed through a single application-wide filter (see
@@ -1680,6 +1683,33 @@ void MainWindow::UpdateStatusBar()
   {
     status_right_->setText("Select 1-9 key to activate class");
   }
+  RefreshClassGuideline();
+}
+
+void MainWindow::RefreshClassGuideline()
+{
+  constexpr int kTooltipImageWidth = 160;
+  status_right_->setToolTip(ClassGuidelineWindow::GuidelineHtml(
+      project_config_, project_directory_, current_class_id_, kTooltipImageWidth));
+  if (guideline_window_ != nullptr && guideline_window_->isVisible())
+  {
+    guideline_window_->ShowClass(project_config_, project_directory_, current_class_id_);
+  }
+}
+
+void MainWindow::ToggleClassGuideline()
+{
+  if (guideline_window_ != nullptr && guideline_window_->isVisible())
+  {
+    guideline_window_->hide();
+    return;
+  }
+  if (guideline_window_ == nullptr)
+  {
+    guideline_window_ = new ClassGuidelineWindow(this);
+    guideline_window_->move(mapToGlobal(QPoint(width() - guideline_window_->width() - 20, 80)));
+  }
+  guideline_window_->ShowClass(project_config_, project_directory_, current_class_id_);
 }
 
 QString MainWindow::GetProjectStatistics() const
@@ -1933,6 +1963,7 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td width='30%'><b>Tab</b></td><td>Next Class</td></tr>
 <tr><td><b>Shift+Tab</b></td><td>Previous Class</td></tr>
 <tr><td><b>1-9</b></td><td>Quick Select Class (first 9 classes)</td></tr>
+<tr><td><b>F2</b></td><td>Show/hide the guideline of the current class</td></tr>
 </table>
 
 </body>
@@ -2073,6 +2104,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Approve & Save"] = ui->actionApproveAnnotations;
   action_map["Reject & Clear"] = ui->actionRejectAnnotations;
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
+  action_map["Class Guideline"] = ui->actionShowClassGuideline;
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
   action_map["Livewire Edges"] = ui->actionLiveWire;

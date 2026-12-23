@@ -19,6 +19,7 @@ class QLabel;
 QT_END_NAMESPACE
 
 class AIPluginManager;
+class ClassGuidelineWindow;
 
 class MainWindow : public QMainWindow
 {
@@ -104,6 +105,9 @@ class MainWindow : public QMainWindow
   void CopyPolygon();
   void PastePolygon();
 
+  // Class guideline window (F2): shows/hides the guideline of the current class
+  void ToggleClassGuideline();
+
   // Help
   void ShowKeyboardShortcuts();
   void ShowAboutDialog();
@@ -133,6 +137,8 @@ class MainWindow : public QMainWindow
   // so that it can never point at a stale project.
   LabelStore Labels() const { return LabelStore(project_directory_); }
   QVector<QColor> BuildClassColorTable() const;
+  // Guideline of the current class: status bar tooltip and open guideline window.
+  void RefreshClassGuideline();
 
   Ui::MainWindow* ui;
   QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar
@@ -162,6 +168,9 @@ class MainWindow : public QMainWindow
 
   // AI Plugin Manager
   AIPluginManager* ai_plugin_manager_;
+
+  // Non-modal guideline window, created on first use
+  ClassGuidelineWindow* guideline_window_ = nullptr;
 
   segcore::Project project_core_;
   segcore::ArtifactId current_artifact_id_ = segcore::kInvalidArtifactId;

@@ -74,6 +74,7 @@ set(POLYSEG_SOURCES
     src/pythonenvironmentmanager.cpp
     src/settingstabbase.cpp
     src/projectsettingstab.cpp
+    src/classguidelinewindow.cpp
     src/aimodelsettingstab.cpp
     src/importexportsettingstab.cpp
     src/settingsdialog.cpp
@@ -116,6 +117,7 @@ set(POLYSEG_HEADERS
     src/pythonenvironmentmanager.h
     src/settingstabbase.h
     src/projectsettingstab.h
+    src/classguidelinewindow.h
     src/aimodelsettingstab.h
     src/importexportsettingstab.h
     src/settingsdialog.h

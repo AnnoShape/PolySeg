@@ -1,8 +1,6 @@
 // Class guideline widgets (PS-021): ProjectSettingsTab editing and the
 // guideline window. Needs a QApplication; runs with the offscreen platform.
 
-#include "projectsettingstab.h"
-
 #include <gtest/gtest.h>
 
 #include <QApplication>
@@ -16,7 +14,9 @@
 #include <QTemporaryDir>
 
 #include "classguidelines.h"
+#include "classguidelinewindow.h"
 #include "projectconfig.h"
+#include "projectsettingstab.h"
 
 namespace
 {
@@ -137,6 +137,45 @@ TEST_F(ProjectSettingsTabGuidelineTest, NoProjectDirectoryRefusesImages)
   tab.SelectClassRow(0);
   EXPECT_EQ(tab.AddExampleImages({MakeImage("a.png")}).size(), 1);
   EXPECT_TRUE(config_.GetClasses()[0].example_images.isEmpty());
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowShowsCurrentClassWithoutFocus)
+{
+  const int leg_id = config_.GetClasses()[0].id;
+  ProjectClass* leg = config_.GetClass(leg_id);
+  leg->description = "Lower limb <b>only</b>";
+  leg->example_images = {"missing.png", "../outside.png"};
+
+  ClassGuidelineWindow window;
+  window.ShowClass(config_, project_.path(), leg_id);
+  EXPECT_TRUE(window.isVisible());
+  EXPECT_TRUE(window.testAttribute(Qt::WA_ShowWithoutActivating));
+  EXPECT_TRUE(window.windowFlags().testFlag(Qt::Tool));
+  EXPECT_TRUE(window.Html().contains("Lower limb &lt;b&gt;only&lt;/b&gt;"));
+  // Missing and escaping example paths are not rendered.
+  EXPECT_FALSE(window.Html().contains("<img"));
+
+  window.ShowClass(config_, project_.path(), config_.GetClasses()[1].id);
+  EXPECT_TRUE(window.Html().contains("<b>arm</b>"));
+  EXPECT_TRUE(window.Html().contains("No guideline"));
+
+  window.ShowClass(config_, project_.path(), 999);
+  EXPECT_TRUE(window.Html().contains("No class selected"));
+  EXPECT_TRUE(ClassGuidelineWindow::GuidelineHtml(config_, project_.path(), 999, 100).isEmpty());
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, GuidelineHtmlIncludesProjectImages)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  ASSERT_TRUE(tab.AddExampleImages({MakeImage("a.png")}).isEmpty());
+
+  const QString html =
+      ClassGuidelineWindow::GuidelineHtml(config_, project_.path(), config_.GetClasses()[0].id, 50);
+  EXPECT_TRUE(html.contains("<img"));
+  EXPECT_TRUE(html.contains("a.png"));
+  EXPECT_TRUE(html.contains("width=\"50\""));
 }
 
 int main(int argc, char** argv)

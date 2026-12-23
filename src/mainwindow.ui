@@ -92,6 +92,7 @@
     <addaction name="actionLastImage"/>
     <addaction name="separator"/>
     <addaction name="actionProjectStatistics"/>
+    <addaction name="actionShowClassGuideline"/>
    </widget>
    <widget class="QMenu" name="menuEdit">
     <property name="title">
@@ -638,6 +639,17 @@
    </property>
    <property name="shortcut">
     <string>F1</string>
+   </property>
+  </action>
+  <action name="actionShowClassGuideline">
+   <property name="text">
+    <string>Class Guideline</string>
+   </property>
+   <property name="toolTip">
+    <string>Class Guideline (F2) - Show or hide the annotation guideline of the current class</string>
+   </property>
+   <property name="shortcut">
+    <string>F2</string>
    </property>
   </action>
   <action name="actionAbout">
