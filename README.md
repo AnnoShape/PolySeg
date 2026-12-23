@@ -308,11 +308,28 @@ format with 6 decimals.
 |-------|-------------|---------|
 | **Enable AI Plugin** | Activate plugin functionality | Checked |
 | **Plugin Name** | Display name | "AI Plugin Segmentation" |
-| **Env Setup** | Environment activation (optional) | `source venv/bin/activate` |
-| **Command** | Program to execute | `python3`, `docker`, `bash` |
+| **Interpreter** | Program that runs the script, replaces the first word of Command (optional) | `venv/bin/python` |
+| **Command** | Program to execute, optionally followed by fixed arguments | `python3`, `python3 -u`, `conda run -n env python` |
 | **Script Path** | Path to plugin script | `./plugins/model_plugin.py` |
 | **Detect Args** | Detection arguments | `detect --image {image} --model {model}` |
 | **Train Args** | Training arguments (optional) | `train --data {project} --epochs {epochs}` |
+
+Plugins are started directly, without a shell (no `bash -c`), on Linux, macOS and Windows alike:
+
+- Command and the Detect/Train Args are split into words first (double quotes group words), then
+  `{variables}` are substituted inside each word. A file name with spaces, quotes, `;`, `$()` or
+  backslashes always reaches the plugin as one argument and is never interpreted.
+- The plugin receives: `[words of Command after the first] [Script Path] [Detect/Train Args]`.
+- When **Interpreter** is set, it replaces the program (first word) of Command. It is one path and
+  may contain spaces. Relative paths (Interpreter, Script Path, a program with a directory) start at
+  the project directory, which is also the plugin's working directory.
+
+**Upgrading older projects:** the former **Env Setup** field (a shell snippet run before the plugin)
+is gone. `source X/bin/activate` or `. X/bin/activate` is converted to the interpreter
+`X/bin/python` when the project is opened. Any other Env Setup value is ignored: PolySeg logs a
+warning, shows a notice in the plugin settings, and runs the plugin with the plain command. Put the
+environment's interpreter into **Interpreter**, or a launcher such as `conda run -n env python` into
+**Command**.
 
 #### Plugin Settings (Key-Value)
 
@@ -406,26 +423,29 @@ Detect Args: detect --image {image} --model {model} --conf {confidence}
 #### Virtual Environment
 
 ```
-Command: bash
-Script Path: -c "source venv/bin/activate && python ./plugins/model_plugin.py"
+Interpreter: venv/bin/python
+Script Path: ./plugins/model_plugin.py
 Detect Args: detect --image {image} --model {model}
 ```
 
 #### Conda Environment
 
 ```
-Command: conda
-Script Path: run -n myenv python ./plugins/model_plugin.py
+Command: conda run -n myenv python
+Script Path: ./plugins/model_plugin.py
 Detect Args: detect --image {image}
 ```
 
 #### Docker Container
 
 ```
-Command: docker
-Script Path: exec -i ai_container python /app/model_plugin.py
-Detect Args: detect --image /app/data/{image_name} --model {model}
+Command: docker exec -i ai_container python
+Script Path: ./plugins/model_plugin.py
+Detect Args: detect --image {image} --model {model}
 ```
+
+Script Path must exist on the host (it is checked before the plugin runs) and is passed as an
+absolute path, so mount the project directory into the container at the same path.
 
 ### Communication Format
 
@@ -486,14 +506,13 @@ PolySeg automatically substitutes variables in `{braces}`:
 
 ### Deployment Quick Reference
 
-| Environment | Command | Script Path |
-|-------------|---------|-------------|
-| Native Python | `python3` | `./plugins/script.py` |
-| Docker | `docker` | `exec -i container python /app/script.py` |
-| Virtual env | `bash` | `-c "source venv/bin/activate && python ./plugins/script.py"` |
-| Conda | `conda` | `run -n env_name python ./plugins/script.py` |
-| Poetry | `poetry` | `run python ./plugins/script.py` |
-| Pipenv | `pipenv` | `run python ./plugins/script.py` |
+| Environment | Interpreter | Command | Script Path |
+|-------------|-------------|---------|-------------|
+| Native Python | | `python3` | `./plugins/script.py` |
+| Virtual env | `venv/bin/python` | | `./plugins/script.py` |
+| Conda | | `conda run -n env_name python` | `./plugins/script.py` |
+| Poetry | | `poetry run python` | `./plugins/script.py` |
+| Pipenv | | `pipenv run python` | `./plugins/script.py` |
 
 ---
 
@@ -622,7 +641,7 @@ cp /path/to/PolySeg/examples/plugins/detectron2_plugin.py /path/to/your/project/
 ```
 Enable AI Plugin: ✓
 Plugin Name: Detectron2 Mask R-CNN
-Env Setup: source plugin/detectron2_venv/bin/activate
+Interpreter: plugin/detectron2_venv/bin/python
 Command: python3
 Script Path: plugin/detectron2_plugin.py
 Detect Args: detect --image {image} --config {config} --model {model} --conf {confidence}
@@ -673,7 +692,7 @@ cp /path/to/PolySeg/examples/plugins/smp_plugin.py /path/to/your/project/plugin/
 ```
 Enable AI Plugin: ✓
 Plugin Name: SMP Segmentation
-Env Setup: source plugin/smp_venv/bin/activate
+Interpreter: plugin/smp_venv/bin/python
 Command: python3
 Script Path: plugin/smp_plugin.py
 Detect Args: detect --image {image} --architecture {architecture} --encoder {encoder} --weights {model} --conf {confidence} --classes {classes}
