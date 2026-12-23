@@ -735,6 +735,52 @@ TEST_F(ProjectConfigTest, CurrentFixtureLoadsAndResavesIdentically)
   EXPECT_EQ(saved, WithoutModified(ReadJsonObject(path)));
 }
 
+TEST_F(ProjectConfigTest, LegacyFixturesResaveAsCurrentFormatWithoutLoss)
+{
+  for (const char* name : {"legacy_2026-01_basic.polyseg", "legacy_2026-01_plugin_v1.polyseg"})
+  {
+    SCOPED_TRACE(name);
+    ProjectConfig original;
+    ASSERT_TRUE(original.LoadFromFile(FixturePath(name)));
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString out = dir.filePath("out.polyseg");
+    ASSERT_TRUE(original.SaveToFile(out));
+
+    ProjectConfig reloaded;
+    ASSERT_TRUE(reloaded.LoadFromFile(out));
+    ExpectSameConfig(original, reloaded);
+
+    // Every key of the old file is still present in the new one.
+    const QJsonObject old_json = ReadJsonObject(FixturePath(name));
+    const QJsonObject new_json = ReadJsonObject(out);
+    for (const QString& key : old_json.keys())
+    {
+      EXPECT_TRUE(new_json.contains(key)) << key.toStdString();
+    }
+  }
+}
+
+TEST_F(ProjectConfigTest, LoadingIntoUsedConfigResetsMissingSections)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(FixturePath("current_2026-05_full.polyseg")));
+  ASSERT_TRUE(config.IsPluginEnabled());
+  ASSERT_TRUE(config.IsSplitEnabled());
+  config.GetCropConfig().enabled = true;
+
+  ASSERT_TRUE(config.LoadFromFile(FixturePath("legacy_2026-01_basic.polyseg")));
+  EXPECT_FALSE(config.IsPluginEnabled());
+  EXPECT_TRUE(config.GetPluginConfig().plugin_id.isEmpty());
+  EXPECT_FALSE(config.IsCropEnabled());
+  EXPECT_EQ(config.GetImportPathConfig().base_path, "");
+  EXPECT_FALSE(config.IsSplitEnabled());
+  EXPECT_NE(config.GetSplitConfig().hash_salt, "4f1e2d3c-0000-4000-8000-000000000002");
+  EXPECT_TRUE(config.GetImageSplits().isEmpty());
+  EXPECT_TRUE(config.GetModelVersions().isEmpty());
+}
+
 // --- Invalid input ----------------------------------------------------------
 
 TEST_F(ProjectConfigTest, MissingFileFailsAndKeepsState)

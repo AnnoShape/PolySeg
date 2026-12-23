@@ -560,13 +560,12 @@ void ProjectConfig::FromJson(const QJsonObject& json)
 
   next_class_id_ = max_id + 1;
 
-  // Load plugin configuration
-  if (json.contains("plugin"))
-  {
-    plugin_config_ = PluginConfig::FromJson(json["plugin"].toObject());
-    spdlog::info("Plugin loaded: {} (enabled={})", plugin_config_.name.toStdString(),
-                 plugin_config_.enabled ? "yes" : "no");
-  }
+  // Every section is parsed even when absent, so a missing section resets to
+  // its defaults instead of keeping values from a previously loaded project,
+  // and a file without a section loads the same as one saved from it.
+  plugin_config_ = PluginConfig::FromJson(json["plugin"].toObject());
+  spdlog::info("Plugin loaded: {} (enabled={})", plugin_config_.name.toStdString(),
+               plugin_config_.enabled ? "yes" : "no");
 
   // Load statistics
   QJsonObject stats = json["statistics"].toObject();
@@ -574,26 +573,11 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   labeled_images_ = stats["labeled_images"].toInt(0);
   total_polygons_ = stats["total_polygons"].toInt(0);
 
-  // Load crop configuration
-  if (json.contains("crop_config"))
-  {
-    crop_config_ = CropConfig::FromJson(json["crop_config"].toObject());
-  }
-
-  // Load import path configuration
-  if (json.contains("import_path_config"))
-  {
-    import_path_config_ = ImportPathConfig::FromJson(json["import_path_config"].toObject());
-  }
-
-  // Load dataset export options (projects saved before they existed use the defaults)
+  crop_config_ = CropConfig::FromJson(json["crop_config"].toObject());
+  import_path_config_ = ImportPathConfig::FromJson(json["import_path_config"].toObject());
+  // Projects saved before the dataset export options existed use the defaults
   SetExportOptions(ExportOptionsFromJson(json["export_options"].toObject()));
-
-  // Load split configuration
-  if (json.contains("split_config"))
-  {
-    split_config_ = SplitConfig::FromJson(json["split_config"].toObject());
-  }
+  split_config_ = SplitConfig::FromJson(json["split_config"].toObject());
 
   // Load image splits
   image_splits_.clear();
