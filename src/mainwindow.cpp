@@ -1831,7 +1831,7 @@ with universal AI plugin support.</p>
 <p><b>Author:</b> Lukasz Stachowicz</p>
 <p><b>Framework:</b> Qt (LGPL v3)</p>
 <br>
-<p>Visit: <a href='https://github.com/lstachowicz/PolySeg'>github.com/lstachowicz/PolySeg</a></p>
+<p>Visit: <a href='https://gitlab.com/lustachowicz/PolySeg'>gitlab.com/lustachowicz/PolySeg</a></p>
 )";
 
   about.setText(text);
