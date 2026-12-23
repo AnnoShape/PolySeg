@@ -239,6 +239,19 @@ target_link_libraries(datasetexport PUBLIC
     segcore
 )
 
+# Class annotation guidelines (example image paths and copies); QtCore only
+add_library(classguidelines STATIC
+    src/classguidelines.cpp
+    src/classguidelines.h
+)
+
+target_include_directories(classguidelines PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(classguidelines PUBLIC
+    Qt6::Core
+    atomicfile
+)
+
 # Create a library with core functionality (excluding main.cpp for testability)
 set(POLYSEG_LIB_SOURCES ${POLYSEG_SOURCES})
 list(REMOVE_ITEM POLYSEG_LIB_SOURCES src/main.cpp)
@@ -268,6 +281,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     labelstore
     atomicfile
     datasetexport
+    classguidelines
     spdlog::spdlog
 )
 
@@ -345,6 +359,8 @@ target_compile_options(atomicfile PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(atomicfile PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(labelstore PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(labelstore PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
+target_compile_options(classguidelines PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+target_compile_definitions(classguidelines PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg PRIVATE ${POLYSEG_COMPILE_OPTIONS})
@@ -359,6 +375,8 @@ if(ENABLE_COVERAGE)
         set(COVERAGE_FLAGS --coverage -fprofile-arcs -ftest-coverage)
         target_compile_options(PolySeg_lib PRIVATE ${COVERAGE_FLAGS})
         target_link_libraries(PolySeg_lib PRIVATE ${COVERAGE_FLAGS})
+        target_compile_options(classguidelines PRIVATE ${COVERAGE_FLAGS})
+        target_link_libraries(classguidelines PRIVATE ${COVERAGE_FLAGS})
 
         message(STATUS "Code coverage enabled")
 
