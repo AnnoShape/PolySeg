@@ -22,6 +22,7 @@
 #include "atomicfile.h"
 #include "edgedetector.h"
 #include "logger.h"
+#include "pluginpoints.h"
 #include "qtadapter.h"
 #include <segcore/geometry.h>
 #include <segcore/normalized_format_serializer.h>
@@ -882,6 +883,25 @@ void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPointF>& points, int cla
   emit PolygonsChanged();
   repaint();
   spdlog::info("Added plugin polygon with {} points (class_id={})", points.size(), class_id);
+}
+
+bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id,
+                                             const QColor& color)
+{
+  if (annotation_set_ == nullptr)
+    return false;
+  const QSize size = GetOriginalImageSize();
+  const std::vector<segcore::Point2D> pts =
+      plugin_points::NormalizedToImagePolygon(normalized, size.width(), size.height());
+  if (pts.empty())
+    return false;
+  QVector<QPointF> points;
+  points.reserve(static_cast<qsizetype>(pts.size()));
+  for (const auto& p : pts)
+    points.append(qt_adapter::ToQPointF(p));
+  const size_t before = annotation_set_->GetSegments().size();
+  AddPolygonFromPlugin(points, class_id, color);
+  return annotation_set_->GetSegments().size() > before;
 }
 
 void PolygonCanvas::SelectPolygon(const QPointF& pos)

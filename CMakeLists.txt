@@ -91,6 +91,7 @@ set(POLYSEG_SOURCES
     src/edgeassistdialogs.cpp
     src/viewtransform.cpp
     src/imagenavigator.cpp
+    src/pluginpoints.cpp
     src/metadataimporter.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
@@ -141,6 +142,7 @@ set(POLYSEG_HEADERS
     src/imagenavigator.h
     src/unlabeledsearch.h
     src/viewtransform.h
+    src/pluginpoints.h
     src/metadataimporter.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h

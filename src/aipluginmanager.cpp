@@ -15,33 +15,10 @@
 #include "atomicfile.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
+#include "pluginpoints.h"
 #include "plugintrustdialog.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
-
-#include <segcore/normalized_format_serializer.h>
-
-#include <cmath>
-
-namespace
-{
-
-// Image coordinate (continuous, not rounded to pixels) of a normalized plugin
-// value. False for values whose coordinate is beyond
-// segcore::kMaxPixelCoordinate (a plugin printing 1e308 gave INT_MIN vertices
-// through an int cast; huge values would still overflow drawing arithmetic).
-bool PluginPointToPixel(double normalized, int size, double& pixel)
-{
-  const double scaled = normalized * size;
-  if (!(std::fabs(scaled) <= segcore::kMaxPixelCoordinate))
-  {
-    return false;
-  }
-  pixel = scaled;
-  return true;
-}
-
-}  // namespace
 
 AIPluginManager::AIPluginManager(QObject* parent)
     : QObject(parent),
@@ -236,16 +213,13 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
   QJsonArray detections = root["detections"].toArray();
   int added = 0;
 
-  // Get image dimensions for coordinate conversion
+  // Detections are placed on the current image
   QPixmap pixmap = canvas_->GetPixmap();
   if (pixmap.isNull())
   {
     QMessageBox::warning(nullptr, "No Image", "No image loaded.");
     return;
   }
-
-  int img_width = pixmap.width();
-  int img_height = pixmap.height();
 
   // Collect detection details for summary
   QStringList detection_details;
@@ -318,63 +292,12 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       spdlog::info("Auto-created class: {}", new_class_name.toStdString());
     }
 
-    // Convert normalized coordinates to image coordinates (continuous, not rounded to pixels)
-    // Support both formats:
-    // 1. Array of pairs: [[x1, y1], [x2, y2], ...]
-    // 2. Flat array: [x1, y1, x2, y2, ...]
-    QVector<QPointF> polygon_points;
-    bool points_valid = true;
+    // Normalized points as reported by the plugin (flat array or array of pairs). The canvas
+    // scales them to the image without rounding, clamps them to [0, 1] and drops non-finite ones.
+    const QVector<QPointF> polygon_points = plugin_points::ParseNormalizedPoints(points_array);
 
-    bool is_flat_array = false;
-    if (points_array.size() > 0 && points_array[0].isDouble())
+    if (canvas_->AddPolygonFromNormalized(polygon_points, class_id, class_color))
     {
-      is_flat_array = true;
-    }
-
-    if (is_flat_array)
-    {
-      // Flat array format: [x1, y1, x2, y2, ...]
-      for (int i = 0; i + 1 < points_array.size(); i += 2)
-      {
-        double x_norm = points_array[i].toDouble();
-        double y_norm = points_array[i + 1].toDouble();
-        double x = 0.0;
-        double y = 0.0;
-        if (!PluginPointToPixel(x_norm, img_width, x) ||
-            !PluginPointToPixel(y_norm, img_height, y))
-        {
-          points_valid = false;
-          break;
-        }
-        polygon_points.append(QPointF(x, y));
-      }
-    }
-    else
-    {
-      // Array of pairs format: [[x1, y1], [x2, y2], ...]
-      for (const QJsonValue& point_val : points_array)
-      {
-        QJsonArray point = point_val.toArray();
-        if (point.size() >= 2)
-        {
-          double x_norm = point[0].toDouble();
-          double y_norm = point[1].toDouble();
-          double x = 0.0;
-          double y = 0.0;
-          if (!PluginPointToPixel(x_norm, img_width, x) ||
-              !PluginPointToPixel(y_norm, img_height, y))
-          {
-            points_valid = false;
-            break;
-          }
-          polygon_points.append(QPointF(x, y));
-        }
-      }
-    }
-
-    if (points_valid && polygon_points.size() >= 3)
-    {
-      canvas_->AddPolygonFromPlugin(polygon_points, class_id, class_color);
       added++;
 
       // Collect detection info for summary

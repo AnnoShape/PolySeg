@@ -61,6 +61,11 @@ class PolygonCanvas : public QLabel
 
   // Plugin integration. Points are image coordinates (pixel-edge convention), kept sub-pixel.
   void AddPolygonFromPlugin(const QVector<QPointF>& points, int class_id, const QColor& color);
+  // Adds a plugin polygon given in normalized coordinates (0..1): scaled to the current image,
+  // clamped to it, non-finite points dropped (see plugin_points::NormalizedToImagePolygon).
+  // Returns false (nothing added) if no image is loaded or fewer than 3 valid points remain.
+  bool AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id,
+                                const QColor& color);
   QPixmap GetPixmap() const { return pixmap(); }
 
   // Selection & Editing
