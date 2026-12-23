@@ -233,7 +233,6 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
   EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
 }
 
-
 TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -247,7 +246,6 @@ TEST(AIModelSettingsTabTest, RoundTripKeepsDefaultConfig)
   AIModelSettingsTab tab(config, "/tmp/project");
   ExpectRoundTrip(tab, config);
 }
-
 
 TEST(AIModelSettingsTabTest, LoadShowsConfigValues)
 {
@@ -368,8 +366,6 @@ TEST(ShortcutsSettingsTabTest, SaveAndLoadRoundTripThroughSettings)
 // ---------------------------------------------------------------------------
 // Dialogs
 
-
-
 TEST(SettingsDialogTest, ConstructionDoesNotChangeConfig)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -451,8 +447,7 @@ TEST(MetadataImportSettingsDialogTest, InitialStateCoversWholeFile)
   const MetadataImporter::ImportSettings settings = dialog.GetSettings();
   EXPECT_DOUBLE_EQ(settings.range_min, 0.0);
   EXPECT_DOUBLE_EQ(settings.range_max, 100.0);
-  EXPECT_EQ(settings.out_of_range_handling,
-            MetadataImporter::ImportSettings::CLAMP_TO_BOUNDS);
+  EXPECT_EQ(settings.out_of_range_handling, MetadataImporter::ImportSettings::CLAMP_TO_BOUNDS);
   EXPECT_FALSE(settings.enable_cropping);
   EXPECT_EQ(settings.crop_end_x, 320);
   EXPECT_EQ(settings.crop_end_y, 240);
@@ -634,7 +629,6 @@ TEST(PluginWizardTest, ConstructsAllPagesWithoutInitializingThem)
   EXPECT_TRUE(wizard.page(Page_Welcome)->validatePage());
 }
 
-
 TEST(PluginWizardTest, FreshWizardHasNoVenvOrGpu)
 {
   PluginWizard wizard(nullptr, "/tmp/project");
@@ -785,7 +779,6 @@ TEST(PretrainedModelPageTest, ExistingModeNeedsAnExistingFile)
   EXPECT_TRUE(page->validatePage());
   EXPECT_EQ(wizard.GetModelPath(), model.fileName());
 }
-
 
 TEST(ConfigurationPageTest, DisablesDevicesThatWereNotDetected)
 {
