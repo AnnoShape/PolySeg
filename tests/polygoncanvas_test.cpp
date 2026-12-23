@@ -5,9 +5,13 @@
 #include <QDir>
 #include <QFile>
 #include <QPixmap>
-#include <QTemporaryDir>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include "polygoncanvas.h"
 #include <segcore/annotation_set.h>
@@ -1018,4 +1022,246 @@ TEST_F(PolygonCanvasRingTest, CtrlShowsNoRingOutsideCanvas)
   canvas_->setAttribute(Qt::WA_UnderMouse, false);
   SendCtrl(QEvent::KeyPress);
   EXPECT_FALSE(ShowsRing());
+}
+
+// ---------------------------------------------------------------------------
+// Zoom, pan and display options
+// ---------------------------------------------------------------------------
+
+namespace {
+
+QPixmap GrayPixmap(int width, int height)
+{
+  QPixmap pm(width, height);
+  pm.fill(Qt::gray);
+  return pm;
+}
+
+void SendWheel(QWidget* widget, const QPoint& pos, int angle_delta, Qt::KeyboardModifiers mods)
+{
+  QWheelEvent ev(QPointF(pos), QPointF(widget->mapToGlobal(pos)), QPoint(),
+                 QPoint(0, angle_delta), Qt::NoButton, mods, Qt::NoScrollPhase, false);
+  QApplication::sendEvent(widget, &ev);
+}
+
+}  // namespace
+
+TEST_F(PolygonCanvasTest, ClickAtNonIntegerZoomMapsToImagePoint)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(2.5);
+  EXPECT_EQ(canvas_->size(), QSize(250, 250));
+
+  EXPECT_CALL(mock_, BeginSegment(0)).WillOnce(testing::Return(segcore::SegmentId{1}));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{10, 20}));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(25, 50));
+}
+
+TEST_F(PolygonCanvasTest, DragBackToStartDoesNotDriftAtNonIntegerZoom)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{13, 27}, {50, 20}, {30, 50}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  for (double scale : {1.25, 1.5625, 3.3, 7.45})
+  {
+    canvas_->SetZoom(scale);
+    const QPointF view = canvas_->GetViewTransform().ImageToView(QPoint(13, 27));
+    const QPoint press(qRound(view.x()), qRound(view.y()));
+    EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{13, 27}));
+    QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, press);
+    QTest::mouseMove(canvas_, press + QPoint(10, 10));
+    QTest::mouseMove(canvas_, press);
+    QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, press);
+    testing::Mock::VerifyAndClearExpectations(&mock_);
+  }
+}
+
+TEST_F(PolygonCanvasTest, ZoomIsClampedAndEmitsSignal)
+{
+  canvas_->setPixmap(GrayPixmap(10, 10));
+  QSignalSpy spy(canvas_, &PolygonCanvas::ZoomChanged);
+  canvas_->SetZoom(1000.0);
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), ViewTransform::MAX_SCALE);
+  EXPECT_EQ(canvas_->size(), QSize(320, 320));
+  canvas_->SetZoom(1000.0);  // unchanged: no second signal
+  canvas_->SetZoom(0.0);
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), ViewTransform::MIN_SCALE);
+  EXPECT_EQ(canvas_->size(), QSize(1, 1));
+  EXPECT_EQ(spy.count(), 2);
+}
+
+TEST_F(PolygonCanvasTest, ZoomActionsUseSmoothStep)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->Increase();
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), 1.25);
+  canvas_->Decrease();
+  canvas_->Decrease();
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), 0.8);
+  canvas_->ResetZoom();
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), 1.0);
+}
+
+TEST_F(PolygonCanvasTest, NewImageKeepsZoomAndResizesCanvas)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetZoom(2.0);
+  canvas_->setPixmap(GrayPixmap(30, 40));
+  EXPECT_EQ(canvas_->size(), QSize(60, 80));
+}
+
+TEST_F(PolygonCanvasTest, WheelWithoutCtrlDoesNotZoom)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  SendWheel(canvas_, QPoint(50, 50), 120, Qt::NoModifier);
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), 1.0);
+  SendWheel(canvas_, QPoint(50, 50), 120, Qt::ControlModifier);
+  EXPECT_DOUBLE_EQ(canvas_->GetZoom(), 1.25);
+}
+
+TEST_F(PolygonCanvasTest, HiddenPolygonsAreNotDrawnOrSelectable)
+{
+  std::vector<segcore::Segment> segments(1);
+  segments[0].id = 3;
+  segments[0].class_id = 1;
+  segments[0].points = {{10, 10}, {60, 10}, {60, 60}, {10, 60}};
+  ON_CALL(mock_, GetSegments()).WillByDefault(testing::ReturnRef(segments));
+  ON_CALL(mock_, GetSegment(segcore::SegmentId{3})).WillByDefault(testing::Return(&segments[0]));
+  canvas_->SetAnnotationSet(&mock_);
+
+  canvas_->SetPolygonsHidden(true);
+  EXPECT_FALSE(canvas_->IsSegmentVisible(segments[0]));
+  EXPECT_CALL(mock_, SelectSegment(testing::_)).Times(0);
+  canvas_->SelectPolygon(QPoint(30, 30));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  canvas_->SetPolygonsHidden(false);
+  EXPECT_CALL(mock_, SelectSegment(segcore::SegmentId{3}));
+  canvas_->SelectPolygon(QPoint(30, 30));
+}
+
+TEST_F(PolygonCanvasTest, CurrentClassOnlyFiltersByLastChosenClass)
+{
+  segcore::Segment a;
+  a.class_id = 0;
+  segcore::Segment b;
+  b.class_id = 1;
+
+  canvas_->SetCurrentClassOnly(true);
+  EXPECT_TRUE(canvas_->IsSegmentVisible(a));  // no class chosen yet: everything visible
+  canvas_->StartNewPolygon(1, Qt::blue);
+  EXPECT_FALSE(canvas_->IsSegmentVisible(a));
+  EXPECT_TRUE(canvas_->IsSegmentVisible(b));
+  canvas_->SetCurrentClassOnly(false);
+  EXPECT_TRUE(canvas_->IsSegmentVisible(a));
+}
+
+TEST_F(PolygonCanvasTest, HidingSelectedPolygonDeselectsIt)
+{
+  segcore::Segment seg;
+  seg.id = 4;
+  seg.class_id = 0;
+  ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{4}));
+  ON_CALL(mock_, GetSegment(segcore::SegmentId{4})).WillByDefault(testing::Return(&seg));
+  canvas_->SetAnnotationSet(&mock_);
+
+  EXPECT_CALL(mock_, DeselectAll());
+  canvas_->SetPolygonsHidden(true);
+}
+
+class PolygonCanvasScrollTest : public testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    // Same structure as in mainwindow.ui: resizable scroll area, layout, canvas
+    area_ = new QScrollArea();
+    area_->setWidgetResizable(true);
+    auto* contents = new QWidget();
+    auto* layout = new QVBoxLayout(contents);
+    canvas_ = new PolygonCanvas(contents);
+    layout->addWidget(canvas_);
+    area_->setWidget(contents);
+    area_->resize(200, 200);
+    area_->show();
+    canvas_->setPixmap(GrayPixmap(200, 200));
+    QApplication::processEvents();
+  }
+
+  void TearDown() override { delete area_; }
+
+  QScrollArea* area_;
+  PolygonCanvas* canvas_;
+};
+
+TEST_F(PolygonCanvasScrollTest, CtrlWheelKeepsImagePointUnderCursor)
+{
+  canvas_->SetZoom(2.0);
+  area_->horizontalScrollBar()->setValue(100);
+  area_->verticalScrollBar()->setValue(120);
+
+  const QPoint cursor(250, 260);  // canvas coordinates, image point (125, 130)
+  const QPoint before = canvas_->mapTo(area_->viewport(), cursor);
+  SendWheel(canvas_, cursor, 120, Qt::ControlModifier);
+
+  ASSERT_DOUBLE_EQ(canvas_->GetZoom(), 2.5);
+  const QPointF moved = canvas_->GetViewTransform().ImageToView(QPointF(125.0, 130.0));
+  const QPoint after = canvas_->mapTo(area_->viewport(), moved.toPoint());
+  EXPECT_LE((after - before).manhattanLength(), 2)
+      << "before " << before.x() << "," << before.y() << " after " << after.x() << ","
+      << after.y();
+}
+
+TEST_F(PolygonCanvasScrollTest, FitToWindowShowsWholeImage)
+{
+  canvas_->SetZoom(8.0);
+  canvas_->FitToWindow();
+  EXPECT_LT(canvas_->GetZoom(), 1.0);
+  QApplication::processEvents();
+  const QSize viewport = area_->viewport()->size();
+  EXPECT_LE(canvas_->width(), viewport.width());
+  EXPECT_LE(canvas_->height(), viewport.height());
+  EXPECT_EQ(area_->horizontalScrollBar()->value(), 0);
+  EXPECT_EQ(area_->verticalScrollBar()->value(), 0);
+}
+
+TEST_F(PolygonCanvasScrollTest, SpaceDragPansWithoutEditing)
+{
+  testing::NiceMock<MockAnnotationSet> mock;
+  std::vector<segcore::Segment> none;
+  ON_CALL(mock, GetSegments()).WillByDefault(testing::ReturnRef(none));
+  canvas_->SetAnnotationSet(&mock);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(4.0);
+  area_->horizontalScrollBar()->setValue(300);
+  area_->verticalScrollBar()->setValue(300);
+
+  EXPECT_CALL(mock, BeginSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock, AddPoint(testing::_, testing::_)).Times(0);
+
+  QTest::keyPress(canvas_, Qt::Key_Space);
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(400, 400));
+  QTest::mouseMove(canvas_, QPoint(380, 370));
+  EXPECT_EQ(area_->horizontalScrollBar()->value(), 320);
+  EXPECT_EQ(area_->verticalScrollBar()->value(), 330);
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(400, 400));
+  QTest::keyRelease(canvas_, Qt::Key_Space);
+}
+
+TEST_F(PolygonCanvasScrollTest, MiddleDragPans)
+{
+  canvas_->SetZoom(4.0);
+  area_->horizontalScrollBar()->setValue(300);
+  QTest::mousePress(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(400, 400));
+  QTest::mouseMove(canvas_, QPoint(450, 400));
+  EXPECT_EQ(area_->horizontalScrollBar()->value(), 250);
+  QTest::mouseRelease(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(450, 400));
 }

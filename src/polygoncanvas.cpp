@@ -1,10 +1,16 @@
 #include "polygoncanvas.h"
 
+#include <QAbstractScrollArea>
+#include <QCoreApplication>
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QScrollBar>
+#include <QWheelEvent>
 
 #include <QtMath>
 
@@ -43,6 +49,7 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
 void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
 {
   QLabel::setPixmap(pm);
+  UpdateCanvasSize();
   ResetDrag();
   temperature_crop_offset_.reset();
   edge_assist_.SetImage(pm.toImage(), source_path, temperature_crop_offset_);
@@ -70,6 +77,7 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
   display_frame_ = segcore::NormaliseForDisplay(artifact);
   QLabel::setPixmap(
       QPixmap::fromImage(qt_adapter::FrameToQImage(display_frame_)));
+  UpdateCanvasSize();
   QString source_path;
   if (const auto* img = std::get_if<segcore::ImageArtifact>(&artifact.payload))
     source_path = QString::fromStdString(img->source_path);
@@ -136,28 +144,195 @@ QPoint PolygonCanvas::ApplySnap(const QPoint& pos) const
 
 void PolygonCanvas::Increase()
 {
-  scalar_ = scalar_ + 1.0f;
-  QSize size = pixmap().size();
-  setFixedSize(static_cast<int>(size.width() * scalar_),
-               static_cast<int>(size.height() * scalar_));
+  SetZoom(view_.Scale() * ViewTransform::ZOOM_STEP);
 }
 
 void PolygonCanvas::Decrease()
 {
-  float new_scalar = scalar_ - 1.0f;
-  if (new_scalar > 0.0f) scalar_ = new_scalar;
-  QSize size = pixmap().size();
-  setFixedSize(static_cast<int>(size.width() * scalar_),
-               static_cast<int>(size.height() * scalar_));
+  SetZoom(view_.Scale() / ViewTransform::ZOOM_STEP);
 }
 
 void PolygonCanvas::ResetZoom()
 {
-  scalar_ = 1.0f;
-  QSize size = pixmap().size();
-  setFixedSize(static_cast<int>(size.width() * scalar_),
-               static_cast<int>(size.height() * scalar_));
+  SetZoom(1.0);
   spdlog::info("Zoom reset to 100%");
+}
+
+void PolygonCanvas::FitToWindow()
+{
+  const QSize image_size = GetOriginalImageSize();
+  if (image_size.isEmpty()) return;
+  QAbstractScrollArea* area = FindScrollArea();
+  QSize available;
+  if (area != nullptr)
+  {
+    available = area->viewport()->size();
+    if (parentWidget() != nullptr && parentWidget()->layout() != nullptr)
+    {
+      const QMargins m = parentWidget()->layout()->contentsMargins();
+      available -= QSize(m.left() + m.right(), m.top() + m.bottom());
+    }
+  }
+  else if (parentWidget() != nullptr)
+  {
+    available = parentWidget()->size();
+  }
+  else
+  {
+    available = size();
+  }
+  SetZoom(ViewTransform::FitScale(image_size, available));
+  if (area != nullptr)
+  {
+    area->horizontalScrollBar()->setValue(area->horizontalScrollBar()->minimum());
+    area->verticalScrollBar()->setValue(area->verticalScrollBar()->minimum());
+  }
+}
+
+void PolygonCanvas::SetZoom(double scale, std::optional<QPointF> anchor)
+{
+  const double old_scale = view_.Scale();
+  QAbstractScrollArea* area = FindScrollArea();
+  QPointF anchor_canvas;
+  if (anchor.has_value())
+    anchor_canvas = *anchor;
+  else if (area != nullptr)
+    anchor_canvas = mapFrom(area->viewport(), area->viewport()->rect().center());
+  else
+    anchor_canvas = QRectF(rect()).center();
+  const QPoint anchor_viewport =
+      area != nullptr ? mapTo(area->viewport(), anchor_canvas.toPoint()) : QPoint();
+
+  if (!view_.SetScale(scale)) return;
+  ResetDrag();
+  UpdateCanvasSize();
+
+  if (area != nullptr)
+  {
+    // Let the scroll area lay out the resized canvas so the scroll bar ranges are current,
+    // then scroll so that the anchor stays where it was on screen.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+    const QPointF moved = ViewTransform::RescaleViewPoint(anchor_canvas, old_scale, view_.Scale());
+    const QPoint delta = mapTo(area->viewport(), moved.toPoint()) - anchor_viewport;
+    area->horizontalScrollBar()->setValue(area->horizontalScrollBar()->value() + delta.x());
+    area->verticalScrollBar()->setValue(area->verticalScrollBar()->value() + delta.y());
+  }
+  emit ZoomChanged(view_.Scale());
+  update();
+}
+
+void PolygonCanvas::UpdateCanvasSize()
+{
+  const QSize image_size = GetOriginalImageSize();
+  if (image_size.isEmpty()) return;
+  setFixedSize(view_.ViewSize(image_size));
+}
+
+QAbstractScrollArea* PolygonCanvas::FindScrollArea() const
+{
+  for (QWidget* w = parentWidget(); w != nullptr; w = w->parentWidget())
+  {
+    if (auto* area = qobject_cast<QAbstractScrollArea*>(w)) return area;
+  }
+  return nullptr;
+}
+
+QPoint PolygonCanvas::WidgetToImage(const QPoint& widget_pos) const
+{
+  QPoint pos = view_.ViewToImage(QPointF(widget_pos));
+  const QSize image_size = GetOriginalImageSize();
+  if (!image_size.isEmpty()) pos = ClampToImageBounds(pos, image_size);
+  return pos;
+}
+
+float PolygonCanvas::PickTolerance() const
+{
+  return static_cast<float>(view_.ViewToImageDistance(POINT_SELECT_TOLERANCE));
+}
+
+bool PolygonCanvas::StartPan(QMouseEvent* ev)
+{
+  const bool pan_button = ev->button() == Qt::MiddleButton ||
+                          (space_held_ && ev->button() == Qt::LeftButton);
+  if (!pan_button || panning_) return false;
+  ResetDrag();
+  panning_ = true;
+  pan_button_ = ev->button();
+  pan_last_global_ = ev->globalPosition().toPoint();
+  UpdatePanCursor();
+  return true;
+}
+
+void PolygonCanvas::UpdatePanCursor()
+{
+  if (panning_)
+    setCursor(Qt::ClosedHandCursor);
+  else if (space_held_)
+    setCursor(Qt::OpenHandCursor);
+  else
+    unsetCursor();
+}
+
+void PolygonCanvas::wheelEvent(QWheelEvent* ev)
+{
+  // Plain wheel scrolls (the event propagates to the scroll area); Ctrl+wheel zooms to the cursor
+  if (!ev->modifiers().testFlag(Qt::ControlModifier) || GetOriginalImageSize().isEmpty())
+  {
+    ev->ignore();
+    return;
+  }
+  const QPoint angle = ev->angleDelta();
+  const int delta = angle.y() != 0 ? angle.y() : angle.x();
+  if (delta != 0) SetZoom(ViewTransform::ScaleForWheel(view_.Scale(), delta), ev->position());
+  ev->accept();
+}
+
+void PolygonCanvas::SetPolygonsHidden(bool hidden)
+{
+  polygons_hidden_ = hidden;
+  DeselectIfHidden();
+  update();
+}
+
+void PolygonCanvas::SetFillPolygons(bool fill)
+{
+  fill_polygons_ = fill;
+  update();
+}
+
+void PolygonCanvas::SetFillOpacity(double opacity)
+{
+  fill_opacity_ = std::clamp(opacity, 0.0, 1.0);
+  update();
+}
+
+void PolygonCanvas::SetOutlinesOnly(bool outlines_only)
+{
+  outlines_only_ = outlines_only;
+  update();
+}
+
+void PolygonCanvas::SetCurrentClassOnly(bool current_class_only)
+{
+  current_class_only_ = current_class_only;
+  DeselectIfHidden();
+  update();
+}
+
+bool PolygonCanvas::IsSegmentVisible(const segcore::Segment& seg) const
+{
+  if (polygons_hidden_) return false;
+  if (current_class_only_ && visible_class_id_ >= 0) return seg.class_id == visible_class_id_;
+  return true;
+}
+
+void PolygonCanvas::DeselectIfHidden()
+{
+  if (annotation_set_ == nullptr) return;
+  const auto sel_id = annotation_set_->GetSelectedSegmentId();
+  if (sel_id == segcore::kInvalidSegmentId) return;
+  const segcore::Segment* seg = annotation_set_->GetSegment(sel_id);
+  if (seg != nullptr && !IsSegmentVisible(*seg)) annotation_set_->DeselectAll();
 }
 
 void PolygonCanvas::StartNewPolygon(int class_id, QColor color)
@@ -168,6 +343,12 @@ void PolygonCanvas::StartNewPolygon(int class_id, QColor color)
   }
   class_colors_[class_id] = color;
   SetDrawingMode(class_id);
+  visible_class_id_ = class_id;
+  if (current_class_only_)
+  {
+    DeselectIfHidden();
+    update();
+  }
   spdlog::info("Started new polygon with class_id: {}", class_id);
 }
 
@@ -196,9 +377,20 @@ void PolygonCanvas::ClearCurrentPolygon()
 
 void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
 {
-  cursor_pos_ = ev->pos() / scalar_;
-  QPixmap pix = pixmap();
-  if (!pix.isNull()) cursor_pos_ = ClampToImageBounds(cursor_pos_, pix.size());
+  if (panning_)
+  {
+    // Global coordinates: the canvas moves under the cursor while it is scrolled
+    const QPoint global = ev->globalPosition().toPoint();
+    const QPoint delta = global - pan_last_global_;
+    pan_last_global_ = global;
+    if (QAbstractScrollArea* area = FindScrollArea())
+    {
+      area->horizontalScrollBar()->setValue(area->horizontalScrollBar()->value() - delta.x());
+      area->verticalScrollBar()->setValue(area->verticalScrollBar()->value() - delta.y());
+    }
+    return;
+  }
+  cursor_pos_ = WidgetToImage(ev->pos());
 
   UpdateVertexHighlights(ev->modifiers());
 
@@ -211,18 +403,16 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
 
   UpdateEdgeAssistPreview(ev->modifiers());
   // The readout uses the pixel under the cursor (floor), not the rounded vertex position
-  const qreal scale = static_cast<qreal>(scalar_);
-  UpdateCursorTemperature(
-      QPoint(qFloor(ev->position().x() / scale), qFloor(ev->position().y() / scale)));
+  UpdateCursorTemperature(QPoint(qFloor(view_.ViewToImageDistance(ev->position().x())),
+                                 qFloor(view_.ViewToImageDistance(ev->position().y()))));
 
   update();
 }
 
 void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
 {
-  QPoint pos = ev->pos() / scalar_;
-  QPixmap pix = pixmap();
-  if (!pix.isNull()) pos = ClampToImageBounds(pos, pix.size());
+  if (StartPan(ev)) return;
+  QPoint pos = WidgetToImage(ev->pos());
 
   if (annotation_set_ == nullptr) return;
   // Only the left button starts a drag; other presses must not cancel one in progress
@@ -241,7 +431,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
       const int idx = FindNearestPointIndex(*seg, pos);
       // A mis-aimed click must not drag a far vertex across the image (and auto-save it)
       const QPoint nearest = qt_adapter::ToQPoint(seg->points[static_cast<size_t>(idx)]);
-      const float max_distance = static_cast<float>(MAX_VERTEX_MOVE_DISTANCE) / scalar_;
+      const float max_distance = static_cast<float>(view_.ViewToImageDistance(MAX_VERTEX_MOVE_DISTANCE));
       if (!IsPointNearPosition(nearest, pos, max_distance))
       {
         emit EdgeAssistMessage("Ctrl+Shift+click: no vertex close enough to move");
@@ -254,8 +444,9 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
     return;
   }
 
-  float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
-  const float drawing_tolerance = static_cast<float>(DRAWING_POINT_TOLERANCE) / scalar_;
+  const float tolerance = PickTolerance();
+  const float drawing_tolerance =
+      static_cast<float>(view_.ViewToImageDistance(DRAWING_POINT_TOLERANCE));
 
   // Check in-progress segment for drag
   const auto* ip = annotation_set_->GetInProgress();
@@ -296,9 +487,18 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
 
 void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 {
-  QPoint pos = ev->pos() / scalar_;
-  QPixmap pix = pixmap();
-  if (!pix.isNull()) pos = ClampToImageBounds(pos, pix.size());
+  if (panning_)
+  {
+    // Releases of other buttons during a pan are swallowed so they do not edit polygons
+    if (ev->button() == pan_button_)
+    {
+      panning_ = false;
+      pan_button_ = Qt::NoButton;
+      UpdatePanCursor();
+    }
+    return;
+  }
+  QPoint pos = WidgetToImage(ev->pos());
 
   if (annotation_set_ == nullptr) return;
   if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
@@ -403,6 +603,16 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
 void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
 {
+  if (ev->key() == Qt::Key_Space)
+  {
+    if (!ev->isAutoRepeat())
+    {
+      space_held_ = true;
+      UpdatePanCursor();
+    }
+    ev->accept();
+    return;
+  }
   if (ev->key() == Qt::Key_Shift || ev->key() == Qt::Key_Control)
   {
     // The snap preview depends on Shift/Ctrl; refresh it without waiting for a mouse move
@@ -474,6 +684,16 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
 
 void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
 {
+  if (ev->key() == Qt::Key_Space)
+  {
+    if (!ev->isAutoRepeat())
+    {
+      space_held_ = false;
+      UpdatePanCursor();
+    }
+    ev->accept();
+    return;
+  }
   if (ev->key() == Qt::Key_Shift || ev->key() == Qt::Key_Control)
   {
     // Modifier state reported with the event may still include the released key
@@ -499,6 +719,10 @@ void PolygonCanvas::focusOutEvent(QFocusEvent* ev)
 {
   // Key releases go to the new focus widget, so rings for held modifiers would stay
   UpdateVertexHighlights(Qt::NoModifier);
+  // The space release may be delivered elsewhere; never leave the canvas stuck in pan mode
+  space_held_ = false;
+  panning_ = false;
+  UpdatePanCursor();
   update();
   QLabel::focusOutEvent(ev);
 }
@@ -602,8 +826,19 @@ void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPoint>& points, int clas
 void PolygonCanvas::SelectPolygon(const QPoint& pos)
 {
   if (annotation_set_ == nullptr) return;
-  auto seg_id =
-      segcore::HitTestSegment(annotation_set_->GetSegments(), qt_adapter::FromQPoint(pos));
+  const auto& all = annotation_set_->GetSegments();
+  segcore::SegmentId seg_id = segcore::kInvalidSegmentId;
+  if (polygons_hidden_ || current_class_only_)
+  {
+    std::vector<segcore::Segment> visible;
+    std::copy_if(all.begin(), all.end(), std::back_inserter(visible),
+                 [this](const segcore::Segment& seg) { return IsSegmentVisible(seg); });
+    seg_id = segcore::HitTestSegment(visible, qt_adapter::FromQPoint(pos));
+  }
+  else
+  {
+    seg_id = segcore::HitTestSegment(all, qt_adapter::FromQPoint(pos));
+  }
   annotation_set_->DeselectAll();
   if (seg_id != segcore::kInvalidSegmentId)
   {
@@ -767,8 +1002,9 @@ void PolygonCanvas::UpdateCtrlHighlight()
 
   if (annotation_set_ == nullptr) return;
 
-  float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
-  const float drawing_tolerance = static_cast<float>(DRAWING_POINT_TOLERANCE) / scalar_;
+  const float tolerance = PickTolerance();
+  const float drawing_tolerance =
+      static_cast<float>(view_.ViewToImageDistance(DRAWING_POINT_TOLERANCE));
 
   // Check in-progress segment first (matching mousePressEvent drag priority and tolerance)
   const auto* ip = annotation_set_->GetInProgress();
@@ -849,18 +1085,19 @@ void PolygonCanvas::DrawImage(QPainter& painter)
 {
   QPixmap pix = pixmap();
   if (pix.isNull()) return;
+  const QRectF target = view_.ImageRectInView(pix.size());
   if (edge_map_only_)
   {
-    painter.fillRect(0, 0, static_cast<int>(pix.width() * scalar_),
-                     static_cast<int>(pix.height() * scalar_), Qt::black);
+    painter.fillRect(target, Qt::black);
   }
   else
   {
-    // Let the painter scale (nearest neighbour, clipped to the exposed region) instead of
-    // allocating a zoomed copy of the whole image on every repaint.
-    painter.drawPixmap(QRect(0, 0, static_cast<int>(pix.width() * scalar_),
-                             static_cast<int>(pix.height() * scalar_)),
-                       pix);
+    // Let the painter scale (clipped to the exposed region) instead of allocating a zoomed copy
+    // of the whole image on every repaint. Pixels stay sharp when zoomed in.
+    painter.save();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, view_.Scale() < 1.0);
+    painter.drawPixmap(target, pix, QRectF(pix.rect()));
+    painter.restore();
   }
 }
 
@@ -870,8 +1107,6 @@ void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
 
   if (edge_map_only_)
   {
-    const int w = static_cast<int>(edges_.width * scalar_);
-    const int h = static_cast<int>(edges_.height * scalar_);
     QImage bw(edges_.width, edges_.height, QImage::Format_RGB32);
     bw.fill(Qt::black);
     for (int y = 0; y < edges_.height; ++y)
@@ -883,14 +1118,13 @@ void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
           line[x] = qRgb(255, 255, 255);
       }
     }
-    painter.drawImage(0, 0, bw.scaled(w, h, Qt::IgnoreAspectRatio, Qt::FastTransformation));
+    // Painter scaling instead of QImage::scaled: at high zoom a scaled copy would be huge
+    painter.drawImage(view_.ImageRectInView(bw.size()), bw);
     return;
   }
 
   if (!snap_to_edges_) return;
-  painter.drawImage(QRect(0, 0, static_cast<int>(edges_.overlay.width() * scalar_),
-                          static_cast<int>(edges_.overlay.height() * scalar_)),
-                    edges_.overlay);
+  painter.drawImage(view_.ImageRectInView(edges_.overlay.size()), edges_.overlay);
 }
 
 QPoint PolygonCanvas::DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers)
@@ -906,14 +1140,19 @@ void PolygonCanvas::ResetDrag()
   press_consumed_ = false;
 }
 
-QPoint PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
+QPointF PolygonCanvas::VertexView(const segcore::Segment& seg, int index) const
+{
+  return ToView(qt_adapter::ToQPoint(seg.points[static_cast<size_t>(index)]));
+}
+
+QPointF PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
 {
   // While a vertex is being dragged, render it at the cursor so the contour follows the mouse
   if (drag_active_ && drag_segment_id_ == seg.id && drag_point_index_ == index)
   {
-    return drag_target_ * scalar_;
+    return ToView(drag_target_);
   }
-  return qt_adapter::ToQPoint(seg.points[static_cast<size_t>(index)]) * scalar_;
+  return VertexView(seg, index);
 }
 
 void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
@@ -921,8 +1160,19 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
   if (annotation_set_ == nullptr) return;
   for (const auto& seg : annotation_set_->GetSegments())
   {
-    if (seg.points.size() < 2) continue;
+    if (seg.points.size() < 2 || !IsSegmentVisible(seg)) continue;
     QColor color = class_colors_.value(seg.class_id, Qt::red);
+    const int n = static_cast<int>(seg.points.size());
+    if (fill_polygons_ && n >= 3)
+    {
+      QPainterPath path;
+      path.moveTo(DisplayPoint(seg, 0));
+      for (int i = 1; i < n; ++i) path.lineTo(DisplayPoint(seg, i));
+      path.closeSubpath();
+      QColor fill = color;
+      fill.setAlphaF(static_cast<float>(fill_opacity_));
+      painter.fillPath(path, fill);
+    }
     int line_width = LINE_WIDTH;
     if (seg.selected)
     {
@@ -935,10 +1185,10 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     }
     QPen pen(color, line_width);
     painter.setPen(pen);
-    const int n = static_cast<int>(seg.points.size());
-    for (int i = 0; i < n; ++i)
+    // Outlines-only mode hides vertex markers, except on the selected polygon (for editing)
+    for (int i = 0; i < n && (!outlines_only_ || seg.selected); ++i)
     {
-      QPoint sp = DisplayPoint(seg, i);
+      const QPoint sp = DisplayPoint(seg, i).toPoint();
       painter.fillRect(sp.x() - POINT_DRAW_SIZE / 2, sp.y() - POINT_DRAW_SIZE / 2,
                        POINT_DRAW_SIZE, POINT_DRAW_SIZE, color);
     }
@@ -952,7 +1202,7 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     if (snap_highlight_segment_id_ == seg.id && snap_highlight_point_index_ >= 0
         && snap_highlight_point_index_ < static_cast<int>(seg.points.size()))
     {
-      QPoint sp = DisplayPoint(seg, snap_highlight_point_index_);
+      const QPointF sp = DisplayPoint(seg, snap_highlight_point_index_);
       painter.setPen(QPen(Qt::yellow, 2));
       painter.setBrush(Qt::NoBrush);
       painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -961,7 +1211,7 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     if (ctrl_delete_segment_id_ == seg.id && ctrl_delete_point_index_ >= 0
         && ctrl_delete_point_index_ < static_cast<int>(seg.points.size()))
     {
-      QPoint sp = DisplayPoint(seg, ctrl_delete_point_index_);
+      const QPointF sp = DisplayPoint(seg, ctrl_delete_point_index_);
       painter.setPen(QPen(Qt::red, 2));
       painter.setBrush(Qt::NoBrush);
       painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -974,8 +1224,8 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     {
       painter.setPen(QPen(QColor(0, 200, 0), 2));
       painter.setBrush(Qt::NoBrush);
-      QPoint pa = DisplayPoint(seg, ctrl_insert_point_a_);
-      QPoint pb = DisplayPoint(seg, ctrl_insert_point_b_);
+      const QPointF pa = DisplayPoint(seg, ctrl_insert_point_a_);
+      const QPointF pb = DisplayPoint(seg, ctrl_insert_point_b_);
       painter.drawEllipse(pa, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
       painter.drawEllipse(pb, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
     }
@@ -1012,7 +1262,7 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
   if (snap_highlight_segment_id_ == ip->id && snap_highlight_point_index_ >= 0
       && snap_highlight_point_index_ < static_cast<int>(ip->points.size()))
   {
-    QPoint sp = DisplayPoint(*ip, snap_highlight_point_index_);
+    const QPointF sp = DisplayPoint(*ip, snap_highlight_point_index_);
     painter.setPen(QPen(Qt::yellow, 2));
     painter.setBrush(Qt::NoBrush);
     painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -1021,7 +1271,7 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
   if (ctrl_delete_segment_id_ == ip->id && ctrl_delete_point_index_ >= 0
       && ctrl_delete_point_index_ < static_cast<int>(ip->points.size()))
   {
-    QPoint sp = DisplayPoint(*ip, ctrl_delete_point_index_);
+    const QPointF sp = DisplayPoint(*ip, ctrl_delete_point_index_);
     painter.setPen(QPen(Qt::red, 2));
     painter.setBrush(Qt::NoBrush);
     painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -1373,8 +1623,8 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
   if (image_size.isEmpty()) return;
   // The overlay is rendered at most MAX_OVERLAY_SIZE px on its long side and scaled up by the
   // painter: rendering it at full zoom costs hundreds of MB for large images at high zoom.
-  const float render_scale = QuantizedOverlayScale(
-      EdgeAssist::OverlayRenderScale(image_size, scalar_, MAX_OVERLAY_SIZE));
+  const float render_scale = QuantizedOverlayScale(EdgeAssist::OverlayRenderScale(
+      image_size, static_cast<float>(view_.Scale()), MAX_OVERLAY_SIZE));
   const QImage& overlay = edge_assist_.IsothermOverlay(render_scale);
   // Reported once per isoline computation (the overlay above computes them lazily).
   const QString warning = edge_assist_.TakeIsothermWarning();
@@ -1383,9 +1633,7 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
   if (overlay.isNull()) return;
   painter.save();
   painter.setOpacity(std::clamp(edge_assist_.Settings().opacity, 0.0, 1.0));
-  painter.drawImage(QRectF(0.0, 0.0, image_size.width() * static_cast<double>(scalar_),
-                           image_size.height() * static_cast<double>(scalar_)),
-                    overlay);
+  painter.drawImage(view_.ImageRectInView(image_size), overlay);
   painter.restore();
 }
 
@@ -1395,20 +1643,20 @@ void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
   painter.setPen(QPen(QColor(0, 255, 0), 1, Qt::DashLine));
   for (const QVector<QPoint>* path : {&livewire_preview_, &livewire_closing_preview_})
     for (qsizetype i = 1; i < path->size(); ++i)
-      painter.drawLine((*path)[i - 1] * scalar_, (*path)[i] * scalar_);
+      painter.drawLine(ToView((*path)[i - 1]), ToView((*path)[i]));
   painter.restore();
   if (snap_preview_.has_value())
   {
     painter.save();
     painter.setBrush(Qt::NoBrush);
-    const QPoint c = *snap_preview_ * scalar_;
+    const QPointF c = ToView(*snap_preview_);
     // Dark underlay keeps the cross visible on bright (hot) regions
     for (const QPen& pen : {QPen(QColor(0, 0, 0, 200), 3), QPen(QColor(0, 255, 0), 1)})
     {
       painter.setPen(pen);
       painter.drawEllipse(c, 4, 4);
-      painter.drawLine(c - QPoint(6, 0), c + QPoint(6, 0));
-      painter.drawLine(c - QPoint(0, 6), c + QPoint(0, 6));
+      painter.drawLine(c - QPointF(6, 0), c + QPointF(6, 0));
+      painter.drawLine(c - QPointF(0, 6), c + QPointF(0, 6));
     }
     painter.restore();
   }
