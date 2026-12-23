@@ -79,6 +79,7 @@ class PolygonCanvas : public QLabel
 
   // Edge assist for thermal images (all modes off by default)
   void SetIsothermsVisible(bool visible);
+  void SetGradientSnapEnabled(bool enabled);
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
@@ -104,13 +105,20 @@ class PolygonCanvas : public QLabel
   void DrawCompletedSegments(QPainter& painter);
   void DrawInProgressSegment(QPainter& painter);
   QPoint DisplayPoint(const segcore::Segment& seg, int index) const;
-  QPoint DragTarget(const QPoint& pos);
+  QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
 
   bool AnyEdgeAssistModeOn() const;
   void PrepareEdgeAssist();
+  bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
+  QPoint ApplyGradientSnap(const QPoint& pos, std::optional<QPointF> normal,
+                           Qt::KeyboardModifiers modifiers);
+  std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
+  void AddDrawingPoint(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+  void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   void DrawIsotherms(QPainter& painter);
+  void DrawEdgeAssistPreview(QPainter& painter);
   void UpdateCursorTemperature(const QPoint& pixel);
   // Overlay render scale rounded down to half-octave steps, so zooming does not
   // re-render the overlay on every step.
@@ -149,6 +157,8 @@ class PolygonCanvas : public QLabel
   // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change
   QPoint readout_pixel_{-1, -1};
   bool readout_shown_ = false;
+  bool gradient_snap_enabled_ = false;
+  std::optional<QPoint> snap_preview_;
 };
 
 #endif  // POLYGONCANVAS_H

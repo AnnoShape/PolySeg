@@ -10,6 +10,7 @@
 
 #include <edgefit/edge_field.h>
 #include <edgefit/isolines.h>
+#include <edgefit/livewire.h>
 #include <segcore/types.h>
 
 #include <optional>
@@ -86,8 +87,11 @@ class EdgeAssist
   // Effective (scaled) pixel parameters for the current image. The smoothing
   // sigma is capped at MAX_EFFECTIVE_SIGMA so a large image cannot make the blur
   // run for seconds on the GUI thread.
+  float SnapRadius() const;
   float SmoothingSigma() const;
   static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
+
+  QPoint Snap(const QPoint& p, std::optional<QPointF> normal);
 
   // Candidate temperature files for an image path (first existing one is used).
   // Files next to the image and in ../thermal, ../temperature win over extra_dir,

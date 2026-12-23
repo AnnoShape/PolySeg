@@ -56,6 +56,7 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Reject & Clear"] = "Ctrl+Backspace";
   default_shortcuts_["Keyboard Shortcuts"] = "F1";
   default_shortcuts_["Show Isotherms"] = "Ctrl+I";
+  default_shortcuts_["Snap to Thermal Edge"] = "Ctrl+G";
 }
 
 void ShortcutsSettingsTab::LoadShortcuts()

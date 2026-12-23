@@ -130,6 +130,8 @@ MainWindow::MainWindow(QWidget* parent)
   // Edge assist (all modes off by default)
   connect(ui->actionShowIsotherms, &QAction::toggled, ui->label,
           &PolygonCanvas::SetIsothermsVisible);
+  connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetGradientSnapEnabled);
   connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
           &MainWindow::ShowEdgeAssistSettings);
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
@@ -1638,6 +1640,8 @@ void MainWindow::ShowKeyboardShortcuts()
 <h3>Edge Assist (thermal images)</h3>
 <table width='100%' cellpadding='4'>
 <tr><td width='30%'><b>Ctrl+I</b></td><td>Show/hide isotherms</td></tr>
+<tr><td><b>Ctrl+G</b></td><td>Snap vertices to thermal edge (toggle)</td></tr>
+<tr><td><b>Shift+Click / Shift+Drag</b></td><td>Snap this vertex (inverts the toggle for one click)</td></tr>
 </table>
 
 <h3>Classes</h3>
@@ -1779,6 +1783,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Reject & Clear"] = ui->actionRejectAnnotations;
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
+  action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)

@@ -18,6 +18,16 @@ namespace {
 
 constexpr const char* kGroup = "EdgeAssist";
 
+QPoint ToQPoint(segcore::Point2D p)
+{
+  return {p.x, p.y};
+}
+
+segcore::Point2D ToPoint2D(const QPoint& p)
+{
+  return {p.x(), p.y()};
+}
+
 }  // namespace
 
 EdgeAssistSettings EdgeAssistSettings::Load()
@@ -318,9 +328,26 @@ const QImage& EdgeAssist::IsothermOverlay(float scale)
   return overlay_;
 }
 
+float EdgeAssist::SnapRadius() const
+{
+  return static_cast<float>(
+      std::max(1.0, settings_.snap_radius * settings_.PixelScale(gray_.width())));
+}
+
 float EdgeAssist::SmoothingSigma() const
 {
   if (settings_.smoothing_sigma <= 0.0) return 0.0f;
   return static_cast<float>(std::clamp(
       settings_.smoothing_sigma * settings_.PixelScale(gray_.width()), 0.5, MAX_EFFECTIVE_SIGMA));
+}
+
+QPoint EdgeAssist::Snap(const QPoint& p, std::optional<QPointF> normal)
+{
+  if (!EnsureField()) return p;
+  edgefit::SnapParams sp;
+  sp.radius = SnapRadius();
+  std::optional<edgefit::Vec2> n;
+  if (normal.has_value())
+    n = edgefit::Vec2{static_cast<float>(normal->x()), static_cast<float>(normal->y())};
+  return ToQPoint(edgefit::SnapToGradientMaximum(field_, ToPoint2D(p), sp, n));
 }

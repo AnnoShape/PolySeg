@@ -121,6 +121,7 @@
      <string>Edge Assist</string>
     </property>
     <addaction name="actionShowIsotherms"/>
+    <addaction name="actionGradientSnap"/>
     <addaction name="separator"/>
     <addaction name="actionEdgeAssistSettings"/>
    </widget>
@@ -388,6 +389,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+I</string>
+   </property>
+  </action>
+  <action name="actionGradientSnap">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Snap Vertices to Thermal Edge</string>
+   </property>
+   <property name="toolTip">
+    <string>Move added/dragged vertices to the nearest temperature-gradient maximum (Ctrl+G; hold Shift to invert for one click)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+G</string>
    </property>
   </action>
   <action name="actionEdgeAssistSettings">
