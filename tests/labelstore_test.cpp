@@ -101,15 +101,104 @@ TEST_F(LabelStoreTest, PathsUseProjectLayout)
   EXPECT_EQ(store_.LabelPath(project_ + "/images/img.png"), project_ + "/labels/img.txt");
   EXPECT_EQ(store_.RelativeLabelPath("/somewhere/img.png"), "labels/img.txt");
   EXPECT_EQ(store_.MetaPath("img.png"), project_ + "/labels/img.meta");
-  EXPECT_EQ(store_.ApprovedLabelPath("img.png"), project_ + "/labels/img.txt");
 }
 
-TEST_F(LabelStoreTest, EditorAndReviewNamingDifferForMultiDotNames)
+TEST_F(LabelStoreTest, LabelAndMetaShareNameForMultiDotNames)
 {
-  // Documented legacy difference: completeBaseName() vs baseName().
+  // One rule (completeBaseName) for the editor and the AI review.
   EXPECT_EQ(store_.LabelPath("scan.01.png"), project_ + "/labels/scan.01.txt");
-  EXPECT_EQ(store_.ApprovedLabelPath("scan.01.png"), project_ + "/labels/scan.txt");
-  EXPECT_EQ(store_.MetaPath("scan.01.png"), project_ + "/labels/scan.meta");
+  EXPECT_EQ(store_.RelativeLabelPath("scan.01.png"), "labels/scan.01.txt");
+  EXPECT_EQ(store_.MetaPath("scan.01.png"), project_ + "/labels/scan.01.meta");
+  EXPECT_EQ(store_.ReadableMetaPath("scan.01.png"), project_ + "/labels/scan.01.meta");
+}
+
+TEST_F(LabelStoreTest, UpperCaseExtensionIsDropped)
+{
+  EXPECT_EQ(store_.LabelPath("A.PNG"), project_ + "/labels/A.txt");
+  EXPECT_EQ(store_.LabelPath("b.JPEG"), project_ + "/labels/b.txt");
+  EXPECT_EQ(store_.MetaPath("A.PNG"), project_ + "/labels/A.meta");
+}
+
+TEST_F(LabelStoreTest, ReviewOfMultiDotImageSeesEditorLabel)
+{
+  const QString image = store_.ImagePath("scan.01.png");
+  WriteFile("images/scan.01.png", "x");
+  ASSERT_TRUE(store_.WriteLabelText("scan.01.png", kLabelText));
+  EXPECT_TRUE(store_.HasApprovedLabel(image));
+  EXPECT_FALSE(store_.IsUnreviewed(image));
+}
+
+TEST_F(LabelStoreTest, PromoteAndDeleteUseMultiDotName)
+{
+  WriteFile("labels/scan.01.meta", kLabelText);
+  EXPECT_TRUE(store_.HasMeta("scan.01.png"));
+  EXPECT_EQ(store_.PromoteMetaToApproved("scan.01.png"), LabelStore::PromoteResult::kPromoted);
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"scan.01.txt"});
+  EXPECT_EQ(store_.ReadLabelText("scan.01.png"), std::string(kLabelText));
+
+  WriteFile("labels/scan.01.meta", kLabelText);
+  EXPECT_TRUE(store_.DeleteMeta("scan.01.png"));
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"scan.01.txt"});
+}
+
+// .meta files written by the AI review before PS-015 used baseName().
+TEST_F(LabelStoreTest, LegacyMetaIsReadWhenUnambiguous)
+{
+  WriteFile("images/scan.01.png", "x");
+  WriteFile("labels/scan.meta", kLabelText);
+  EXPECT_TRUE(store_.HasMeta("scan.01.png"));
+  EXPECT_EQ(store_.ReadableMetaPath(store_.ImagePath("scan.01.png")),
+            project_ + "/labels/scan.meta");
+  EXPECT_EQ(store_.MetaPath("scan.01.png"), project_ + "/labels/scan.01.meta");
+
+  EXPECT_EQ(store_.PromoteMetaToApproved("scan.01.png"), LabelStore::PromoteResult::kPromoted);
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"scan.01.txt"});
+  EXPECT_EQ(ReadFile("labels/scan.01.txt"), QByteArray(kLabelText));
+}
+
+TEST_F(LabelStoreTest, LegacyMetaIsDeletedOnReject)
+{
+  WriteFile("images/scan.01.png", "x");
+  WriteFile("labels/scan.meta", kLabelText);
+  EXPECT_TRUE(store_.DeleteMeta("scan.01.png"));
+  EXPECT_FALSE(Exists("labels/scan.meta"));
+  EXPECT_FALSE(store_.HasMeta("scan.01.png"));
+}
+
+TEST_F(LabelStoreTest, CurrentMetaWinsOverLegacyAndBothAreRemoved)
+{
+  WriteFile("images/scan.01.png", "x");
+  WriteFile("labels/scan.meta", "1 0.1 0.1 0.2 0.2 0.3 0.3\n");
+  WriteFile("labels/scan.01.meta", kLabelText);
+  EXPECT_EQ(store_.ReadableMetaPath("scan.01.png"), project_ + "/labels/scan.01.meta");
+
+  EXPECT_EQ(store_.PromoteMetaToApproved("scan.01.png"), LabelStore::PromoteResult::kPromoted);
+  EXPECT_EQ(ReadFile("labels/scan.01.txt"), QByteArray(kLabelText));
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"scan.01.txt"});
+}
+
+TEST_F(LabelStoreTest, LegacyMetaIgnoredWhenAnotherImageOwnsTheName)
+{
+  // labels/scan.meta is the current .meta of scan.png.
+  WriteFile("images/scan.01.png", "x");
+  WriteFile("images/scan.png", "x");
+  WriteFile("labels/scan.meta", kLabelText);
+  EXPECT_FALSE(store_.HasMeta("scan.01.png"));
+  EXPECT_TRUE(store_.HasMeta("scan.png"));
+  EXPECT_FALSE(store_.DeleteMeta("scan.01.png"));
+  EXPECT_TRUE(Exists("labels/scan.meta"));
+}
+
+TEST_F(LabelStoreTest, LegacyMetaIgnoredWhenSharedByMultiDotImages)
+{
+  // Under the old rule both images wrote labels/scan.meta.
+  WriteFile("images/scan.01.png", "x");
+  WriteFile("images/scan.02.png", "x");
+  WriteFile("labels/scan.meta", kLabelText);
+  EXPECT_FALSE(store_.HasMeta("scan.01.png"));
+  EXPECT_FALSE(store_.HasMeta("scan.02.png"));
+  EXPECT_EQ(store_.PromoteMetaToApproved("scan.01.png"), LabelStore::PromoteResult::kNoMeta);
+  EXPECT_TRUE(Exists("labels/scan.meta"));
 }
 
 TEST_F(LabelStoreTest, ReadMissingLabelIsEmpty)
@@ -261,18 +350,27 @@ TEST_F(LabelStoreTest, FindNextUnreviewedSkipsApproved)
   EXPECT_EQ(store_.FindNextUnreviewed(images, 0), -1);
 }
 
-TEST_F(LabelStoreTest, CountsUseTheirNamingConvention)
+TEST_F(LabelStoreTest, CountsUseOneNamingRule)
 {
-  const QStringList images = {"a.png", "b.png", "scan.01.png", "d.png"};
+  const QStringList images = {"a.png", "b.png", "scan.01.png", "d.png", "E.JPG"};
   WriteFile("labels/a.txt", kLabelText);
-  WriteFile("labels/scan.01.txt", kLabelText);  // editor naming
+  WriteFile("labels/scan.01.txt", kLabelText);
   WriteFile("labels/d.meta", kLabelText);
+  WriteFile("labels/E.txt", kLabelText);
+  WriteFile("labels/scan.txt", kLabelText);  // must not count for scan.01.png twice
 
-  EXPECT_EQ(store_.LabeledImages(images), QStringList({"a.png", "scan.01.png"}));
-  EXPECT_EQ(store_.CountLabeled(images), 2);
-  // Review naming looks for labels/scan.txt, which does not exist.
-  EXPECT_EQ(store_.CountApproved(images), 1);
-  EXPECT_EQ(store_.CountUnreviewed(images), 3);
+  EXPECT_EQ(store_.LabeledImages(images), QStringList({"a.png", "scan.01.png", "E.JPG"}));
+  EXPECT_EQ(store_.CountLabeled(images), 3);
+  EXPECT_EQ(store_.CountApproved(images), 3);
+  EXPECT_EQ(store_.CountUnreviewed(images), 2);
+}
+
+TEST_F(LabelStoreTest, ApprovedLabelOfBaseNameDoesNotMarkMultiDotImage)
+{
+  // labels/scan.txt belongs to scan.png, not to scan.01.png.
+  WriteFile("labels/scan.txt", kLabelText);
+  EXPECT_FALSE(store_.HasApprovedLabel(store_.ImagePath("scan.01.png")));
+  EXPECT_EQ(store_.FindNextUnreviewed({"scan.png", "scan.01.png"}, 0), 1);
 }
 
 TEST_F(LabelStoreTest, StatisticsCountClassesAndImages)
@@ -303,13 +401,39 @@ TEST_F(LabelStoreTest, StatisticsSkipLinesWithoutClassId)
   EXPECT_EQ(stats.labeled_images, 1);
 }
 
-TEST_F(LabelStoreTest, StatisticsKeepLegacyExtensionReplacement)
+TEST_F(LabelStoreTest, StatisticsFindUpperCaseExtensions)
 {
-  // Upper-case extensions are not replaced, so the label is not found.
   WriteFile("labels/A.txt", kLabelText);
-  const LabelStore::Statistics stats = store_.ComputeStatistics({"A.PNG"});
-  EXPECT_EQ(stats.labeled_images, 0);
+  WriteFile("labels/B.txt", "1 0.1 0.1 0.2 0.2 0.3 0.3\n");
+  const LabelStore::Statistics stats = store_.ComputeStatistics({"A.PNG", "B.JPG", "C.TIFF"});
+  EXPECT_EQ(stats.labeled_images, 2);
   EXPECT_EQ(stats.unlabeled_images, 1);
+  EXPECT_EQ(stats.class_polygon_counts.value(1), 1);
+  EXPECT_TRUE(stats.class_image_counts.value(1).contains("B.JPG"));
+}
+
+TEST_F(LabelStoreTest, StatisticsUseEditorNameForMultiDotImages)
+{
+  // The old extension replacement turned "x.png.png" into "x.txt.txt".
+  WriteFile("labels/scan.01.txt", kLabelText);
+  WriteFile("labels/x.png.txt", kLabelText);
+  WriteFile("labels/scan.txt", kLabelText);  // belongs to scan.png only
+  const LabelStore::Statistics stats =
+      store_.ComputeStatistics({"scan.01.png", "x.png.png", "scan.02.png"});
+  EXPECT_EQ(stats.labeled_images, 2);
+  EXPECT_EQ(stats.unlabeled_images, 1);
+  EXPECT_EQ(stats.class_image_counts.value(0), QSet<QString>({"scan.01.png", "x.png.png"}));
+}
+
+TEST_F(LabelStoreTest, StatisticsAgreeWithCountLabeled)
+{
+  const QStringList images = {"a.png", "B.PNG", "c.d.jpg", "e.webp", "f.png"};
+  WriteFile("labels/a.txt", kLabelText);
+  WriteFile("labels/B.txt", kLabelText);
+  WriteFile("labels/c.d.txt", kLabelText);
+  WriteFile("labels/e.txt", kLabelText);
+  EXPECT_EQ(store_.ComputeStatistics(images).labeled_images, store_.CountLabeled(images));
+  EXPECT_EQ(store_.CountLabeled(images), 4);
 }
 
 TEST_F(LabelStoreTest, WriteReplacesLabelWithoutLeavingTemporaryFiles)
