@@ -17,7 +17,7 @@ namespace projectcreator
 enum class Status
 {
   kOk,
-  kInvalidInput,   // empty name or location, or a name that is not one path element
+  kInvalidInput,   // empty or invalid name, missing location
   kAlreadyExists,  // <location>/<name> exists
   kCreateFailed    // a directory could not be created or the project file not written
 };
@@ -26,7 +26,7 @@ struct NewProject
 {
   Status status = Status::kInvalidInput;
   QString error;         // human readable reason when status != kOk
-  QString directory;     // <location>/<name>
+  QString directory;     // <location>/<name>, absolute and clean
   QString project_file;  // <directory>/<name>.polyseg
   ProjectConfig config;  // config as written to project_file
 };
@@ -36,8 +36,14 @@ struct NewProject
 // (classes, plugin, crop, ...); its name, directory and statistics are
 // replaced. `base` itself is not modified.
 //
-// On failure the folders created by this call are removed again (only while
-// empty), so the same name can be used for a second attempt.
+// `location` must be an existing directory (it may be relative); only the
+// project folder is created, exclusively, so an existing folder is never used.
+// `name` must be one path element without leading/trailing whitespace or
+// control characters.
+//
+// On any failure after the project folder was created, that folder is removed
+// again (this call created it), so the same name can be used for a second
+// attempt; a failed removal is reported in `error`.
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base);
 
 }  // namespace projectcreator

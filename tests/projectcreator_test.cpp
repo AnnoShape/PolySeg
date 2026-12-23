@@ -129,21 +129,82 @@ TEST(ProjectCreatorTest, ExistingDirectoryIsNotTouched)
   EXPECT_EQ(ReadAll(existing + "/keep.txt"), QByteArray("data"));
 }
 
-TEST(ProjectCreatorTest, RejectsEmptyAndPathLikeNames)
+TEST(ProjectCreatorTest, RejectsInvalidNames)
 {
   QTemporaryDir root;
   ASSERT_TRUE(root.isValid());
-  for (const QString& name :
-       {QString(), QString("a/b"), QString("a\\b"), QString("."), QString("..")})
+  const QStringList names = {QString(),
+                             QString("a/b"),
+                             QString("a\\b"),
+                             QString("."),
+                             QString(".."),
+                             QString(" ProjectB"),
+                             QString("ProjectB "),
+                             QString("   "),
+                             QString("Project\tB"),
+                             QString::fromUtf8("Project\0B", 9)};
+  for (const QString& name : names)
   {
     const projectcreator::NewProject created =
         projectcreator::CreateProject(root.path(), name, ProjectConfig());
     EXPECT_EQ(created.status, projectcreator::Status::kInvalidInput) << name.toStdString();
     EXPECT_FALSE(created.error.isEmpty());
   }
+  EXPECT_TRUE(QDir(root.path()).isEmpty());
+}
+
+TEST(ProjectCreatorTest, RejectsEmptyOrMissingLocation)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
   EXPECT_EQ(projectcreator::CreateProject(QString(), "ProjectB", ProjectConfig()).status,
             projectcreator::Status::kInvalidInput);
+
+  // No parent chain is created for a location that does not exist.
+  const QString missing = root.path() + "/missing/deeper";
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(missing, "ProjectB", ProjectConfig());
+  EXPECT_EQ(created.status, projectcreator::Status::kInvalidInput);
+  EXPECT_TRUE(created.error.contains(missing)) << created.error.toStdString();
   EXPECT_TRUE(QDir(root.path()).isEmpty());
+}
+
+TEST(ProjectCreatorTest, TrailingSlashGivesCleanPaths)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(root.path() + "/", "ProjectB", ProjectConfig());
+
+  ASSERT_EQ(created.status, projectcreator::Status::kOk) << created.error.toStdString();
+  const QString expected = QDir::cleanPath(root.path() + "/ProjectB");
+  EXPECT_EQ(created.directory, expected);
+  EXPECT_EQ(created.project_file, expected + "/ProjectB.polyseg");
+  EXPECT_EQ(created.config.GetProjectDirectory(), expected);
+}
+
+TEST(ProjectCreatorTest, RelativeLocationGivesAbsolutePaths)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString saved = QDir::currentPath();
+  ASSERT_TRUE(QDir::setCurrent(root.path()));
+
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(".", "ProjectB", ProjectConfig());
+  const projectcreator::NewProject again =
+      projectcreator::CreateProject("./", "ProjectB", ProjectConfig());
+  QDir::setCurrent(saved);
+
+  ASSERT_EQ(created.status, projectcreator::Status::kOk) << created.error.toStdString();
+  const QString expected = QDir::cleanPath(QDir(root.path()).absoluteFilePath("ProjectB"));
+  EXPECT_TRUE(QDir::isAbsolutePath(created.directory));
+  EXPECT_EQ(created.directory, expected);
+  EXPECT_EQ(created.project_file, expected + "/ProjectB.polyseg");
+  EXPECT_TRUE(QFileInfo(created.project_file).isFile());
+  // The same folder written differently is recognised as existing.
+  EXPECT_EQ(again.status, projectcreator::Status::kAlreadyExists);
 }
 
 TEST(ProjectCreatorTest, UnwritableLocationReportsErrorAndLeavesNothing)

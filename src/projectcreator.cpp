@@ -1,5 +1,6 @@
 #include "projectcreator.h"
 
+#include <QDir>
 #include <QFileInfo>
 
 namespace projectcreator
@@ -15,6 +16,39 @@ NewProject Failure(NewProject project, Status status, const QString& error)
   return project;
 }
 
+// Empty string when `name` can be used as one directory and file name
+// (<name>/<name>.polyseg), otherwise the reason.
+QString NameError(const QString& name)
+{
+  if (name.trimmed() != name)
+  {
+    return "The project name must not start or end with whitespace.";
+  }
+  if (name.contains('/') || name.contains('\\') || name == "." || name == "..")
+  {
+    return "The project name must not contain path separators.";
+  }
+  for (const QChar c : name)
+  {
+    if (c.category() == QChar::Other_Control)
+    {
+      return "The project name must not contain control characters.";
+    }
+  }
+  return {};
+}
+
+// Removes the project folder this call created; on failure the reason is
+// appended to `error`.
+QString RemoveCreatedDirectory(const QString& directory, QString error)
+{
+  if (!QDir(directory).removeRecursively())
+  {
+    error += "\n\nThe partially created folder could not be removed:\n" + directory;
+  }
+  return error;
+}
+
 }  // namespace
 
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base)
@@ -24,28 +58,43 @@ NewProject CreateProject(const QString& location, const QString& name, const Pro
   {
     return Failure(project, Status::kInvalidInput, "Please provide project name and location.");
   }
-  // The name is used as one directory and file name (<name>/<name>.polyseg).
-  if (name.contains('/') || name.contains('\\') || name == "." || name == "..")
+  if (const QString error = NameError(name); !error.isEmpty())
+  {
+    return Failure(project, Status::kInvalidInput, error);
+  }
+  // No parent chain is created (and left behind): the location must exist.
+  if (!QFileInfo(location).isDir())
   {
     return Failure(project, Status::kInvalidInput,
-                   "The project name must not contain path separators.");
+                   "The project location does not exist:\n" + location);
   }
 
-  project.directory = location + "/" + name;
+  // Absolute and clean, so that "loc/", "loc" and a relative location give the
+  // same paths (recent projects, stored directory).
+  const QDir parent(QDir::cleanPath(QDir(location).absolutePath()));
+  project.directory = QDir::cleanPath(parent.absoluteFilePath(name));
   project.project_file = project.directory + "/" + name + ".polyseg";
 
-  if (QFileInfo::exists(project.directory))
+  // Exclusive creation of the project folder: mkdir fails if it exists, so a
+  // folder created by someone else in the meantime is never used or removed.
+  if (!parent.mkdir(name))
   {
-    return Failure(project, Status::kAlreadyExists, "Project already exists!");
+    if (QFileInfo::exists(project.directory))
+    {
+      return Failure(project, Status::kAlreadyExists, "Project already exists!");
+    }
+    return Failure(project, Status::kCreateFailed,
+                   "Could not create directory:\n" + project.directory);
   }
 
-  // Folders and project file are written by ProjectConfig::CreateProject
-  // (atomic save; on failure it removes only the folders it left empty).
+  // Subfolders and the project file are written by ProjectConfig::CreateProject
+  // (atomic save). The project folder is ours, so it is removed on failure.
   project.config = base;
   QString error;
   if (!project.config.CreateProject(project.directory, name, &project.project_file, &error))
   {
-    return Failure(project, Status::kCreateFailed, error);
+    return Failure(project, Status::kCreateFailed,
+                   RemoveCreatedDirectory(project.directory, error));
   }
 
   project.status = Status::kOk;
