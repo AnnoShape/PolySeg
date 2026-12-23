@@ -150,7 +150,7 @@ class PolygonCanvas : public QLabel
 
  private:
   // Continuous image position of a widget position (sub-pixel when zoomed in), clamped to the
-  // image area [0, w] x [0, h].
+  // image area [0, w] x [0, h]. The last screen pixel column/row maps to the right/bottom edge.
   QPointF WidgetToImage(const QPointF& widget_pos) const;
   QPointF ToView(const QPointF& image_point) const { return view_.ImageToView(image_point); }
   // Image position for a dragged vertex at `widget_pos`. Mouse positions are whole screen pixels;

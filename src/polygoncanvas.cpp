@@ -248,10 +248,20 @@ QAbstractScrollArea* PolygonCanvas::FindScrollArea() const
 
 QPointF PolygonCanvas::WidgetToImage(const QPointF& widget_pos) const
 {
-  QPointF pos = view_.ViewToImageF(widget_pos);
   const QSize image_size = GetOriginalImageSize();
-  if (!image_size.isEmpty()) pos = ClampToImageBounds(pos, image_size);
-  return pos;
+  if (image_size.isEmpty())
+    return view_.ViewToImageF(widget_pos);
+  // A mouse position p stands for the screen pixel [p, p + 1), whose centre is p + 0.5. The first
+  // screen pixel maps to the left/top image edge (0); symmetrically, a screen pixel whose centre
+  // is within half a screen pixel of the right/bottom border maps to that edge (w or h), so the
+  // image edge can be clicked although it lies at the far side of the last screen pixel.
+  const QRectF view_rect = view_.ImageRectInView(image_size);
+  QPointF view_pos = widget_pos;
+  if (view_pos.x() + 0.5 >= view_rect.right() - 0.5)
+    view_pos.setX(view_rect.right());
+  if (view_pos.y() + 0.5 >= view_rect.bottom() - 0.5)
+    view_pos.setY(view_rect.bottom());
+  return ClampToImageBounds(view_.ViewToImageF(view_pos), image_size);
 }
 
 QPointF PolygonCanvas::DragImagePosition(const QPointF& widget_pos) const

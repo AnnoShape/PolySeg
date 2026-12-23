@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -1078,6 +1079,18 @@ void SendWheel(QWidget* widget, const QPoint& pos, int angle_delta, Qt::Keyboard
   QApplication::sendEvent(widget, &ev);
 }
 
+// Left click at an exact widget position (QTest maps QPoint(0, 0) to the widget centre).
+void ClickAt(QWidget* widget, const QPointF& pos)
+{
+  const QPointF global = QPointF(widget->mapToGlobal(QPoint(0, 0))) + pos;
+  QMouseEvent press(QEvent::MouseButtonPress, pos, global, Qt::LeftButton, Qt::LeftButton,
+                    Qt::NoModifier);
+  QApplication::sendEvent(widget, &press);
+  QMouseEvent release(QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton,
+                      Qt::NoModifier);
+  QApplication::sendEvent(widget, &release);
+}
+
 }  // namespace
 
 TEST_F(PolygonCanvasTest, ClickAtNonIntegerZoomMapsToImagePoint)
@@ -1317,19 +1330,63 @@ TEST_F(PolygonCanvasTest, ClickAtZoomAboveOneGivesSubPixelPosition)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(41, 83));
 }
 
-TEST_F(PolygonCanvasTest, ClickIsClampedToImageEdgesNotLastPixel)
+TEST_F(PolygonCanvasTest, ClickOnLastScreenPixelReachesRightAndBottomEdge)
 {
-  // Pixel-edge convention: the image spans [0, w] x [0, h]; a click beyond the right/bottom
-  // edge lands on the edge itself (x = w), which exports as 1.0.
+  // Pixel-edge convention: the image spans [0, w] x [0, h]. The last screen pixel column/row
+  // (centre within half a screen pixel of the border) maps to the edge itself (x = w), which
+  // exports as 1.0; the one before it keeps its exact sub-pixel position.
+  canvas_->setPixmap(GrayPixmap(100, 50));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(2.0);
+  ASSERT_EQ(canvas_->size(), QSize(200, 100));
+
+  EXPECT_CALL(mock_, BeginSegment(0)).WillOnce(testing::Return(segcore::SegmentId{1}));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{100, 50}));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(199, 99));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 10}};  // far from the clicks: a click on a vertex would not add a point
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{99, 49}));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(198, 98));
+}
+
+TEST_F(PolygonCanvasTest, ClickOnLastScreenPixelAtFractionalViewSize)
+{
+  // 100 px at zoom 2.5 -> 250 view px; at zoom 1.25 an 81 px image is 101.25 view px wide and the
+  // border lies inside screen pixel 101.
+  canvas_->setPixmap(GrayPixmap(81, 81));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(1.25);
+
+  EXPECT_CALL(mock_, BeginSegment(0)).WillOnce(testing::Return(segcore::SegmentId{1}));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{81, 80}));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(101, 100));
+}
+
+TEST_F(PolygonCanvasTest, ClickOnFirstScreenPixelIsLeftAndTopEdge)
+{
   canvas_->setPixmap(GrayPixmap(100, 50));
   canvas_->SetAnnotationSet(&mock_);
   canvas_->SetDrawingMode(0);
   canvas_->SetZoom(2.0);
 
   EXPECT_CALL(mock_, BeginSegment(0)).WillOnce(testing::Return(segcore::SegmentId{1}));
-  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{100, 50}));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{0, 0}));
+  // QTest::mouseClick treats QPoint(0, 0) as "centre of the widget": send the events directly
+  ClickAt(canvas_, QPointF(0.0, 0.0));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
 
-  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(230, 130));
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{50, 25}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{0.5, 0}));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(1, 0));
 }
 
 TEST_F(PolygonCanvasTest, DragAtZoomAboveOneMovesToSubPixelPosition)
