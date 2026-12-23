@@ -1,18 +1,12 @@
 #pragma once
 
 #include <QImage>
-#include <QPoint>
 #include <QPointF>
 #include <imgproc/frame.h>
 #include <segcore/display.h>
 #include <segcore/types.h>
 
 namespace qt_adapter {
-
-inline segcore::Point2D FromQPoint(QPoint p)
-{
-  return {p.x(), p.y()};
-}
 
 // Exact conversions for continuous image coordinates (no rounding).
 inline QPointF ToQPointF(segcore::Point2D p)

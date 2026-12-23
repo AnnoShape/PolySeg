@@ -1577,6 +1577,31 @@ TEST(PolygonCanvasFileTest, ImageEdgeExportsAsOne)
                        "0.997917\n"));
 }
 
+TEST(PolygonCanvasFileTest, PluginPolygonReachesLabelFileWithoutQuantization)
+{
+  // Plugins report normalized floats; the parse path scales them to image coordinates without
+  // rounding, so the label file reproduces them at 6 decimals (integer pixels would give
+  // 0.121875 for 0.123457 at w = 320).
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(320, 240));
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  const int w = 320;
+  const int h = 240;
+  canvas.AddPolygonFromPlugin({QPointF(0.123457 * w, 0.654321 * h), QPointF(0.5 * w, 0.1 * h),
+                               QPointF(0.999999 * w, 0.999999 * h)},
+                              2, Qt::red);
+  ASSERT_EQ(set.GetSegments().size(), 1u);
+  EXPECT_DOUBLE_EQ(set.GetSegments()[0].points[0].x, 0.123457 * w);
+  const QString path = dir.filePath("plugin.txt");
+  canvas.ExportAnnotations(path);
+  QFile f(path);
+  ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+  EXPECT_EQ(f.readAll(), QByteArray("2 0.123457 0.654321 0.500000 0.100000 0.999999 0.999999\n"));
+}
+
 class PolygonCanvasPanTest : public PolygonCanvasTest
 {
  protected:

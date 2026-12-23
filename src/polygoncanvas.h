@@ -59,8 +59,8 @@ class PolygonCanvas : public QLabel
   void ClearCurrentPolygon();
   void SetDrawingMode(int class_id);
 
-  // Plugin integration
-  void AddPolygonFromPlugin(const QVector<QPoint>& points, int class_id, const QColor& color);
+  // Plugin integration. Points are image coordinates (pixel-edge convention), kept sub-pixel.
+  void AddPolygonFromPlugin(const QVector<QPointF>& points, int class_id, const QColor& color);
   QPixmap GetPixmap() const { return pixmap(); }
 
   // Selection & Editing

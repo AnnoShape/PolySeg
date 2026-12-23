@@ -26,17 +26,18 @@
 namespace
 {
 
-// Pixel coordinate of a normalized plugin value. False for values whose pixel
-// coordinate is beyond segcore::kMaxPixelCoordinate: casting them to int is
-// undefined (a plugin printing 1e308 gave INT_MIN vertices).
-bool PluginPointToPixel(double normalized, int size, int& pixel)
+// Image coordinate (continuous, not rounded to pixels) of a normalized plugin
+// value. False for values whose coordinate is beyond
+// segcore::kMaxPixelCoordinate (a plugin printing 1e308 gave INT_MIN vertices
+// through an int cast; huge values would still overflow drawing arithmetic).
+bool PluginPointToPixel(double normalized, int size, double& pixel)
 {
   const double scaled = normalized * size;
   if (!(std::fabs(scaled) <= segcore::kMaxPixelCoordinate))
   {
     return false;
   }
-  pixel = static_cast<int>(scaled);
+  pixel = scaled;
   return true;
 }
 
@@ -317,11 +318,11 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       spdlog::info("Auto-created class: {}", new_class_name.toStdString());
     }
 
-    // Convert normalized coordinates to pixel coordinates
+    // Convert normalized coordinates to image coordinates (continuous, not rounded to pixels)
     // Support both formats:
     // 1. Array of pairs: [[x1, y1], [x2, y2], ...]
     // 2. Flat array: [x1, y1, x2, y2, ...]
-    QVector<QPoint> polygon_points;
+    QVector<QPointF> polygon_points;
     bool points_valid = true;
 
     bool is_flat_array = false;
@@ -337,15 +338,15 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       {
         double x_norm = points_array[i].toDouble();
         double y_norm = points_array[i + 1].toDouble();
-        int x = 0;
-        int y = 0;
+        double x = 0.0;
+        double y = 0.0;
         if (!PluginPointToPixel(x_norm, img_width, x) ||
             !PluginPointToPixel(y_norm, img_height, y))
         {
           points_valid = false;
           break;
         }
-        polygon_points.append(QPoint(x, y));
+        polygon_points.append(QPointF(x, y));
       }
     }
     else
@@ -358,15 +359,15 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
         {
           double x_norm = point[0].toDouble();
           double y_norm = point[1].toDouble();
-          int x = 0;
-          int y = 0;
+          double x = 0.0;
+          double y = 0.0;
           if (!PluginPointToPixel(x_norm, img_width, x) ||
               !PluginPointToPixel(y_norm, img_height, y))
           {
             points_valid = false;
             break;
           }
-          polygon_points.append(QPoint(x, y));
+          polygon_points.append(QPointF(x, y));
         }
       }
     }

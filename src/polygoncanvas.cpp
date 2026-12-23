@@ -869,14 +869,15 @@ void PolygonCanvas::ClearAllPolygons()
   update();
 }
 
-void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPoint>& points, int class_id,
+void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPointF>& points, int class_id,
                                          const QColor&)
 {
   if (points.size() < segcore::kMinPolygonPoints || annotation_set_ == nullptr) return;
   // One undoable step that leaves a polygon the user is drawing untouched
   std::vector<segcore::Point2D> pts;
   pts.reserve(static_cast<size_t>(points.size()));
-  for (const auto& p : points) pts.push_back(qt_adapter::FromQPoint(p));
+  for (const auto& p : points)
+    pts.push_back(qt_adapter::FromQPointF(p));
   if (annotation_set_->AddSegment(class_id, pts) == segcore::kInvalidSegmentId) return;
   emit PolygonsChanged();
   repaint();
