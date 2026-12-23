@@ -30,13 +30,15 @@ GridPoint ClampToField(const EdgeField& f, int x, int y)
   return {std::clamp(x, 0, f.width - 1), std::clamp(y, 0, f.height - 1)};
 }
 
-// Nearest sample to a continuous position, clamped to the field.
+// Nearest sample to a continuous position, clamped to the field. Callers reject non-finite
+// positions first; a non-finite position maps to sample (0, 0) as a last line of defence
+// (std::clamp passes NaN through and lround(NaN) is undefined).
 GridPoint ToGrid(const EdgeField& f, segcore::Point2D p)
 {
-  const double max_x = static_cast<double>(f.width - 1);
-  const double max_y = static_cast<double>(f.height - 1);
-  return {static_cast<int>(std::lround(std::clamp(p.x, 0.0, max_x))),
-          static_cast<int>(std::lround(std::clamp(p.y, 0.0, max_y)))};
+  const bool finite = segcore::IsFinite(p);
+  const double x = finite ? std::clamp(p.x, 0.0, static_cast<double>(f.width - 1)) : 0.0;
+  const double y = finite ? std::clamp(p.y, 0.0, static_cast<double>(f.height - 1)) : 0.0;
+  return {static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y))};
 }
 
 segcore::Point2D FromGrid(GridPoint g)
@@ -55,7 +57,7 @@ segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
                                  const SnapParams& params, Vec2 n)
 {
   const float len = std::sqrt(n.x * n.x + n.y * n.y);
-  if (len < 1e-6f)
+  if (!std::isfinite(len) || len < 1e-6f)
     return p;
   // The profile starts at the exact (clamped) position, not at the nearest sample.
   const segcore::Point2D start = ClampToExtent(field, p);
@@ -189,7 +191,8 @@ float DistanceToSegment(Vec2 p, Vec2 a, Vec2 b)
 segcore::Point2D SnapToGradientMaximum(const EdgeField& field, segcore::Point2D p,
                                        const SnapParams& params, std::optional<Vec2> normal)
 {
-  if (!field.IsValid() || params.radius <= 0.0f)
+  // Non-finite positions cannot be mapped to the grid (lround/clamp would index out of bounds)
+  if (!field.IsValid() || params.radius <= 0.0f || !segcore::IsFinite(p))
     return p;
   if (normal.has_value())
     return SnapAlongNormal(field, p, params, *normal);
@@ -199,7 +202,7 @@ segcore::Point2D SnapToGradientMaximum(const EdgeField& field, segcore::Point2D 
 std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Point2D pa,
                                            segcore::Point2D pb, const LiveWireParams& params)
 {
-  if (!field.IsValid())
+  if (!field.IsValid() || !segcore::IsFinite(pa) || !segcore::IsFinite(pb))
     return {pa, pb};
   pa = ClampToExtent(field, pa);
   pb = ClampToExtent(field, pb);
@@ -396,6 +399,9 @@ std::vector<segcore::Point2D> FitPolygonToEdges(const EdgeField& field,
 {
   if (!field.IsValid() || polygon.size() < 3)
     return polygon;
+  for (const auto& v : polygon)
+    if (!segcore::IsFinite(v))
+      return polygon;
 
   std::vector<segcore::Point2D> verts = polygon;
   const size_t n = verts.size();

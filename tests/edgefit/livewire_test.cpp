@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "synthetic.h"
 
@@ -529,4 +530,60 @@ TEST(LiveWireTest, NoPathInCorridorKeepsExactStraightSegment)
   p.keep_image_border_straight = false;
   const Point2D a{10.2, 10.1}, b{20.3, 12.9};
   EXPECT_EQ(LiveWirePath(f, a, b, p), (std::vector<Point2D>{a, b}));
+}
+
+// ---------------------------------------------------------------------------
+// Non-finite inputs (a "nan" in a file or plugin output must not index out of bounds)
+// ---------------------------------------------------------------------------
+
+TEST(NonFiniteInputTest, SnapReturnsInputUnchanged)
+{
+  auto f = BuildEdgeField(synthetic::Circle(100, 100, 50.0f, 50.0f, 20.0f), 100, 100, 1.0f);
+  SnapParams sp;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  for (const Point2D p :
+       {Point2D{nan, 50.0}, Point2D{70.0, nan}, Point2D{inf, 50.0}, Point2D{70.0, -inf}})
+  {
+    const Point2D along = SnapToGradientMaximum(f, p, sp, Vec2{1.0f, 0.0f});
+    const Point2D disk = SnapToGradientMaximum(f, p, sp);
+    EXPECT_FALSE(segcore::IsFinite(along));
+    EXPECT_FALSE(segcore::IsFinite(disk));
+  }
+}
+
+TEST(NonFiniteInputTest, SnapWithNonFiniteNormalReturnsInput)
+{
+  auto f = BuildEdgeField(synthetic::Circle(100, 100, 50.0f, 50.0f, 20.0f), 100, 100, 1.0f);
+  SnapParams sp;
+  const float nanf = std::numeric_limits<float>::quiet_NaN();
+  const Point2D p{68.0, 50.0};
+  EXPECT_EQ(SnapToGradientMaximum(f, p, sp, Vec2{nanf, 0.0f}), p);
+  EXPECT_EQ(SnapToGradientMaximum(f, p, sp, Vec2{std::numeric_limits<float>::infinity(), 1.0f}), p);
+}
+
+TEST(NonFiniteInputTest, LiveWireReturnsStraightSegment)
+{
+  auto f = BuildEdgeField(synthetic::Rectangle(50, 50, 10, 10, 40, 40), 50, 50, 1.0f);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const auto path = LiveWirePath(f, {nan, 10.0}, {40.0, 10.0}, LiveWireParams{});
+  ASSERT_EQ(path.size(), 2u);
+  EXPECT_TRUE(std::isnan(path[0].x));
+  EXPECT_EQ(path[1], (Point2D{40.0, 10.0}));
+  const auto path2 =
+      LiveWirePath(f, {10.0, 10.0}, {std::numeric_limits<double>::infinity(), 40.0}, {});
+  EXPECT_EQ(path2.size(), 2u);
+}
+
+TEST(NonFiniteInputTest, FitPolygonReturnsInputUnchanged)
+{
+  auto f = BuildEdgeField(synthetic::Rectangle(50, 50, 10, 10, 40, 40), 50, 50, 1.0f);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const std::vector<Point2D> poly = {{10, 10}, {40, 10}, {40, nan}, {10, 40}};
+  FitParams fp;
+  fp.snap_vertices = true;
+  const auto fitted = FitPolygonToEdges(f, poly, fp);
+  ASSERT_EQ(fitted.size(), poly.size());
+  EXPECT_TRUE(std::isnan(fitted[2].y));
+  EXPECT_EQ(fitted[0], poly[0]);
 }

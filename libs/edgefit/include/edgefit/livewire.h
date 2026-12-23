@@ -38,7 +38,7 @@ struct SnapParams
 // With `normal` (need not be unit length) the search is a 1-D profile along the
 // normal; otherwise a 2-D disk search over pixel neighbourhood maxima.
 // Returns the maximum as a whole-sample position, or `p` unchanged (not rounded, not clamped)
-// when no edge is found.
+// when no edge is found or `p` / `normal` is not finite.
 segcore::Point2D SnapToGradientMaximum(const EdgeField& field, segcore::Point2D p,
                                        const SnapParams& params,
                                        std::optional<Vec2> normal = std::nullopt);
@@ -59,10 +59,10 @@ struct LiveWireParams
 
 // Minimum-cost 8-connected pixel path from a to b (A* on the ROI).
 // Returns the full pixel path including both endpoints, or {a, b} when the
-// straight segment is kept (no path, image border, no edge along the path, or both
-// endpoints in the same sample); {a} when a == b. Endpoints outside the field are clamped to
-// it (a valid field only); otherwise the first and last points are the exact inputs a and b.
-// Interior points are whole samples.
+// straight segment is kept (no path, image border, no edge along the path, both
+// endpoints in the same sample, or a non-finite endpoint); {a} when a == b. Endpoints outside
+// the field are clamped to it (a valid field only); otherwise the first and last points are the
+// exact inputs a and b. Interior points are whole samples.
 std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Point2D a,
                                            segcore::Point2D b, const LiveWireParams& params);
 
@@ -85,7 +85,7 @@ struct FitParams
 // Re-traces every edge of a closed polygon along the minimum-cost path between its
 // endpoints (constrained to max_offset from the original edge) and simplifies it.
 // Original vertices are kept (unless snap_vertices) so the result is a densified
-// version of the input.
+// version of the input. A polygon with a non-finite vertex is returned unchanged.
 std::vector<segcore::Point2D> FitPolygonToEdges(const EdgeField& field,
                                                 const std::vector<segcore::Point2D>& polygon,
                                                 const FitParams& params);
