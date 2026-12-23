@@ -271,6 +271,20 @@ TEST_F(EdgeAssistTest, CropOffsetIsIgnoredForMatchingMatrix)
   EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), PositionTemperature(7, 3));
 }
 
+TEST_F(EdgeAssistTest, CropFromMatrixOneColumnWider)
+{
+  // A matrix exactly one column wider than the image must not be mistaken for a matrix with a
+  // leading row-index column.
+  const QString image_path = SaveImage("frame", PositionImage());
+  ASSERT_TRUE(WriteTemperature(Path("frame.txt"), kWidth + 1, kHeight + 1, PositionTemperature));
+
+  assist_.SetImage(QImage(image_path), image_path, QPoint(1, 1));
+  ASSERT_TRUE(assist_.EnsureField());
+  EXPECT_TRUE(assist_.UsesTemperatureFile());
+  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(0, 0)), PositionTemperature(1, 1));
+  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), PositionTemperature(8, 4));
+}
+
 TEST_F(EdgeAssistTest, UnparsableFileIsSkippedForNextCandidate)
 {
   const QString image_path = SaveImage("frame", PositionImage());
