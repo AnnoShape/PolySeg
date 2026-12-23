@@ -227,3 +227,27 @@ add_test(NAME ui_smoke_tests COMMAND ui_smoke_tests)
 set_tests_properties(ui_smoke_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+# MainWindow project state (New Project). Needs a QApplication; runs offscreen.
+add_executable(mainwindow_tests
+    mainwindow_test.cpp
+)
+
+target_link_libraries(mainwindow_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+)
+
+target_include_directories(mainwindow_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME mainwindow_unit_tests COMMAND mainwindow_tests)
+
+set_tests_properties(mainwindow_unit_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)

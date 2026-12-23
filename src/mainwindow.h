@@ -23,9 +23,14 @@ class AIPluginManager;
 class MainWindow : public QMainWindow
 {
   Q_OBJECT
+  friend class MainWindowProjectStateTest;  // tests/mainwindow_test.cpp
 
  public:
-  MainWindow(QWidget* parent = nullptr);
+  // `load_last_project` false: the window is opened for a specific project
+  // (New/Open/Recent Project), which the caller assigns after construction.
+  // Loading the last project first would leave its images and canvas in the
+  // window while the paths point at the other project.
+  explicit MainWindow(QWidget* parent = nullptr, bool load_last_project = true);
   ~MainWindow();
 
  public slots:

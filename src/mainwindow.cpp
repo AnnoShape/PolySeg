@@ -74,7 +74,7 @@ bool SaveImageAtomically(const QImage& image, const QString& path, QString* erro
 
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(QWidget* parent, bool load_last_project)
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
       current_image_index_(-1),
@@ -241,8 +241,11 @@ MainWindow::MainWindow(QWidget* parent)
   LoadShortcuts();
   ApplyShortcuts();
 
-  // Load last opened project
-  LoadLastProject();
+  // Load last opened project (not for windows opened for another project)
+  if (load_last_project)
+  {
+    LoadLastProject();
+  }
 
   // Select first class if available
   const auto& classes = project_config_.GetClasses();
@@ -1138,7 +1141,7 @@ void MainWindow::CreateNewProject()
   }
 
   // Open new project in a new window
-  MainWindow* newWindow = new MainWindow();
+  MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = created.directory;
   newWindow->project_file_path_ = created.project_file;
   newWindow->project_config_ = created.config;
@@ -1184,7 +1187,7 @@ void MainWindow::OpenProject()
   }
 
   // Load project in a new window
-  MainWindow* newWindow = new MainWindow();
+  MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = projectDir;
   newWindow->project_file_path_ = projectFile;
 
@@ -2169,7 +2172,7 @@ void MainWindow::OpenRecentProject()
   QString projectDir = fileInfo.dir().path();
   
   // Load project in a new window
-  MainWindow* newWindow = new MainWindow();
+  MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = projectDir;
   newWindow->project_file_path_ = projectFile;
 
