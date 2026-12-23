@@ -55,6 +55,8 @@ class MainWindow : public QMainWindow
   void PreviousImage();
   void FirstImage();
   void LastImage();
+  void NextUnlabeledImage();
+  void PreviousUnlabeledImage();
 
   // AI Plugin Interface
   void RunAutoDetect();

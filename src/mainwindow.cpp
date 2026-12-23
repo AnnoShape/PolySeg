@@ -175,6 +175,9 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionPreviousImage, &QAction::triggered, this, &MainWindow::PreviousImage);
   connect(ui->actionFirstImage, &QAction::triggered, this, &MainWindow::FirstImage);
   connect(ui->actionLastImage, &QAction::triggered, this, &MainWindow::LastImage);
+  connect(ui->actionNextUnlabeled, &QAction::triggered, this, &MainWindow::NextUnlabeledImage);
+  connect(ui->actionPreviousUnlabeled, &QAction::triggered, this,
+          &MainWindow::PreviousUnlabeledImage);
 
   connect(ui->actionPluginWizard, &QAction::triggered, this, &MainWindow::ShowPluginWizard);
   connect(ui->actionAutoDetect, &QAction::triggered, this, &MainWindow::RunAutoDetect);
@@ -750,6 +753,62 @@ void MainWindow::PreviousImage()
   }
 
   LoadImageAtIndex(prev_index);
+}
+
+void MainWindow::NextUnlabeledImage()
+{
+  if (image_list_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+
+  QDir labels_dir(project_directory_ + "/labels");
+  int start_index = current_image_index_ + 1;
+
+  for (int i = 0; i < image_list_.size(); ++i)
+  {
+    int idx = (start_index + i) % image_list_.size();
+    QString label_file = QFileInfo(image_list_[idx]).completeBaseName() + ".txt";
+    if (!labels_dir.exists(label_file))
+    {
+      ui->label->FinishCurrentPolygon();
+      LoadImageAtIndex(idx);
+      statusBar()->showMessage(
+          QString("Unlabeled image %1/%2").arg(idx + 1).arg(image_list_.size()), 3000);
+      return;
+    }
+  }
+
+  QMessageBox::information(this, "All Labeled", "All images in the project have annotations.");
+}
+
+void MainWindow::PreviousUnlabeledImage()
+{
+  if (image_list_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+
+  QDir labels_dir(project_directory_ + "/labels");
+  int start_index = current_image_index_ - 1;
+
+  for (int i = 0; i < image_list_.size(); ++i)
+  {
+    int idx = (start_index - i + image_list_.size()) % image_list_.size();
+    QString label_file = QFileInfo(image_list_[idx]).completeBaseName() + ".txt";
+    if (!labels_dir.exists(label_file))
+    {
+      ui->label->FinishCurrentPolygon();
+      LoadImageAtIndex(idx);
+      statusBar()->showMessage(
+          QString("Unlabeled image %1/%2").arg(idx + 1).arg(image_list_.size()), 3000);
+      return;
+    }
+  }
+
+  QMessageBox::information(this, "All Labeled", "All images in the project have annotations.");
 }
 
 void MainWindow::FirstImage()
@@ -1843,6 +1902,8 @@ void MainWindow::ApplyShortcuts()
   action_map["Previous Image"] = ui->actionPreviousImage;
   action_map["First Image"] = ui->actionFirstImage;
   action_map["Last Image"] = ui->actionLastImage;
+  action_map["Next Unlabeled"] = ui->actionNextUnlabeled;
+  action_map["Previous Unlabeled"] = ui->actionPreviousUnlabeled;
   action_map["Auto Detect"] = ui->actionAutoDetect;
   action_map["Batch Detect"] = ui->actionBatchDetect;
   action_map["Next Unreviewed"] = ui->actionNextUnreviewed;
