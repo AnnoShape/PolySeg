@@ -11,12 +11,20 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHelpEvent>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolTip>
 
 #include <cstdio>
 #include <functional>
@@ -26,7 +34,12 @@
 #include <tuple>
 
 #include "aipluginmanager.h"
+#include "classguidelinewindow.h"
+#include "polygoncanvas.h"
 #include "projectcreator.h"
+#include "projectsettingstab.h"
+#include "settingsdialog.h"
+#include "shortcutssettingstab.h"
 
 namespace
 {
@@ -345,6 +358,178 @@ TEST_F(MainWindowProjectStateTest, OpenRecentWindowHoldsOnlyThatProject)
   EXPECT_TRUE(QDir(b.directory + "/labels").isEmpty());
 }
 
+// ---------------------------------------------------------------------------
+// PS-021: class guidelines in the main window (F2 window, status bar tooltip,
+// guideline edits from the shortcuts dialog, New Project based on this one).
+// ---------------------------------------------------------------------------
+
+class MainWindowGuidelineTest : public MainWindowProjectStateTest
+{
+ protected:
+  void SetUp() override
+  {
+    MainWindowProjectStateTest::SetUp();
+    if (HasFatalFailure())
+      return;
+
+    // Class ids that differ from the list positions: leg (id 5) first, arm (id 2).
+    QJsonObject project = QJsonDocument::fromJson(ReadAll(file_a_)).object();
+    QJsonArray classes;
+    classes.append(QJsonObject{{"id", 5},
+                               {"index", 0},
+                               {"name", "leg"},
+                               {"color", "#ff0000"},
+                               {"description", "Lower limb"},
+                               {"example_images", QJsonArray{"guidelines/class_5/a.png"}}});
+    classes.append(QJsonObject{{"id", 2}, {"index", 1}, {"name", "arm"}, {"color", "#00ff00"}});
+    project["classes"] = classes;
+    ASSERT_TRUE(WriteAll(file_a_, QJsonDocument(project).toJson()));
+    ASSERT_TRUE(QDir().mkpath(dir_a_ + "/guidelines/class_5"));
+    QImage example(32, 16, QImage::Format_RGB32);
+    example.fill(Qt::green);
+    ASSERT_TRUE(example.save(dir_a_ + "/guidelines/class_5/a.png"));
+
+    window_.reset();
+    window_ = std::make_unique<MainWindow>();
+    ASSERT_EQ(window_->Config().GetClasses().size(), 2);
+    ASSERT_EQ(window_->CurrentClassId(), 5);
+  }
+
+  QAction* GuidelineAction() const
+  {
+    return window_->findChild<QAction*>("actionShowClassGuideline");
+  }
+
+  QLabel* ClassStatusLabel() const
+  {
+    for (QLabel* label : window_->statusBar()->findChildren<QLabel*>())
+    {
+      if (label->text().startsWith("Class:") || label->text().startsWith("Select 1-9"))
+        return label;
+    }
+    return nullptr;
+  }
+};
+
+TEST_F(MainWindowGuidelineTest, StatusBarLooksUpClassById)
+{
+  QLabel* label = ClassStatusLabel();
+  ASSERT_NE(label, nullptr);
+  EXPECT_EQ(label->text(), "Class: leg [1/2]");
+  window_->SelectClassByNumber(2);
+  EXPECT_EQ(label->text(), "Class: arm [2/2]");
+}
+
+TEST_F(MainWindowGuidelineTest, StatusBarTooltipShowsGuideline)
+{
+  EXPECT_TRUE(window_->ClassGuidelineTooltip().contains("Lower limb"));
+  EXPECT_TRUE(window_->ClassGuidelineTooltip().contains("<img"));
+
+  window_->resize(900, 700);
+  window_->show();
+  QLabel* label = ClassStatusLabel();
+  ASSERT_NE(label, nullptr);
+  const QPoint pos = label->rect().center();
+  QHelpEvent event(QEvent::ToolTip, pos, label->mapToGlobal(pos));
+  QApplication::sendEvent(label, &event);
+  EXPECT_TRUE(QToolTip::text().contains("Lower limb")) << QToolTip::text().toStdString();
+  QToolTip::hideText();
+}
+
+TEST_F(MainWindowGuidelineTest, ActionTogglesWindowWithoutTakingFocus)
+{
+  QAction* action = GuidelineAction();
+  ASSERT_NE(action, nullptr);
+  EXPECT_EQ(action->shortcut(), QKeySequence("F2"));
+  EXPECT_EQ(window_->GuidelineWindow(), nullptr);
+
+  window_->show();
+  window_->activateWindow();
+  auto* canvas = window_->findChild<PolygonCanvas*>();
+  ASSERT_NE(canvas, nullptr);
+  canvas->setFocus();
+  QApplication::processEvents();
+
+  action->trigger();
+  QApplication::processEvents();
+  const ClassGuidelineWindow* guideline = window_->GuidelineWindow();
+  ASSERT_NE(guideline, nullptr);
+  EXPECT_TRUE(guideline->isVisible());
+  // The window is shown without activation and takes no focus, so the canvas
+  // keeps the keyboard focus of the main window. (The offscreen platform
+  // activates every shown window, so QApplication::focusWidget() is not
+  // checked here.)
+  EXPECT_TRUE(guideline->testAttribute(Qt::WA_ShowWithoutActivating));
+  EXPECT_EQ(guideline->focusPolicy(), Qt::NoFocus);
+  EXPECT_EQ(window_->focusWidget(), canvas);
+  EXPECT_TRUE(guideline->Html().contains("Lower limb"));
+
+  // The open window follows the current class.
+  window_->SelectClassByNumber(2);
+  EXPECT_TRUE(guideline->Html().contains("<b>arm</b>"));
+
+  action->trigger();
+  EXPECT_FALSE(guideline->isVisible());
+}
+
+TEST_F(MainWindowGuidelineTest, DefaultShortcutsContainClassGuideline)
+{
+  ShortcutsSettingsTab tab;
+  tab.LoadShortcuts();
+  EXPECT_EQ(tab.GetShortcuts().value("Class Guideline"), "F2");
+}
+
+// Edit Shortcuts opens the full settings dialog; its project edits used to be
+// dropped (and guideline images copied in it orphaned).
+TEST_F(MainWindowGuidelineTest, EditShortcutsDialogAppliesProjectEdits)
+{
+  bool edited = false;
+  QTimer driver;
+  driver.setInterval(10);
+  QObject::connect(&driver, &QTimer::timeout,
+                   [&]()
+                   {
+                     auto* dialog =
+                         qobject_cast<SettingsDialog*>(QApplication::activeModalWidget());
+                     if (dialog == nullptr)
+                       return;
+                     auto* tab = dialog->findChild<ProjectSettingsTab*>();
+                     auto* save = dialog->findChild<QPushButton*>("save_button_");
+                     if (tab == nullptr || save == nullptr)
+                     {
+                       dialog->reject();
+                       return;
+                     }
+                     tab->SelectClassRow(1);
+                     tab->SetGuidelineDescription("Whole arm");
+                     edited = true;
+                     save->click();
+                   });
+  driver.start();
+  window_->EditShortcuts();
+  driver.stop();
+
+  ASSERT_TRUE(edited);
+  ASSERT_EQ(window_->Config().GetClasses().size(), 2);
+  EXPECT_EQ(window_->Config().GetClasses()[1].description, "Whole arm");
+  EXPECT_TRUE(ReadAll(file_a_).contains("Whole arm"));
+}
+
+TEST_F(MainWindowGuidelineTest, NewProjectKeepsDescriptionsButNotExampleImages)
+{
+  RunNewProject("ProjectB", root_.path(), DialogAction::kCreate);
+  EXPECT_EQ(message_boxes_, QStringList{"Success"});
+
+  const QList<MainWindow*> others = OtherWindows(window_.get());
+  ASSERT_EQ(others.size(), 1);
+  const auto& classes = others.first()->Config().GetClasses();
+  ASSERT_EQ(classes.size(), 2);
+  EXPECT_EQ(classes[0].description, "Lower limb");
+  EXPECT_TRUE(classes[0].example_images.isEmpty());
+  EXPECT_FALSE(ReadAll(root_.path() + "/ProjectB/ProjectB.polyseg").contains("example_images"));
+  // This window's project keeps its images.
+  EXPECT_EQ(window_->Config().GetClasses()[0].example_images.size(), 1);
+}
 // ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).
 constexpr int kSkipped = 77;
 

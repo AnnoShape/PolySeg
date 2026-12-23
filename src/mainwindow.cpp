@@ -16,6 +16,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QIcon>
 #include <QImage>
 #include <QInputDialog>
@@ -39,12 +40,14 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTextEdit>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "aipluginmanager.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "atomicfile.h"
+#include "classguidelines.h"
 #include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "labelstore.h"
@@ -204,6 +207,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->label, &PolygonCanvas::CurrentClassChanged, this, [this](int class_id) {
     current_class_id_ = class_id;
     UpdateStatusBar();
+    RefreshClassGuideline();
   });
 
   connect(ui->actionNextImage, &QAction::triggered, this, &MainWindow::NextImage);
@@ -313,6 +317,16 @@ QAction* MainWindow::NavigationActionFor(const QKeyEvent* key) const
 
 bool MainWindow::eventFilter(QObject* obj, QEvent* event)
 {
+  // The class guideline tooltip of the status bar is built on hover: it decodes the images.
+  if (obj == status_right_ && event->type() == QEvent::ToolTip)
+  {
+    const QString html = ClassGuidelineTooltip();
+    if (!html.isEmpty())
+    {
+      QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), html, status_right_);
+      return true;
+    }
+  }
   // Qt first sends ShortcutOverride to the focus widget; accepting it here suppresses the
   // QAction shortcut path so the KeyPress is delivered and handled below in exactly one place,
   // independent of which widget inside the main window currently has focus.
@@ -406,6 +420,7 @@ void MainWindow::OnClassSelected(int index)
     current_class_id_ = classes[index].id;
     ui->label->StartNewPolygon(current_class_id_, classes[index].color);
     UpdateStatusBar();
+    RefreshClassGuideline();
   }
 }
 
@@ -1125,8 +1140,8 @@ void MainWindow::CreateNewProject()
   QString projectDir = location_edit->text().trimmed();
 
   // Build the new project locally: this window keeps its own project (PS-521).
-  const projectcreator::NewProject created =
-      projectcreator::CreateProject(projectDir, projectName, project_config_);
+  const projectcreator::NewProject created = projectcreator::CreateProject(
+      projectDir, projectName, classguidelines::WithoutExampleImages(project_config_));
   if (created.status == projectcreator::Status::kAlreadyExists ||
       created.status == projectcreator::Status::kInvalidInput)
   {
@@ -1477,6 +1492,7 @@ void MainWindow::ShowProjectSettings()
     const bool saved = SaveProjectConfig();
     UpdateWindowTitle();
     UpdateStatusBar();
+    RefreshClassGuideline();
     
     // Auto-select class after settings dialog closes
     const auto& classes = project_config_.GetClasses();
@@ -1671,26 +1687,38 @@ void MainWindow::UpdateStatusBar()
     status_center_->setText("No image loaded");
   }
 
-  // Right: Class info
+  // Right: Class info (current_class_id_ is a class id, not a list position)
   const auto& classes = project_config_.GetClasses();
-  if (current_class_id_ >= 0 && current_class_id_ < classes.size())
+  int class_position = -1;
+  for (int i = 0; i < classes.size(); ++i)
   {
-    const auto& pc = classes[current_class_id_];
-    status_right_->setText(
-        QString("Class: %1 [%2/%3]").arg(pc.name).arg(current_class_id_ + 1).arg(classes.size()));
+    if (classes[i].id == current_class_id_)
+    {
+      class_position = i;
+      break;
+    }
+  }
+  if (class_position >= 0)
+  {
+    status_right_->setText(QString("Class: %1 [%2/%3]")
+                               .arg(classes[class_position].name)
+                               .arg(class_position + 1)
+                               .arg(classes.size()));
   }
   else
   {
     status_right_->setText("Select 1-9 key to activate class");
   }
-  RefreshClassGuideline();
+}
+
+QString MainWindow::ClassGuidelineTooltip() const
+{
+  return ClassGuidelineWindow::GuidelineHtml(project_config_, project_directory_, current_class_id_,
+                                             classguidelines::kTooltipImageWidth);
 }
 
 void MainWindow::RefreshClassGuideline()
 {
-  constexpr int kTooltipImageWidth = 160;
-  status_right_->setToolTip(ClassGuidelineWindow::GuidelineHtml(
-      project_config_, project_directory_, current_class_id_, kTooltipImageWidth));
   if (guideline_window_ != nullptr && guideline_window_->isVisible())
   {
     guideline_window_->ShowClass(project_config_, project_directory_, current_class_id_);
@@ -1963,13 +1991,15 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td width='30%'><b>Tab</b></td><td>Next Class</td></tr>
 <tr><td><b>Shift+Tab</b></td><td>Previous Class</td></tr>
 <tr><td><b>1-9</b></td><td>Quick Select Class (first 9 classes)</td></tr>
-<tr><td><b>F2</b></td><td>Show/hide the guideline of the current class</td></tr>
+<tr><td><b>%GUIDELINE_KEY%</b></td><td>Show/hide the guideline of the current class</td></tr>
 </table>
 
 </body>
 </html>
 )";
 
+  html.replace("%GUIDELINE_KEY%",
+               ui->actionShowClassGuideline->shortcut().toString(QKeySequence::NativeText));
   text->setHtml(html);
   layout->addWidget(text);
 
@@ -2031,7 +2061,23 @@ void MainWindow::EditShortcuts()
     ApplyShortcuts();
   });
 
-  dialog->exec();
+  // The dialog also shows the project tabs: apply their edits like Project Settings does,
+  // otherwise class and guideline edits made here were silently lost.
+  if (dialog->exec() == QDialog::Accepted)
+  {
+    project_config_ = dialog->GetConfig();
+    // Without an open project there is no project file to write.
+    if (!project_file_path_.isEmpty() && !SaveProjectConfig())
+    {
+      QMessageBox::warning(this, "Settings Not Saved",
+                           "The settings apply to this session, but the project file could not "
+                           "be saved:\n" +
+                               last_save_error_);
+    }
+    UpdateWindowTitle();
+    UpdateStatusBar();
+    RefreshClassGuideline();
+  }
   delete dialog;
 }
 

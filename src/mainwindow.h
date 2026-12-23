@@ -40,6 +40,10 @@ class MainWindow : public QMainWindow
   const QStringList& ImageList() const { return image_list_; }
   const QString& CurrentImagePath() const { return current_image_path_; }
   const AIPluginManager* PluginManager() const { return ai_plugin_manager_; }
+  const ClassGuidelineWindow* GuidelineWindow() const { return guideline_window_; }
+  int CurrentClassId() const { return current_class_id_; }
+  // Rich text guideline of the current class (status bar class field tooltip).
+  QString ClassGuidelineTooltip() const;
 
  public slots:
   void Load();
@@ -137,7 +141,8 @@ class MainWindow : public QMainWindow
   // so that it can never point at a stale project.
   LabelStore Labels() const { return LabelStore(project_directory_); }
   QVector<QColor> BuildClassColorTable() const;
-  // Guideline of the current class: status bar tooltip and open guideline window.
+  // Shows the current class in the guideline window when it is open. Called when the
+  // class or the project config changes (not on every status bar update).
   void RefreshClassGuideline();
 
   Ui::MainWindow* ui;
