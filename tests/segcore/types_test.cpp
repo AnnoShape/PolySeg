@@ -88,8 +88,24 @@ TEST(Point2DTest, EqualityIsExact)
   EXPECT_FALSE((Point2D{1.5, 2.5}) != (Point2D{1.5, 2.5}));
 }
 
-TEST(Point2DTest, IsNotConstructibleFromNonArithmeticTypes)
+// Compile-time checks of the accepted coordinate types
+static_assert(std::is_constructible_v<Point2D, int, int>);
+static_assert(std::is_constructible_v<Point2D, double, float>);
+static_assert(std::is_constructible_v<Point2D, long, short>);
+static_assert(std::is_constructible_v<Point2D, const unsigned, const long long>);
+static_assert(!std::is_constructible_v<Point2D, bool, int>);
+static_assert(!std::is_constructible_v<Point2D, int, const bool>);
+static_assert(!std::is_constructible_v<Point2D, char, int>);
+static_assert(!std::is_constructible_v<Point2D, int, signed char>);
+static_assert(!std::is_constructible_v<Point2D, unsigned char, int>);
+static_assert(!std::is_constructible_v<Point2D, wchar_t, int>);
+static_assert(!std::is_constructible_v<Point2D, char16_t, char32_t>);
+static_assert(!std::is_constructible_v<Point2D, const char*, int>);
+
+TEST(Point2DTest, AcceptsOnlyNumericCoordinateTypes)
 {
   EXPECT_FALSE((std::is_constructible_v<Point2D, const char*, int>));
-  EXPECT_TRUE((std::is_constructible_v<Point2D, long, unsigned char>));
+  EXPECT_FALSE((std::is_constructible_v<Point2D, bool, bool>));
+  EXPECT_FALSE((std::is_constructible_v<Point2D, char, char>));
+  EXPECT_TRUE((std::is_constructible_v<Point2D, long, short>));
 }
