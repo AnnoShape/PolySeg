@@ -12,6 +12,9 @@
 #include <QPlainTextEdit>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextBrowser>
+#include <QTextDocument>
+#include <QUrl>
 
 #include "classguidelines.h"
 #include "classguidelinewindow.h"
@@ -160,8 +163,14 @@ TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowShowsCurrentClassWithoutF
   EXPECT_TRUE(window.Html().contains("<b>arm</b>"));
   EXPECT_TRUE(window.Html().contains("No guideline"));
 
-  window.ShowClass(config_, project_.path(), 999);
-  EXPECT_TRUE(window.Html().contains("No class selected"));
+  // No current class (after a finished polygon): the last class stays.
+  window.ShowClass(config_, project_.path(), -1);
+  EXPECT_TRUE(window.Html().contains("<b>arm</b>"));
+  EXPECT_TRUE(window.Html().contains("(last selected class)"));
+
+  ClassGuidelineWindow fresh;
+  fresh.ShowClass(config_, project_.path(), 999);
+  EXPECT_TRUE(fresh.Html().contains("No class selected"));
   EXPECT_TRUE(ClassGuidelineWindow::GuidelineHtml(config_, project_.path(), 999, 100).isEmpty());
 }
 
@@ -195,6 +204,32 @@ TEST_F(ProjectSettingsTabGuidelineTest, WithoutExampleImagesKeepsDescriptions)
   EXPECT_TRUE(stripped.GetClasses()[1].example_images.isEmpty());
   // The source is not modified.
   EXPECT_EQ(config_.GetClasses()[0].example_images.size(), 1);
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowDecodesImagesAtDisplaySize)
+{
+  QImage big(1200, 600, QImage::Format_RGB32);
+  big.fill(Qt::green);
+  const QString path = project_.filePath("big.png");
+  ASSERT_TRUE(big.save(path));
+  ProjectClass* leg = config_.GetClass(config_.GetClasses()[0].id);
+  leg->example_images = {"big.png"};
+
+  ClassGuidelineWindow window;
+  window.ShowClass(config_, project_.path(), leg->id);
+  auto* browser = window.findChild<QTextBrowser*>();
+  ASSERT_NE(browser, nullptr);
+  const QUrl url = QUrl::fromLocalFile(QFileInfo(path).canonicalFilePath());
+  const QImage shown =
+      browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>();
+  EXPECT_EQ(shown.size(), QSize(240, 120));
+
+  // Same content: the document is not rebuilt (the registered image stays).
+  QImage marker(1, 1, QImage::Format_RGB32);
+  browser->document()->addResource(QTextDocument::ImageResource, url, marker);
+  window.ShowClass(config_, project_.path(), leg->id);
+  EXPECT_EQ(browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>().size(),
+            QSize(1, 1));
 }
 
 int main(int argc, char** argv)

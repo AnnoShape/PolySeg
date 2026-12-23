@@ -16,7 +16,10 @@ class ClassGuidelineWindow : public QWidget
  public:
   explicit ClassGuidelineWindow(QWidget* parent = nullptr);
 
-  // Shows the guideline of the class with id `class_id`.
+  // Shows the guideline of the class with id `class_id`. When there is no such
+  // class (e.g. -1 after a finished polygon) the last shown class stays, with a
+  // note. The example images are decoded at display size; nothing is rebuilt
+  // when the content did not change.
   void ShowClass(const ProjectConfig& config, const QString& project_dir, int class_id);
 
   // Rich text guideline of class `class_id`; example image paths are validated
@@ -31,6 +34,7 @@ class ClassGuidelineWindow : public QWidget
  private:
   QTextBrowser* text_;
   QString html_;
+  int last_class_id_ = -1;
 };
 
 #endif  // CLASSGUIDELINEWINDOW_H
