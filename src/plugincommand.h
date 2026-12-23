@@ -1,0 +1,71 @@
+#ifndef PLUGINCOMMAND_H
+#define PLUGINCOMMAND_H
+
+#include <QMap>
+#include <QString>
+#include <QStringList>
+
+struct PluginConfig;
+
+// Builds the program and argument list of an AI plugin call. No shell is
+// involved: the result goes to QProcess::start(program, arguments) as is, so
+// every argument reaches the plugin unchanged, whatever characters it holds.
+//
+// Rules:
+// - `command` and the argument template are split into words with
+//   QProcess::splitCommand (double quotes group words, `"""` is a literal
+//   quote) BEFORE any {variable} is substituted. A substituted value always
+//   stays inside the word it was placed in: spaces, quotes, `;`, `$()` and
+//   backslashes in an image path never create or join arguments.
+// - Substitution is a single pass per word: a value that itself contains
+//   `{name}` is not expanded again. Unknown placeholders are left as they are.
+// - The first word of `command` is the program, the remaining words are
+//   passed before the script. When `interpreter` is set it replaces that
+//   program (the other words of `command` are kept). `interpreter` is a single
+//   path and is never split, so it may contain spaces.
+// - Relative paths (the interpreter, a program containing a directory
+//   separator, the script) are resolved against the project directory, which
+//   is also the working directory of the plugin process. A bare program name
+//   such as `python3` is looked up in PATH.
+// - Argument order: [words of command after the first] [script] [template].
+namespace plugincommand
+{
+
+struct Invocation
+{
+  QString program;
+  QStringList arguments;
+  QString error;  // Set when nothing can be run (e.g. no program configured).
+
+  bool IsValid() const { return error.isEmpty(); }
+};
+
+// Resolves `path` against `project_dir` when it is relative. Empty stays empty.
+QString ResolveProjectPath(const QString& path, const QString& project_dir);
+
+// Replaces every `{name}` in `word` whose name is a key of `variables`.
+QString SubstituteVariables(const QString& word, const QMap<QString, QString>& variables);
+
+// Splits `args_template` into words, then substitutes variables in each word.
+QStringList ExpandArguments(const QString& args_template, const QMap<QString, QString>& variables);
+
+// Builds the plugin invocation for detect, batch detect or train.
+Invocation Build(const PluginConfig& plugin, const QString& args_template,
+                 const QMap<QString, QString>& variables, const QString& project_dir);
+
+// Human-readable command line for logs (words with special characters quoted).
+QString FormatForLog(const Invocation& invocation);
+
+// Migration of the legacy "env_setup" field (a shell snippet run before the
+// plugin in `bash -c`). `source X/bin/activate` or `. X/bin/activate`, with X
+// optionally quoted and an optional trailing `&&`, maps to `X/bin/python`.
+// Returns an empty string when `env_setup` has any other form.
+QString InterpreterFromEnvSetup(const QString& env_setup);
+
+// User-facing notice for an env_setup value that could not be migrated and is
+// therefore ignored. Empty when `env_setup` is empty.
+QString IgnoredEnvSetupNotice(const QString& env_setup);
+
+}  // namespace plugincommand
+
+#endif  // PLUGINCOMMAND_H
