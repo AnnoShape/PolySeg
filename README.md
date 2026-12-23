@@ -3,8 +3,8 @@
 **Smart Polygon Annotation with Universal AI Plugin Support**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/lstachowicz/PolySeg/branch/master/graph/badge.svg)](https://codecov.io/gh/lstachowicz/PolySeg)
-[![Build Status](https://github.com/lstachowicz/PolySeg/workflows/Build/badge.svg)](https://github.com/lstachowicz/PolySeg/actions)
+[![coverage](https://gitlab.com/lustachowicz/PolySeg/badges/master/coverage.svg)](https://gitlab.com/lustachowicz/PolySeg/-/commits/master)
+[![pipeline](https://gitlab.com/lustachowicz/PolySeg/badges/master/pipeline.svg)](https://gitlab.com/lustachowicz/PolySeg/-/pipelines?ref=master)
 
 A secure offline desktop application for creating polygon annotations for computer vision training datasets. Features a **universal AI plugin system** that integrates with any AI detection framework.
 
@@ -103,7 +103,7 @@ To use AI-assisted annotation, you need:
 
 ```bash
 # Clone the repository
-git clone https://github.com/lstachowicz/PolySeg.git
+git clone https://gitlab.com/lustachowicz/PolySeg.git
 cd PolySeg
 ```
 
@@ -1008,7 +1008,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## Support
 
-- Report bugs or request features via [GitHub Issues](https://github.com/lstachowicz/PolySeg/issues)
+- Report bugs or request features via [GitLab Issues](https://gitlab.com/lustachowicz/PolySeg/-/issues)
 - Star the repository if this tool helps you
 
 ---

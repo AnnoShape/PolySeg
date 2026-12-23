@@ -1,4 +1,4 @@
-# GitHub Copilot Instructions for PolySeg
+# Claude Code Instructions for PolySeg
 
 ## Project Overview
 PolySeg is a secure offline polygon annotation tool for creating instance segmentation datasets. The application enables interactive drawing, editing, and management of polygon annotations on images, exporting to normalized coordinate format compatible with various deep learning frameworks through plugin architecture.
