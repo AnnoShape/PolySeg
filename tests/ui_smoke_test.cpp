@@ -635,6 +635,22 @@ TEST(PluginWizardTest, ConstructsAllPagesWithoutInitializingThem)
 }
 
 
+TEST(PluginWizardTest, FreshWizardHasNoVenvOrGpu)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  EXPECT_FALSE(wizard.GetCustomPluginConfig().use_project_venv);
+  const PluginWizard::PythonInfo info = wizard.GetPythonInfo();
+  EXPECT_FALSE(info.has_venv);
+  EXPECT_FALSE(info.has_pip);
+  EXPECT_FALSE(info.has_cuda);
+  EXPECT_FALSE(info.has_mps);
+
+  wizard.SetSelectedPluginId("smp");
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_FALSE(config.use_project_venv);
+  EXPECT_TRUE(config.env_setup.isEmpty());
+}
+
 TEST(PluginWizardTest, CustomPluginPath)
 {
   PluginWizard wizard(nullptr, "/tmp/project");
@@ -770,6 +786,15 @@ TEST(PretrainedModelPageTest, ExistingModeNeedsAnExistingFile)
   EXPECT_EQ(wizard.GetModelPath(), model.fileName());
 }
 
+
+TEST(ConfigurationPageTest, DisablesDevicesThatWereNotDetected)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  auto* page = wizard.page(Page_Configuration);
+  EXPECT_FALSE(Child<QRadioButton>(page, "device_gpu_radio_")->isEnabled());
+  EXPECT_FALSE(Child<QRadioButton>(page, "device_mps_radio_")->isEnabled());
+  EXPECT_TRUE(Child<QRadioButton>(page, "device_cpu_radio_")->isEnabled());
+}
 
 TEST(DownloadPageTest, IncompleteUntilInitializedWithoutDownload)
 {
