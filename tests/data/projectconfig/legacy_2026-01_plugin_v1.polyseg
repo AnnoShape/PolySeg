@@ -1,0 +1,67 @@
+{
+    "annotation_type": "polygon",
+    "classes": [
+        {
+            "color": "#c061cb",
+            "id": 0,
+            "index": 0,
+            "name": "leg"
+        }
+    ],
+    "crop_config": {
+        "enabled": true,
+        "height": 240,
+        "width": 300,
+        "x": 10,
+        "y": 0
+    },
+    "image_splits": {
+        "img_001.bmp": "train",
+        "img_002.bmp": "val",
+        "img_003.bmp": "test"
+    },
+    "import_path_config": {
+        "base_path": "/data/thermal",
+        "skip_folders": [
+            "BMP",
+            "Dane_Surowe"
+        ]
+    },
+    "model_versions": [
+        {
+            "name": "model_v1",
+            "notes": "first run",
+            "path": "models/model_v1.pt",
+            "timestamp": "2026-01-17T13:11:17",
+            "training_images_count": 80
+        }
+    ],
+    "modified": "2026-01-18T16:00:00",
+    "name": "Thermal Legs",
+    "plugin": {
+        "command": "python3",
+        "detect_args": "detect --model {model} --image {image} --conf {confidence}",
+        "enabled": true,
+        "env_setup": "source venv/bin/activate",
+        "name": "AI Detector",
+        "script_path": "./plugins/detector_plugin.py",
+        "settings": {
+            "confidence": "0.60",
+            "model": "models/model_v1.pt"
+        },
+        "train_args": "train --data {dataset} --epochs {epochs}"
+    },
+    "split_config": {
+        "enabled": true,
+        "hash_salt": "{1b2c3d4e-0000-4000-8000-000000000001}",
+        "target_test_ratio": 0.1,
+        "target_train_ratio": 0.7,
+        "target_val_ratio": 0.2
+    },
+    "statistics": {
+        "labeled_images": 3,
+        "total_images": 3,
+        "total_polygons": 5
+    },
+    "version": "1.0"
+}

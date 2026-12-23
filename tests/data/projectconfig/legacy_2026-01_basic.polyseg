@@ -1,0 +1,24 @@
+{
+    "classes": [
+        {
+            "color": "#ff0000",
+            "id": 0,
+            "index": 0,
+            "name": "person"
+        },
+        {
+            "color": "#00ff00",
+            "id": 2,
+            "index": 1,
+            "name": "car"
+        }
+    ],
+    "modified": "2026-01-11T07:50:16",
+    "name": "Early Project",
+    "statistics": {
+        "labeled_images": 3,
+        "total_images": 10,
+        "total_polygons": 7
+    },
+    "version": "1.0"
+}

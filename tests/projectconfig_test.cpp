@@ -1,13 +1,18 @@
 #include <gtest/gtest.h>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QColor>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QString>
 #include <QPoint>
 #include <QVector>
+#include <algorithm>
 #include <cmath>
 
 #include "projectconfig.h"
@@ -306,4 +311,782 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsE
   EXPECT_FALSE(ok);
   EXPECT_TRUE(error.contains("train.txt")) << error.toStdString();
   EXPECT_EQ(ReadAll(splits + "/train.txt"), previous);
+}
+
+// ---------------------------------------------------------------------------
+// Project file (.polyseg) load/save contract (PS-024).
+//
+// Decisions documented by these tests:
+// - Unknown keys are dropped on save: ProjectConfig serializes only the fields
+//   it knows, at the top level and inside every section. The exception is
+//   plugin "settings", a free-form string map that keeps every key.
+// - "modified" is written on every save and ignored on load.
+// - Model version timestamps are stored with second precision.
+// - A file that cannot be opened or is not a JSON object makes LoadFromFile
+//   return false and leaves the config unchanged. Any JSON object loads:
+//   missing keys and values of the wrong type fall back to the defaults.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+QString FixturePath(const QString& name)
+{
+  return QStringLiteral(POLYSEG_TEST_DATA_DIR "/projectconfig/") + name;
+}
+
+void WriteBytes(const QString& path, const QByteArray& bytes)
+{
+  QFile f(path);
+  ASSERT_TRUE(f.open(QIODevice::WriteOnly | QIODevice::Truncate)) << path.toStdString();
+  ASSERT_EQ(f.write(bytes), bytes.size());
+}
+
+QJsonObject ReadJsonObject(const QString& path)
+{
+  return QJsonDocument::fromJson(ReadAll(path)).object();
+}
+
+QJsonObject WithoutModified(QJsonObject obj)
+{
+  obj.remove("modified");
+  return obj;
+}
+
+// Loads `json` through a temporary file into `config`.
+bool LoadFromBytes(ProjectConfig* config, const QByteArray& json)
+{
+  QTemporaryDir dir;
+  if (!dir.isValid())
+  {
+    return false;
+  }
+  const QString path = dir.filePath("project.polyseg");
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly))
+  {
+    return false;
+  }
+  f.write(json);
+  f.close();
+  return config->LoadFromFile(path);
+}
+
+// Builds a config where every persisted field differs from its default.
+ProjectConfig MakeFullConfig()
+{
+  ProjectConfig config;
+  config.SetProjectName("Full Project");
+  config.SetAnnotationType(AnnotationType::BoundingBox);
+  config.AddClass("leg", QColor("#c061cb"));
+  config.AddClass("foot", QColor("#3584e4"), 7);
+
+  PluginConfig plugin;
+  plugin.enabled = true;
+  plugin.name = "Detector";
+  plugin.env_setup = "source venv/bin/activate";
+  plugin.command = "python3.12";
+  plugin.script_path = "./plugins/p.py";
+  plugin.detect_args = "detect --image {image}";
+  plugin.train_args = "train --data {dataset}";
+  plugin.settings["confidence"] = "0.5";
+  plugin.settings["base_model"] = "base.pt";
+  plugin.settings["model"] = "best.pt";
+  plugin.plugin_id = "smp";
+  plugin.architecture = "UnetPlusPlus";
+  plugin.backbone = "efficientnet-b3";
+  plugin.pretrained_model_id = "imagenet";
+  plugin.model_source = "downloaded";
+  plugin.use_project_venv = true;
+  config.SetPluginConfig(plugin);
+
+  config.UpdateStatistics(12, 5, 33);
+
+  CropConfig crop;
+  crop.enabled = true;
+  crop.x = 4;
+  crop.y = 8;
+  crop.width = 320;
+  crop.height = 240;
+  config.SetCropConfig(crop);
+
+  ImportPathConfig import_path;
+  import_path.base_path = "/data/images";
+  import_path.skip_folders = QStringList{"RAW", "tmp"};
+  config.SetImportPathConfig(import_path);
+
+  SplitConfig split;
+  split.enabled = true;
+  split.target_train_ratio = 0.6;
+  split.target_val_ratio = 0.25;
+  split.target_test_ratio = 0.15;
+  split.hash_salt = "fixed-salt";
+  config.SetSplitConfig(split);
+  config.SetImageSplit("a.png", "train");
+  config.SetImageSplit("b.png", "val");
+  config.SetImageSplit("c.png", "test");
+
+  ModelVersion model;
+  model.name = "v1";
+  model.path = "models/v1.pt";
+  model.timestamp = QDateTime(QDate(2026, 5, 1), QTime(18, 45, 12));
+  model.training_images_count = 42;
+  model.notes = "baseline";
+  config.AddModelVersion(model);
+  return config;
+}
+
+void ExpectSameConfig(const ProjectConfig& a, const ProjectConfig& b)
+{
+  EXPECT_EQ(a.GetVersion(), b.GetVersion());
+  EXPECT_EQ(a.GetProjectName(), b.GetProjectName());
+  EXPECT_EQ(a.GetAnnotationType(), b.GetAnnotationType());
+
+  ASSERT_EQ(a.GetClasses().size(), b.GetClasses().size());
+  for (int i = 0; i < a.GetClasses().size(); ++i)
+  {
+    const ProjectClass& ca = a.GetClasses()[i];
+    const ProjectClass& cb = b.GetClasses()[i];
+    EXPECT_EQ(ca.id, cb.id) << "class " << i;
+    EXPECT_EQ(ca.index, cb.index) << "class " << i;
+    EXPECT_EQ(ca.name, cb.name) << "class " << i;
+    EXPECT_EQ(ca.color, cb.color) << "class " << i;
+  }
+
+  const PluginConfig& pa = a.GetPluginConfig();
+  const PluginConfig& pb = b.GetPluginConfig();
+  EXPECT_EQ(pa.enabled, pb.enabled);
+  EXPECT_EQ(pa.name, pb.name);
+  EXPECT_EQ(pa.env_setup, pb.env_setup);
+  EXPECT_EQ(pa.command, pb.command);
+  EXPECT_EQ(pa.script_path, pb.script_path);
+  EXPECT_EQ(pa.detect_args, pb.detect_args);
+  EXPECT_EQ(pa.train_args, pb.train_args);
+  EXPECT_EQ(pa.settings, pb.settings);
+  EXPECT_EQ(pa.plugin_id, pb.plugin_id);
+  EXPECT_EQ(pa.architecture, pb.architecture);
+  EXPECT_EQ(pa.backbone, pb.backbone);
+  EXPECT_EQ(pa.pretrained_model_id, pb.pretrained_model_id);
+  EXPECT_EQ(pa.model_source, pb.model_source);
+  EXPECT_EQ(pa.use_project_venv, pb.use_project_venv);
+
+  EXPECT_EQ(a.GetTotalImages(), b.GetTotalImages());
+  EXPECT_EQ(a.GetLabeledImages(), b.GetLabeledImages());
+  EXPECT_EQ(a.GetTotalPolygons(), b.GetTotalPolygons());
+
+  const CropConfig& ka = a.GetCropConfig();
+  const CropConfig& kb = b.GetCropConfig();
+  EXPECT_EQ(ka.enabled, kb.enabled);
+  EXPECT_EQ(ka.x, kb.x);
+  EXPECT_EQ(ka.y, kb.y);
+  EXPECT_EQ(ka.width, kb.width);
+  EXPECT_EQ(ka.height, kb.height);
+
+  EXPECT_EQ(a.GetImportPathConfig().base_path, b.GetImportPathConfig().base_path);
+  EXPECT_EQ(a.GetImportPathConfig().skip_folders, b.GetImportPathConfig().skip_folders);
+
+  const SplitConfig& sa = a.GetSplitConfig();
+  const SplitConfig& sb = b.GetSplitConfig();
+  EXPECT_EQ(sa.enabled, sb.enabled);
+  EXPECT_DOUBLE_EQ(sa.target_train_ratio, sb.target_train_ratio);
+  EXPECT_DOUBLE_EQ(sa.target_val_ratio, sb.target_val_ratio);
+  EXPECT_DOUBLE_EQ(sa.target_test_ratio, sb.target_test_ratio);
+  EXPECT_EQ(sa.hash_salt, sb.hash_salt);
+  EXPECT_EQ(a.GetImageSplits(), b.GetImageSplits());
+
+  ASSERT_EQ(a.GetModelVersions().size(), b.GetModelVersions().size());
+  for (int i = 0; i < a.GetModelVersions().size(); ++i)
+  {
+    const ModelVersion& ma = a.GetModelVersions()[i];
+    const ModelVersion& mb = b.GetModelVersions()[i];
+    EXPECT_EQ(ma.name, mb.name) << "model " << i;
+    EXPECT_EQ(ma.path, mb.path) << "model " << i;
+    EXPECT_EQ(ma.timestamp, mb.timestamp) << "model " << i;
+    EXPECT_EQ(ma.training_images_count, mb.training_images_count) << "model " << i;
+    EXPECT_EQ(ma.notes, mb.notes) << "model " << i;
+  }
+}
+
+}  // namespace
+
+// --- Round trip -------------------------------------------------------------
+
+TEST_F(ProjectConfigTest, RoundTripPreservesEveryField)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString first = dir.filePath("first.polyseg");
+  const QString second = dir.filePath("second.polyseg");
+
+  ProjectConfig original = MakeFullConfig();
+  ASSERT_TRUE(original.SaveToFile(first));
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(first));
+  ExpectSameConfig(original, loaded);
+
+  // Saving the loaded config writes the same document again.
+  ASSERT_TRUE(loaded.SaveToFile(second));
+  EXPECT_EQ(WithoutModified(ReadJsonObject(first)), WithoutModified(ReadJsonObject(second)));
+}
+
+TEST_F(ProjectConfigTest, SavedFileHasDocumentedTopLevelKeys)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  ASSERT_TRUE(MakeFullConfig().SaveToFile(path));
+
+  const QJsonObject json = ReadJsonObject(path);
+  QStringList keys = json.keys();
+  keys.sort();
+  EXPECT_EQ(keys, (QStringList{"annotation_type", "classes", "crop_config", "export_options", "image_splits",
+                               "import_path_config", "model_versions", "modified", "name", "plugin",
+                               "split_config", "statistics", "version"}));
+  EXPECT_EQ(json["version"].toString(), "1.0");
+  EXPECT_EQ(json["annotation_type"].toString(), "boundingbox");
+  EXPECT_TRUE(QDateTime::fromString(json["modified"].toString(), Qt::ISODate).isValid());
+
+  const QJsonObject cls = json["classes"].toArray().at(1).toObject();
+  EXPECT_EQ(cls["id"].toInt(), 1);
+  EXPECT_EQ(cls["index"].toInt(), 7);
+  EXPECT_EQ(cls["name"].toString(), "foot");
+  EXPECT_EQ(cls["color"].toString(), "#3584e4");
+
+  EXPECT_EQ(json["model_versions"].toArray().at(0).toObject()["timestamp"].toString(),
+            "2026-05-01T18:45:12");
+}
+
+TEST_F(ProjectConfigTest, PolygonAnnotationTypeIsSavedAsPolygon)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  ProjectConfig config;
+  ASSERT_TRUE(config.SaveToFile(path));
+  EXPECT_EQ(ReadJsonObject(path)["annotation_type"].toString(), "polygon");
+}
+
+TEST_F(ProjectConfigTest, UnknownKeysAreDroppedOnSaveExceptPluginSettings)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString in = dir.filePath("in.polyseg");
+  const QString out = dir.filePath("out.polyseg");
+  WriteBytes(in, R"({
+    "name": "With extras",
+    "future_feature": {"a": 1},
+    "crop_config": {"enabled": true, "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 90},
+    "classes": [{"id": 0, "index": 0, "name": "leg", "color": "#112233", "alias": "l"}],
+    "plugin": {"enabled": true, "settings": {"custom_flag": "on"}, "gpu": 1}
+  })");
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(in));
+  ASSERT_TRUE(config.SaveToFile(out));
+
+  const QJsonObject json = ReadJsonObject(out);
+  EXPECT_FALSE(json.contains("future_feature"));
+  EXPECT_FALSE(json["crop_config"].toObject().contains("rotation"));
+  EXPECT_FALSE(json["classes"].toArray().at(0).toObject().contains("alias"));
+  EXPECT_FALSE(json["plugin"].toObject().contains("gpu"));
+  EXPECT_EQ(json["plugin"].toObject()["settings"].toObject()["custom_flag"].toString(), "on");
+  EXPECT_EQ(json["crop_config"].toObject()["height"].toInt(), 4);
+}
+
+TEST_F(ProjectConfigTest, ModelVersionTimestampIsStoredWithSecondPrecision)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+
+  ProjectConfig config;
+  ModelVersion model;
+  model.timestamp = QDateTime(QDate(2026, 3, 4), QTime(5, 6, 7, 890));
+  config.AddModelVersion(model);
+  ASSERT_TRUE(config.SaveToFile(path));
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(path));
+  ASSERT_EQ(loaded.GetModelVersions().size(), 1);
+  EXPECT_EQ(loaded.GetModelVersions()[0].timestamp, QDateTime(QDate(2026, 3, 4), QTime(5, 6, 7)));
+}
+
+TEST_F(ProjectConfigTest, NextClassIdContinuesAfterHighestLoadedId)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(FixturePath("legacy_2026-01_basic.polyseg")));
+  config.AddClass("dog", Qt::blue);
+  ASSERT_EQ(config.GetClasses().size(), 3);
+  EXPECT_EQ(config.GetClasses().last().id, 3);
+  EXPECT_EQ(config.GetClasses().last().index, 2);
+}
+
+// --- Fixtures of older project files ----------------------------------------
+
+TEST_F(ProjectConfigTest, LegacyBasicFixtureLoadsWithDefaults)
+{
+  // Earliest format (January 2026): no annotation_type, plugin or split sections.
+  const QString path = FixturePath("legacy_2026-01_basic.polyseg");
+  const QByteArray before = ReadAll(path);
+  ASSERT_FALSE(before.isEmpty());
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  EXPECT_EQ(ReadAll(path), before);  // loading never rewrites the file
+
+  EXPECT_EQ(config.GetVersion(), "1.0");
+  EXPECT_EQ(config.GetProjectName(), "Early Project");
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+  ASSERT_EQ(config.GetClasses().size(), 2);
+  EXPECT_EQ(config.GetClasses()[1].id, 2);
+  EXPECT_EQ(config.GetClasses()[1].index, 1);
+  EXPECT_EQ(config.GetClasses()[1].name, "car");
+  EXPECT_EQ(config.GetClasses()[1].color, QColor("#00ff00"));
+  EXPECT_EQ(config.GetTotalImages(), 10);
+  EXPECT_EQ(config.GetLabeledImages(), 3);
+  EXPECT_EQ(config.GetTotalPolygons(), 7);
+
+  EXPECT_FALSE(config.IsPluginEnabled());
+  EXPECT_EQ(config.GetPluginConfig().name, "AI Plugin");
+  EXPECT_EQ(config.GetPluginConfig().command, "python3");
+  EXPECT_FALSE(config.IsCropEnabled());
+  EXPECT_EQ(config.GetImportPathConfig().skip_folders, (QStringList{"BMP", "Dane_Surowe"}));
+  EXPECT_FALSE(config.IsSplitEnabled());
+  EXPECT_FALSE(config.GetSplitConfig().hash_salt.isEmpty());
+  EXPECT_TRUE(config.GetImageSplits().isEmpty());
+  EXPECT_TRUE(config.GetModelVersions().isEmpty());
+}
+
+TEST_F(ProjectConfigTest, LegacyPluginWithoutWizardFieldsLoads)
+{
+  // Format of commit ccc4121: plugin section without the wizard fields.
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(FixturePath("legacy_2026-01_plugin_v1.polyseg")));
+
+  EXPECT_EQ(config.GetProjectName(), "Thermal Legs");
+  const PluginConfig& plugin = config.GetPluginConfig();
+  EXPECT_TRUE(plugin.enabled);
+  EXPECT_EQ(plugin.name, "AI Detector");
+  EXPECT_EQ(plugin.env_setup, "source venv/bin/activate");
+  EXPECT_EQ(plugin.script_path, "./plugins/detector_plugin.py");
+  EXPECT_EQ(plugin.settings.value("confidence"), "0.60");
+  EXPECT_TRUE(plugin.settings.contains("base_model"));  // default key added on load
+  EXPECT_EQ(plugin.settings.value("base_model"), "");
+  EXPECT_TRUE(plugin.plugin_id.isEmpty());
+  EXPECT_TRUE(plugin.architecture.isEmpty());
+  EXPECT_TRUE(plugin.model_source.isEmpty());
+  EXPECT_FALSE(plugin.use_project_venv);
+
+  const CropConfig& crop = config.GetCropConfig();
+  EXPECT_TRUE(crop.enabled);
+  EXPECT_EQ(crop.x, 10);
+  EXPECT_EQ(crop.y, 0);
+  EXPECT_EQ(crop.width, 300);
+  EXPECT_EQ(crop.height, 240);
+
+  EXPECT_EQ(config.GetImportPathConfig().base_path, "/data/thermal");
+  EXPECT_TRUE(config.IsSplitEnabled());
+  EXPECT_EQ(config.GetSplitConfig().hash_salt, "{1b2c3d4e-0000-4000-8000-000000000001}");
+  EXPECT_EQ(config.GetTrainCount(), 1);
+  EXPECT_EQ(config.GetValCount(), 1);
+  EXPECT_EQ(config.GetTestCount(), 1);
+
+  ASSERT_EQ(config.GetModelVersions().size(), 1);
+  const ModelVersion& model = config.GetModelVersions()[0];
+  EXPECT_EQ(model.name, "model_v1");
+  EXPECT_EQ(model.path, "models/model_v1.pt");
+  EXPECT_EQ(model.timestamp, QDateTime(QDate(2026, 1, 17), QTime(13, 11, 17)));
+  EXPECT_EQ(model.training_images_count, 80);
+  EXPECT_EQ(model.notes, "first run");
+}
+
+TEST_F(ProjectConfigTest, CurrentFixtureLoadsAndResavesIdentically)
+{
+  const QString path = FixturePath("current_2026-05_full.polyseg");
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+
+  EXPECT_EQ(config.GetProjectName(), "Camera B");
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::BoundingBox);
+  ASSERT_EQ(config.GetClasses().size(), 2);
+  EXPECT_EQ(config.GetClasses()[1].id, 3);
+  EXPECT_EQ(config.GetClasses()[1].index, 0);
+  EXPECT_EQ(config.GetPluginConfig().plugin_id, "yolo");
+  EXPECT_TRUE(config.GetPluginConfig().use_project_venv);
+  EXPECT_EQ(config.GetImportPathConfig().skip_folders, QStringList{"RAW"});
+  EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_train_ratio, 0.65);
+  EXPECT_EQ(config.GetTrainCount(), 2);
+  EXPECT_EQ(config.GetModelVersions().size(), 2);
+
+  // The file predates the dataset export options: they load as defaults.
+  EXPECT_EQ(config.GetExportOptions().format, DatasetExportOptions{}.format);
+  EXPECT_EQ(config.GetExportOptions().precision, DatasetExportOptions{}.precision);
+
+  // Everything else is written back unchanged (apart from "modified"); the save adds
+  // the export options section.
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString out = dir.filePath("out.polyseg");
+  ASSERT_TRUE(config.SaveToFile(out));
+  QJsonObject saved = WithoutModified(ReadJsonObject(out));
+  EXPECT_TRUE(saved.contains("export_options"));
+  saved.remove("export_options");
+  EXPECT_EQ(saved, WithoutModified(ReadJsonObject(path)));
+}
+
+// --- Invalid input ----------------------------------------------------------
+
+TEST_F(ProjectConfigTest, MissingFileFailsAndKeepsState)
+{
+  ProjectConfig config;
+  config.SetProjectName("Keep me");
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  EXPECT_FALSE(config.LoadFromFile(dir.filePath("does_not_exist.polyseg")));
+  EXPECT_EQ(config.GetProjectName(), "Keep me");
+}
+
+TEST_F(ProjectConfigTest, CorruptOrNonObjectJsonFailsAndKeepsState)
+{
+  const QByteArray inputs[] = {
+      "",                                   // empty file
+      "{\n  \"name\": \"Truncated\",\n  ",  // truncated write
+      "not json at all",
+      "[1, 2, 3]",          // valid JSON, wrong root type
+      "\"just a string\"",  // valid JSON scalar
+  };
+  for (const QByteArray& input : inputs)
+  {
+    SCOPED_TRACE(input.toStdString());
+    ProjectConfig config;
+    ASSERT_TRUE(LoadFromBytes(&config, R"({"name": "Previous", "classes": [{"id": 4}]})"));
+    EXPECT_FALSE(LoadFromBytes(&config, input));
+    EXPECT_EQ(config.GetProjectName(), "Previous");
+    EXPECT_EQ(config.GetClasses().size(), 1);
+  }
+}
+
+TEST_F(ProjectConfigTest, EmptyObjectLoadsDefaults)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(LoadFromBytes(&config, "{}"));
+  EXPECT_EQ(config.GetVersion(), "1.0");
+  EXPECT_EQ(config.GetProjectName(), "Untitled Project");
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+  EXPECT_TRUE(config.GetClasses().isEmpty());
+  EXPECT_EQ(config.GetTotalImages(), 0);
+  EXPECT_EQ(config.GetLabeledImages(), 0);
+  EXPECT_EQ(config.GetTotalPolygons(), 0);
+  EXPECT_FALSE(config.IsPluginEnabled());
+  EXPECT_FALSE(config.IsCropEnabled());
+  EXPECT_FALSE(config.IsSplitEnabled());
+  EXPECT_TRUE(config.GetModelVersions().isEmpty());
+
+  config.AddClass("first", Qt::red);
+  EXPECT_EQ(config.GetClasses().first().id, 0);
+}
+
+TEST_F(ProjectConfigTest, WrongValueTypesFallBackToDefaults)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(LoadFromBytes(&config, R"({
+    "version": 2,
+    "name": 5,
+    "annotation_type": true,
+    "classes": {"id": 1},
+    "statistics": "many",
+    "plugin": ["not", "an", "object"],
+    "crop_config": {"enabled": "yes", "x": "10", "y": null, "width": 32.0, "height": []},
+    "import_path_config": {"base_path": 7, "skip_folders": "BMP"},
+    "split_config": {"enabled": 1, "target_train_ratio": "0.5", "hash_salt": 9},
+    "image_splits": ["a.png"],
+    "model_versions": {"name": "v1"}
+  })"));
+
+  EXPECT_EQ(config.GetVersion(), "1.0");
+  EXPECT_EQ(config.GetProjectName(), "Untitled Project");
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+  EXPECT_TRUE(config.GetClasses().isEmpty());
+  EXPECT_EQ(config.GetTotalImages(), 0);
+
+  EXPECT_FALSE(config.IsPluginEnabled());
+  EXPECT_EQ(config.GetPluginConfig().name, "AI Plugin");
+  EXPECT_EQ(config.GetPluginConfig().command, "python3");
+
+  const CropConfig& crop = config.GetCropConfig();
+  EXPECT_FALSE(crop.enabled);
+  EXPECT_EQ(crop.x, 0);
+  EXPECT_EQ(crop.y, 0);
+  EXPECT_EQ(crop.width, 32);  // integral doubles are accepted as ints
+  EXPECT_EQ(crop.height, 0);
+
+  EXPECT_EQ(config.GetImportPathConfig().base_path, "");
+  EXPECT_EQ(config.GetImportPathConfig().skip_folders, (QStringList{"BMP", "Dane_Surowe"}));
+
+  const SplitConfig& split = config.GetSplitConfig();
+  EXPECT_FALSE(split.enabled);
+  EXPECT_DOUBLE_EQ(split.target_train_ratio, 0.7);
+  EXPECT_FALSE(split.hash_salt.isEmpty());
+  EXPECT_TRUE(config.GetImageSplits().isEmpty());
+  EXPECT_TRUE(config.GetModelVersions().isEmpty());
+}
+
+TEST_F(ProjectConfigTest, UnknownAnnotationTypeFallsBackToPolygon)
+{
+  ProjectConfig config;
+  config.SetAnnotationType(AnnotationType::BoundingBox);
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"annotation_type": "ellipse"})"));
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+}
+
+TEST_F(ProjectConfigTest, ClassWithMissingFieldsGetsDefaults)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(
+      LoadFromBytes(&config, R"({"classes": [{"name": "leg"}, {"id": 5, "color": "bad"}]})"));
+  ASSERT_EQ(config.GetClasses().size(), 2);
+  EXPECT_EQ(config.GetClasses()[0].id, 0);
+  EXPECT_EQ(config.GetClasses()[0].index, 0);
+  EXPECT_EQ(config.GetClasses()[0].name, "leg");
+  EXPECT_FALSE(config.GetClasses()[0].color.isValid());
+  EXPECT_EQ(config.GetClasses()[1].id, 5);
+  EXPECT_TRUE(config.GetClasses()[1].name.isEmpty());
+  EXPECT_FALSE(config.GetClasses()[1].color.isValid());
+
+  // An invalid color is written as black.
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  ASSERT_TRUE(config.SaveToFile(path));
+  EXPECT_EQ(ReadJsonObject(path)["classes"].toArray().at(0).toObject()["color"].toString(),
+            "#000000");
+}
+
+TEST_F(ProjectConfigTest, ModelVersionWithBadTimestampLoadsAsInvalidTime)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"model_versions": [{"name": "v", "timestamp": "x"}]})"));
+  ASSERT_EQ(config.GetModelVersions().size(), 1);
+  EXPECT_EQ(config.GetModelVersions()[0].name, "v");
+  EXPECT_FALSE(config.GetModelVersions()[0].timestamp.isValid());
+  EXPECT_EQ(config.GetModelVersions()[0].training_images_count, 0);
+}
+
+// --- Class management -------------------------------------------------------
+
+TEST_F(ProjectConfigTest, AddUpdateRemoveClasses)
+{
+  ProjectConfig config;
+  config.AddClass("a", Qt::red);
+  config.AddClass("b", Qt::green, 5);
+  config.AddClass("c", Qt::blue);
+  ASSERT_EQ(config.GetClasses().size(), 3);
+  EXPECT_EQ(config.GetClasses()[1].index, 5);
+  EXPECT_EQ(config.GetClasses()[2].index, 2);
+
+  config.UpdateClass(1, "bee", Qt::yellow);
+  ASSERT_NE(config.GetClass(1), nullptr);
+  EXPECT_EQ(config.GetClass(1)->name, "bee");
+  EXPECT_EQ(config.GetClass(1)->color, QColor(Qt::yellow));
+  EXPECT_EQ(config.GetClass(1)->index, 5);  // index -1 keeps the old index
+  config.UpdateClass(1, "bee", Qt::yellow, 9);
+  EXPECT_EQ(config.GetClass(1)->index, 9);
+  config.UpdateClass(42, "ghost", Qt::black);  // unknown id: no-op
+  EXPECT_EQ(config.GetClass(42), nullptr);
+
+  config.RemoveClass(0);
+  config.RemoveClass(42);  // unknown id: no-op
+  ASSERT_EQ(config.GetClasses().size(), 2);
+  EXPECT_EQ(config.GetClasses()[0].id, 1);
+
+  // Ids are never reused after a removal.
+  config.AddClass("d", Qt::cyan);
+  EXPECT_EQ(config.GetClasses().last().id, 3);
+}
+
+TEST_F(ProjectConfigTest, MoveAndReorderClassesReindex)
+{
+  ProjectConfig config;
+  config.AddClass("a", Qt::red);
+  config.AddClass("b", Qt::green);
+  config.AddClass("c", Qt::blue);
+
+  config.MoveClass(2, -1);  // c up
+  ASSERT_EQ(config.GetClasses().size(), 3);
+  EXPECT_EQ(config.GetClasses()[1].name, "c");
+  EXPECT_EQ(config.GetClasses()[1].index, 1);
+  EXPECT_EQ(config.GetClasses()[2].name, "b");
+  EXPECT_EQ(config.GetClasses()[2].index, 2);
+
+  config.MoveClass(0, -1);   // already first
+  config.MoveClass(1, +1);   // already last
+  config.MoveClass(99, +1);  // unknown
+  EXPECT_EQ(config.GetClasses()[0].name, "a");
+  EXPECT_EQ(config.GetClasses()[2].name, "b");
+
+  QVector<ProjectClass> order = config.GetClasses();
+  std::reverse(order.begin(), order.end());
+  config.ReorderClasses(order);
+  EXPECT_EQ(config.GetClasses()[0].name, "b");
+  for (int i = 0; i < config.GetClasses().size(); ++i)
+  {
+    EXPECT_EQ(config.GetClasses()[i].index, i);
+  }
+}
+
+// --- Statistics and model versions -------------------------------------------
+
+TEST_F(ProjectConfigTest, StatisticsSetters)
+{
+  ProjectConfig config;
+  config.SetTotalImages(4);
+  config.IncrementLabeledImages();
+  config.IncrementLabeledImages();
+  EXPECT_EQ(config.GetTotalImages(), 4);
+  EXPECT_EQ(config.GetLabeledImages(), 2);
+  config.UpdateStatistics(10, 6, 20);
+  EXPECT_EQ(config.GetTotalImages(), 10);
+  EXPECT_EQ(config.GetLabeledImages(), 6);
+  EXPECT_EQ(config.GetTotalPolygons(), 20);
+}
+
+TEST_F(ProjectConfigTest, ModelVersionsAddUpdateRemoveWithBoundsChecks)
+{
+  ProjectConfig config;
+  ModelVersion a;
+  a.name = "a";
+  ModelVersion b;
+  b.name = "b";
+  config.AddModelVersion(a);
+  config.AddModelVersion(b);
+
+  ModelVersion c;
+  c.name = "c";
+  config.UpdateModelVersion(1, c);
+  config.UpdateModelVersion(2, a);   // out of range: no-op
+  config.UpdateModelVersion(-1, a);  // out of range: no-op
+  ASSERT_EQ(config.GetModelVersions().size(), 2);
+  EXPECT_EQ(config.GetModelVersions()[1].name, "c");
+
+  config.RemoveModelVersion(5);
+  config.RemoveModelVersion(-1);
+  EXPECT_EQ(config.GetModelVersions().size(), 2);
+  config.RemoveModelVersion(0);
+  ASSERT_EQ(config.GetModelVersions().size(), 1);
+  EXPECT_EQ(config.GetModelVersions()[0].name, "c");
+}
+
+// --- Splits -------------------------------------------------------------------
+
+TEST_F(ProjectConfigTest, DeterministicSplitDependsOnSaltAndRatios)
+{
+  ProjectConfig config;
+  EXPECT_EQ(config.DeterministicSplitForImage("a.png"), "");  // disabled
+
+  SplitConfig split;
+  split.enabled = true;
+  split.hash_salt = "salt";
+  split.target_train_ratio = 1.0;
+  split.target_val_ratio = 0.0;
+  split.target_test_ratio = 0.0;
+  config.SetSplitConfig(split);
+  EXPECT_EQ(config.DeterministicSplitForImage("a.png"), "train");
+
+  split.target_train_ratio = 0.0;
+  split.target_val_ratio = 1.01;
+  config.SetSplitConfig(split);
+  EXPECT_EQ(config.DeterministicSplitForImage("a.png"), "val");
+
+  split.target_val_ratio = 0.0;
+  config.SetSplitConfig(split);
+  EXPECT_EQ(config.DeterministicSplitForImage("a.png"), "test");
+
+  // Same salt and ratios -> same answer in another config instance.
+  split.target_train_ratio = 0.5;
+  split.target_val_ratio = 0.3;
+  config.SetSplitConfig(split);
+  ProjectConfig other;
+  other.SetSplitConfig(split);
+  for (const QString& name : {"x.png", "y.png", "z.png", "w.png"})
+  {
+    EXPECT_EQ(config.DeterministicSplitForImage(name), other.DeterministicSplitForImage(name));
+  }
+}
+
+TEST_F(ProjectConfigTest, UpdateImageSplitsKeepsExistingAssignments)
+{
+  ProjectConfig config;
+  config.UpdateImageSplits({"a.png"});  // disabled: no-op
+  EXPECT_TRUE(config.GetImageSplits().isEmpty());
+
+  config.GetSplitConfig().enabled = true;
+  config.GetSplitConfig().target_train_ratio = 1.0;
+  config.SetImageSplit("old.png", "test");
+  config.UpdateImageSplits({"old.png", "new1.png", "new2.png"});
+
+  EXPECT_EQ(config.GetImageSplit("old.png"), "test");
+  EXPECT_EQ(config.GetImageSplit("new1.png"), "train");
+  EXPECT_EQ(config.GetImageSplit("missing.png"), "");
+  EXPECT_EQ(config.GetTrainCount(), 2);
+  EXPECT_EQ(config.GetValCount(), 0);
+  EXPECT_EQ(config.GetTestCount(), 1);
+  EXPECT_EQ(config.GetImageFiles(), (QStringList{"new1.png", "new2.png", "old.png"}));
+
+  config.ClearImageSplits();
+  EXPECT_TRUE(config.GetImageFiles().isEmpty());
+}
+
+TEST_F(ProjectConfigTest, ResetAllSplitsArchivesModelsAndChangesSalt)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ASSERT_TRUE(QDir().mkpath(dir.filePath("models")));
+  WriteBytes(dir.filePath("models/best.pt"), "weights");
+
+  ProjectConfig config;
+  config.SetProjectDirectory(dir.path());
+  config.GetSplitConfig().hash_salt = "old";
+  config.SetImageSplit("a.png", "train");
+  ModelVersion model;
+  model.name = "v1";
+  config.AddModelVersion(model);
+
+  config.ResetAllSplits();
+
+  EXPECT_TRUE(config.GetImageSplits().isEmpty());
+  EXPECT_NE(config.GetSplitConfig().hash_salt, "old");
+  EXPECT_FALSE(config.GetSplitConfig().hash_salt.isEmpty());
+  EXPECT_EQ(config.GetModelVersions().size(), 1);  // kept; the files are archived
+
+  QDir project(dir.path());
+  EXPECT_TRUE(project.exists("models"));
+  EXPECT_TRUE(QDir(dir.filePath("models")).isEmpty());
+  const QStringList archives = project.entryList({"models_old_*"}, QDir::Dirs);
+  ASSERT_EQ(archives.size(), 1);
+  EXPECT_TRUE(QFile::exists(dir.filePath(archives[0] + "/best.pt")));
+}
+
+TEST_F(ProjectConfigTest, ResetAllSplitsWithoutProjectDirectoryOnlyClearsSplits)
+{
+  ProjectConfig config;
+  config.SetImageSplit("a.png", "val");
+  config.ResetAllSplits();
+  EXPECT_TRUE(config.GetImageSplits().isEmpty());
+  EXPECT_EQ(config.GetProjectDirectory(), "");
+}
+
+TEST_F(ProjectConfigTest, GenerateSplitFilesReportsUncreatableDirectory)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  // A regular file where the project directory should be: mkpath fails.
+  const QString not_a_dir = dir.filePath("file");
+  WriteBytes(not_a_dir, "x");
+
+  ProjectConfig config;
+  config.GetSplitConfig().enabled = true;
+  QString error;
+  EXPECT_FALSE(config.GenerateSplitFiles(not_a_dir, &error));
+  EXPECT_TRUE(error.contains("splits")) << error.toStdString();
 }
