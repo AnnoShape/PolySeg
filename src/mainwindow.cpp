@@ -604,7 +604,7 @@ void MainWindow::Save()
 
   // Otherwise, ask user for location (legacy behavior)
   QFileInfo fileInfo(current_image_path_);
-  QString txt_path = fileInfo.absolutePath() + "/" + fileInfo.baseName() + ".txt";
+  QString txt_path = fileInfo.absolutePath() + "/" + fileInfo.completeBaseName() + ".txt";
 
   // Można też pozwolić użytkownikowi wybrać lokalizację
   QString filename = QFileDialog::getSaveFileName(this, tr("Save Annotations"), txt_path,
