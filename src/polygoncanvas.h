@@ -7,6 +7,10 @@
 #include <QPoint>
 #include <QVector>
 
+#include <optional>
+#include <vector>
+
+#include "edgeassist.h"
 #include "edgedetector.h"
 #include <imgproc/frame.h>
 #include <segcore/artifact.h>
@@ -71,9 +75,14 @@ class PolygonCanvas : public QLabel
   void ComputeEdges();
   void setPixmap(const QPixmap& pixmap);
 
+  // Edge assist for thermal images (all modes off by default)
+  void SetIsothermsVisible(bool visible);
+  void SetTemperatureCropOffset(std::optional<QPoint> offset);
+
  signals:
   void PolygonsChanged();
   void CurrentClassChanged(int class_id);
+  void EdgeAssistMessage(const QString& message);
 
  protected:
   void mouseMoveEvent(QMouseEvent* ev) override;
@@ -93,11 +102,16 @@ class PolygonCanvas : public QLabel
   void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
 
+  bool AnyEdgeAssistModeOn() const;
+  void PrepareEdgeAssist();
+  void DrawIsotherms(QPainter& painter);
+
   static constexpr int POINT_SELECT_TOLERANCE = 5;
   // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.
   // Kept below the platform drag distance so small vertex adjustments remain possible.
   static constexpr int DRAG_START_DISTANCE = 3;
   static constexpr int POINT_DRAW_SIZE = 5;
+  static constexpr int MAX_OVERLAY_SIZE = 4096;  // long side of the cached isotherm overlay
   static constexpr int LINE_WIDTH = 1;
 
   segcore::IAnnotationSet* annotation_set_ = nullptr;
@@ -118,6 +132,10 @@ class PolygonCanvas : public QLabel
   EdgeDetector::Result edges_;
   bool snap_to_edges_ = false;
   bool edge_map_only_ = false;
+
+  EdgeAssist edge_assist_;
+  std::optional<QPoint> temperature_crop_offset_;
+  bool isotherms_visible_ = false;
 };
 
 #endif  // POLYGONCANVAS_H

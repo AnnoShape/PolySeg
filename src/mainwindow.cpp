@@ -126,6 +126,12 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionEdgeMapOnly, &QAction::toggled, ui->label,
           &PolygonCanvas::SetEdgeMapOnly);
 
+  // Edge assist (all modes off by default)
+  connect(ui->actionShowIsotherms, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetIsothermsVisible);
+  connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
+          [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
+
   // Class navigation shortcuts (Ctrl+] and Ctrl+[)
   QShortcut* next_class_shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_BracketRight), this);
   connect(next_class_shortcut, &QShortcut::activated, this, &MainWindow::NextClass);
@@ -628,6 +634,18 @@ void MainWindow::LoadImageAtIndex(int index)
   }
 
   current_image_path_ = imagePath;
+
+  // Temperature matrices are not cropped on import; tell edge assist where the
+  // (possibly cropped) image sits inside them.
+  if (project_config_.IsCropEnabled())
+  {
+    const CropConfig& crop = project_config_.GetCropConfig();
+    ui->label->SetTemperatureCropOffset(QPoint(crop.x, crop.y));
+  }
+  else
+  {
+    ui->label->SetTemperatureCropOffset(std::nullopt);
+  }
 
   segcore::Artifact artifact;
   artifact.payload = segcore::ImageArtifact{qt_adapter::QImageToFrame(qimg), imagePath.toStdString()};
@@ -1585,6 +1603,11 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Ctrl+0</b></td><td>Reset Zoom</td></tr>
 </table>
 
+<h3>Edge Assist (thermal images)</h3>
+<table width='100%' cellpadding='4'>
+<tr><td width='30%'><b>Ctrl+I</b></td><td>Show/hide isotherms</td></tr>
+</table>
+
 <h3>Classes</h3>
 <table width='100%' cellpadding='4'>
 <tr><td width='30%'><b>Tab</b></td><td>Next Class</td></tr>
@@ -1723,6 +1746,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Approve & Save"] = ui->actionApproveAnnotations;
   action_map["Reject & Clear"] = ui->actionRejectAnnotations;
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
+  action_map["Show Isotherms"] = ui->actionShowIsotherms;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)

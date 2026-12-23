@@ -116,6 +116,12 @@
     </widget>
     <addaction name="menuReview"/>
    </widget>
+   <widget class="QMenu" name="menuEdgeAssist">
+    <property name="title">
+     <string>Edge Assist</string>
+    </property>
+    <addaction name="actionShowIsotherms"/>
+   </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
      <string>Help</string>
@@ -128,6 +134,7 @@
    <addaction name="menuFile"/>
    <addaction name="menuEdit"/>
    <addaction name="menuView"/>
+   <addaction name="menuEdgeAssist"/>
    <addaction name="menuTools"/>
    <addaction name="menuHelp"/>
   </widget>
@@ -365,6 +372,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Backspace</string>
+   </property>
+  </action>
+  <action name="actionShowIsotherms">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Show Isotherms</string>
+   </property>
+   <property name="toolTip">
+    <string>Overlay lines of constant temperature (Ctrl+I)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+I</string>
    </property>
   </action>
   <action name="actionNextUnreviewed">

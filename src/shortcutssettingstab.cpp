@@ -55,6 +55,7 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Approve & Save"] = "Ctrl+Return";
   default_shortcuts_["Reject & Clear"] = "Ctrl+Backspace";
   default_shortcuts_["Keyboard Shortcuts"] = "F1";
+  default_shortcuts_["Show Isotherms"] = "Ctrl+I";
 }
 
 void ShortcutsSettingsTab::LoadShortcuts()

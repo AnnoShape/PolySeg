@@ -7,6 +7,7 @@
 #include <QPainter>
 
 #include <algorithm>
+#include <chrono>
 
 #include "edgedetector.h"
 #include "logger.h"
@@ -35,6 +36,8 @@ void PolygonCanvas::setPixmap(const QPixmap& pm)
 {
   QLabel::setPixmap(pm);
   ResetDrag();
+  edge_assist_.SetImage(pm.toImage(), QString(), temperature_crop_offset_);
+  if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   edges_ = EdgeDetector::Result{};
   spdlog::debug("[EdgeSnap] setPixmap called, size={}x{}, snap={}", pm.width(), pm.height(),
                snap_to_edges_);
@@ -53,6 +56,14 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
   display_frame_ = segcore::NormaliseForDisplay(artifact);
   QLabel::setPixmap(
       QPixmap::fromImage(qt_adapter::FrameToQImage(display_frame_)));
+  QString source_path;
+  if (const auto* img = std::get_if<segcore::ImageArtifact>(&artifact.payload))
+    source_path = QString::fromStdString(img->source_path);
+  else if (const auto* fa = std::get_if<segcore::FloatArtifact>(&artifact.payload))
+    source_path = QString::fromStdString(fa->source_path);
+  edge_assist_.SetImage(qt_adapter::FrameToQImage(display_frame_), source_path,
+                        temperature_crop_offset_);
+  if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   edges_ = EdgeDetector::Result{};
   if (snap_to_edges_) ComputeEdges();
 }
@@ -186,6 +197,15 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
     drag_active_ = true;
   }
   if (drag_active_) drag_target_ = DragTarget(cursor_pos_);
+
+  if (isotherms_visible_)
+  {
+    if (auto t = edge_assist_.TemperatureAt(cursor_pos_))
+      emit EdgeAssistMessage(QString("(%1, %2)  T = %3 C")
+                                 .arg(cursor_pos_.x())
+                                 .arg(cursor_pos_.y())
+                                 .arg(static_cast<double>(*t), 0, 'f', 2));
+  }
 
   repaint();
 }
@@ -418,6 +438,7 @@ void PolygonCanvas::paintEvent(QPaintEvent*)
 {
   QPainter painter(this);
   DrawImage(painter);
+  DrawIsotherms(painter);
   DrawEdgeOverlay(painter);
   DrawCompletedSegments(painter);
   DrawInProgressSegment(painter);
@@ -743,4 +764,57 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
 
   painter.setPen(QPen(color.darker(), LINE_WIDTH));
   painter.drawLine(DisplayPoint(*ip, 0), DisplayPoint(*ip, n - 1));
+}
+
+// ---------------------------------------------------------------------------
+// Edge assist (isotherms, gradient snap, livewire, polygon fitting)
+// ---------------------------------------------------------------------------
+
+bool PolygonCanvas::AnyEdgeAssistModeOn() const
+{
+  return isotherms_visible_;
+}
+
+void PolygonCanvas::PrepareEdgeAssist()
+{
+  if (!edge_assist_.HasImage()) return;
+  const auto t0 = std::chrono::steady_clock::now();
+  if (!edge_assist_.EnsureField()) return;
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - t0)
+                      .count();
+  spdlog::debug("[EdgeAssist] field ready in {} ms", ms);
+  emit EdgeAssistMessage("Edge assist source: " + edge_assist_.FieldSourceDescription());
+}
+
+void PolygonCanvas::SetIsothermsVisible(bool visible)
+{
+  isotherms_visible_ = visible;
+  if (visible) PrepareEdgeAssist();
+  repaint();
+}
+
+void PolygonCanvas::SetTemperatureCropOffset(std::optional<QPoint> offset)
+{
+  temperature_crop_offset_ = offset;
+}
+
+void PolygonCanvas::DrawIsotherms(QPainter& painter)
+{
+  if (!isotherms_visible_ || edge_map_only_) return;
+  const QSize image_size = GetOriginalImageSize();
+  if (image_size.isEmpty()) return;
+  // The overlay is rendered at most MAX_OVERLAY_SIZE px on its long side and scaled up by the
+  // painter: rendering it at full zoom costs hundreds of MB for large images at high zoom.
+  const float render_scale = std::min(
+      scalar_, static_cast<float>(MAX_OVERLAY_SIZE) /
+                   static_cast<float>(std::max(image_size.width(), image_size.height())));
+  const QImage& overlay = edge_assist_.IsothermOverlay(render_scale);
+  if (overlay.isNull()) return;
+  painter.save();
+  painter.setOpacity(std::clamp(edge_assist_.Settings().opacity, 0.0, 1.0));
+  painter.drawImage(QRectF(0.0, 0.0, image_size.width() * static_cast<double>(scalar_),
+                           image_size.height() * static_cast<double>(scalar_)),
+                    overlay);
+  painter.restore();
 }
