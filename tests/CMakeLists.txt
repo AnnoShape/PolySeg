@@ -50,7 +50,9 @@ add_test(NAME segcore_unit_tests COMMAND segcore_tests)
 add_executable(edgefit_tests
     edgefit/edge_field_test.cpp
     edgefit/isolines_test.cpp
+    edgefit/livewire_test.cpp
     edgefit/temperature_file_test.cpp
+    edgefit/format_compat_test.cpp
 )
 
 target_link_libraries(edgefit_tests PRIVATE gtest_main edgefit segcore)
