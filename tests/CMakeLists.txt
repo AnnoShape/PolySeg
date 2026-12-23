@@ -273,3 +273,27 @@ set_tests_properties(mainwindow_unit_tests PROPERTIES
     SKIP_RETURN_CODE 77
     TIMEOUT 60
 )
+
+# Class guideline widgets (settings tab, guideline window). Needs a QApplication; runs offscreen.
+add_executable(classguidelines_ui_tests
+    classguidelines_ui_test.cpp
+)
+
+target_link_libraries(classguidelines_ui_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+)
+
+target_include_directories(classguidelines_ui_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME classguidelines_ui_unit_tests COMMAND classguidelines_ui_tests)
+
+set_tests_properties(classguidelines_ui_unit_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)

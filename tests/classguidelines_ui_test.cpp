@@ -1,0 +1,147 @@
+// Class guideline widgets (PS-021): ProjectSettingsTab editing and the
+// guideline window. Needs a QApplication; runs with the offscreen platform.
+
+#include "projectsettingstab.h"
+
+#include <gtest/gtest.h>
+
+#include <QApplication>
+#include <QColor>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QTableWidget>
+#include <QTemporaryDir>
+
+#include "classguidelines.h"
+#include "projectconfig.h"
+
+namespace
+{
+
+class ProjectSettingsTabGuidelineTest : public ::testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    ASSERT_TRUE(project_.isValid());
+    ASSERT_TRUE(sources_.isValid());
+    config_.AddClass("leg", QColor(Qt::red));
+    config_.AddClass("arm", QColor(Qt::blue));
+  }
+
+  // Writes a small PNG outside the project and returns its path.
+  QString MakeImage(const QString& name) const
+  {
+    QImage image(8, 4, QImage::Format_RGB32);
+    image.fill(Qt::green);
+    const QString path = sources_.filePath(name);
+    EXPECT_TRUE(image.save(path));
+    return path;
+  }
+
+  QString NameTooltip(ProjectSettingsTab& tab, int row) const
+  {
+    auto* table = tab.findChild<QTableWidget*>("classes_table_");
+    return table && table->item(row, 1) ? table->item(row, 1)->toolTip() : QString();
+  }
+
+  QTemporaryDir project_;
+  QTemporaryDir sources_;
+  ProjectConfig config_;
+};
+
+}  // namespace
+
+TEST_F(ProjectSettingsTabGuidelineTest, AddImagesCopiesIntoProjectUpToLimit)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+
+  QStringList paths;
+  for (int i = 0; i < classguidelines::kMaxExampleImages + 1; ++i)
+  {
+    paths.append(MakeImage(QString("img%1.png").arg(i)));
+  }
+  const QStringList errors = tab.AddExampleImages(paths);
+
+  const ProjectClass& leg = config_.GetClasses()[0];
+  ASSERT_EQ(leg.example_images.size(), classguidelines::kMaxExampleImages);
+  EXPECT_EQ(errors.size(), 1);
+  const QString folder = classguidelines::ClassFolder(leg.id);
+  EXPECT_EQ(leg.example_images.first(), folder + "/img0.png");
+  for (const QString& relative : leg.example_images)
+  {
+    EXPECT_TRUE(QFileInfo(project_.filePath(relative)).isFile()) << relative.toStdString();
+  }
+  EXPECT_TRUE(config_.GetClasses()[1].example_images.isEmpty());
+
+  auto* list = tab.findChild<QListWidget*>("guideline_example_list_");
+  ASSERT_NE(list, nullptr);
+  EXPECT_EQ(list->count(), classguidelines::kMaxExampleImages);
+  EXPECT_TRUE(NameTooltip(tab, 0).contains("<img"));
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, AddReportsInvalidFilesAndSkipsDuplicates)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(1);
+
+  // A project image is referenced in place, so adding it twice yields one entry.
+  const QString in_project = project_.filePath("frame.png");
+  ASSERT_TRUE(QImage(2, 2, QImage::Format_RGB32).save(in_project));
+  QFile text(sources_.filePath("notes.txt"));
+  ASSERT_TRUE(text.open(QIODevice::WriteOnly));
+  text.close();
+
+  const QStringList errors =
+      tab.AddExampleImages({in_project, in_project, sources_.filePath("notes.txt")});
+  EXPECT_EQ(errors.size(), 1);
+  EXPECT_EQ(config_.GetClasses()[1].example_images, QStringList{"frame.png"});
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, RemoveKeepsFileAndDescriptionIsStored)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  ASSERT_TRUE(tab.AddExampleImages({MakeImage("a.png"), MakeImage("b.png")}).isEmpty());
+
+  const QString removed = config_.GetClasses()[0].example_images[0];
+  tab.RemoveExampleImage(0);
+  tab.RemoveExampleImage(7);  // out of range: ignored
+  EXPECT_EQ(config_.GetClasses()[0].example_images.size(), 1);
+  EXPECT_TRUE(QFileInfo::exists(project_.filePath(removed)));
+
+  auto* edit = tab.findChild<QPlainTextEdit*>("guideline_description_edit_");
+  ASSERT_NE(edit, nullptr);
+  edit->setPlainText("Whole limb & foot");
+  EXPECT_EQ(config_.GetClasses()[0].description, "Whole limb & foot");
+  EXPECT_TRUE(NameTooltip(tab, 0).contains("Whole limb &amp; foot"));
+
+  // Switching classes shows the other class's (empty) guideline.
+  tab.SelectClassRow(1);
+  EXPECT_TRUE(edit->toPlainText().isEmpty());
+  tab.SelectClassRow(0);
+  EXPECT_EQ(edit->toPlainText(), "Whole limb & foot");
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, NoProjectDirectoryRefusesImages)
+{
+  ProjectSettingsTab tab(config_, QString());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  EXPECT_EQ(tab.AddExampleImages({MakeImage("a.png")}).size(), 1);
+  EXPECT_TRUE(config_.GetClasses()[0].example_images.isEmpty());
+}
+
+int main(int argc, char** argv)
+{
+  QApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
