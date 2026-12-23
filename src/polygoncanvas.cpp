@@ -563,9 +563,11 @@ void PolygonCanvas::DrawImage(QPainter& painter)
   }
   else
   {
-    pix = pix.scaled(static_cast<int>(pix.width() * scalar_),
-                     static_cast<int>(pix.height() * scalar_));
-    painter.drawPixmap(0, 0, pix);
+    // Let the painter scale (nearest neighbour, clipped to the exposed region) instead of
+    // allocating a zoomed copy of the whole image on every repaint.
+    painter.drawPixmap(QRect(0, 0, static_cast<int>(pix.width() * scalar_),
+                             static_cast<int>(pix.height() * scalar_)),
+                       pix);
   }
 }
 
@@ -593,11 +595,9 @@ void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
   }
 
   if (!snap_to_edges_) return;
-  const QImage scaled = edges_.overlay.scaled(
-      static_cast<int>(edges_.overlay.width() * scalar_),
-      static_cast<int>(edges_.overlay.height() * scalar_),
-      Qt::IgnoreAspectRatio, Qt::FastTransformation);
-  painter.drawImage(0, 0, scaled);
+  painter.drawImage(QRect(0, 0, static_cast<int>(edges_.overlay.width() * scalar_),
+                          static_cast<int>(edges_.overlay.height() * scalar_)),
+                    edges_.overlay);
 }
 
 void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
