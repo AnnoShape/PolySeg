@@ -577,21 +577,19 @@ void MainWindow::Save()
     return;
   }
 
-  if (!ui->label->HasAnnotations())
-  {
-    QMessageBox::warning(this, "No Annotations",
-                         "Please create polygon annotations first.\n\n"
-                         "Select a class, then click on the image to add points.\n"
-                         "Press Enter to finish the polygon.");
-    return;
-  }
-
-  // If project is open, auto-save to labels folder
+  // If project is open, save to the labels folder. Saving an image without
+  // polygons is allowed: it marks the image as reviewed with no objects.
   if (!project_directory_.isEmpty())
   {
-    if (AutoSaveCurrentImage())
+    const bool has_annotations = ui->label->HasAnnotations();
+    if (SaveCurrentImageLabels(LabelStore::SaveKind::kExplicit))
     {
-      QMessageBox::information(this, "Success", "Annotations saved to labels/");
+      QMessageBox::information(this, "Success",
+                               has_annotations
+                                   ? "Annotations saved to labels/"
+                                   : "Image marked as reviewed with no objects (empty label file "
+                                     "saved to labels/).");
+      UpdateStatusBar();
     }
     else
     {
@@ -599,6 +597,15 @@ void MainWindow::Save()
                             "Annotations could not be saved. The previous label file was "
                             "kept.\n\n" + last_save_error_);
     }
+    return;
+  }
+
+  if (!ui->label->HasAnnotations())
+  {
+    QMessageBox::warning(this, "No Annotations",
+                         "Please create polygon annotations first.\n\n"
+                         "Select a class, then click on the image to add points.\n"
+                         "Press Enter to finish the polygon.");
     return;
   }
 
@@ -751,6 +758,17 @@ bool MainWindow::SaveProjectConfig()
 
 bool MainWindow::AutoSaveCurrentImage()
 {
+  const bool ok = SaveCurrentImageLabels(LabelStore::SaveKind::kAutoSave);
+  // The label state shown in the status bar ("Annotated", "Reviewed, no
+  // objects") depends on the file just written. The UpdateStatusBar slot on
+  // PolygonsChanged may run before this one (LoadImageAtIndex reconnects it),
+  // so refresh here.
+  UpdateStatusBar();
+  return ok;
+}
+
+bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
+{
   // Nothing to save is not a failure.
   if (current_artifact_id_ == segcore::kInvalidArtifactId) return true;
   if (current_image_path_.isEmpty() || project_directory_.isEmpty()) return true;
@@ -761,7 +779,7 @@ bool MainWindow::AutoSaveCurrentImage()
 
   QString error;
   if (!Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height(),
-                            &error))
+                            kind, &error))
   {
     last_save_error_ = error;
     statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
@@ -1342,8 +1360,9 @@ void MainWindow::ApproveCurrentAnnotations()
   }
 
   // The .meta is removed only after the label was written, so a failed save
-  // never loses the AI detections. AutoSaveCurrentImage() reports the error.
-  if (!AutoSaveCurrentImage()) return;
+  // never loses the AI detections. Approving an image without polygons writes
+  // an empty label file (reviewed, no objects). The save reports its errors.
+  if (!SaveCurrentImageLabels(LabelStore::SaveKind::kExplicit)) return;
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
   statusBar()->showMessage("Annotations approved and saved!", 3000);
   NextUnreviewedImage();
@@ -1606,7 +1625,18 @@ void MainWindow::UpdateStatusBar()
   if (!image_list_.isEmpty() && current_image_index_ >= 0)
   {
     QString img_name = image_list_[current_image_index_];
-    QString annotated = Labels().HasLabel(img_name) ? " - Annotated" : "";
+    QString annotated;
+    switch (Labels().GetLabelState(img_name))
+    {
+      case LabelStore::LabelState::kUntouched:
+        break;
+      case LabelStore::LabelState::kReviewedEmpty:
+        annotated = " - Reviewed, no objects";
+        break;
+      case LabelStore::LabelState::kAnnotated:
+        annotated = " - Annotated";
+        break;
+    }
     QPixmap pixmap = ui->label->GetPixmap();
     status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)")
                                 .arg(current_image_index_ + 1)
@@ -1648,6 +1678,7 @@ QString MainWindow::GetProjectStatistics() const
   const LabelStore::Statistics label_stats = Labels().ComputeStatistics(image_list_);
   const int labeled_images = label_stats.labeled_images;
   const int unlabeled_images = label_stats.unlabeled_images;
+  const int empty_images = label_stats.empty_images;
   const QMap<int, int>& class_polygon_counts = label_stats.class_polygon_counts;
   const QMap<int, QSet<QString>>& class_image_counts = label_stats.class_image_counts;
   const auto& classes = project_config_.GetClasses();
@@ -1659,6 +1690,8 @@ QString MainWindow::GetProjectStatistics() const
               .arg(labeled_images)
               .arg(total_images > 0 ? QString::number(labeled_images * 100.0 / total_images, 'f', 1)
                                     : "0.0");
+  html += QString("<tr><td><b>&nbsp;&nbsp;of which reviewed, no objects:</b></td><td>%1</td></tr>")
+              .arg(empty_images);
   html += QString("<tr><td><b>Unlabeled images:</b></td><td>%1 (%2%)</td></tr>")
               .arg(unlabeled_images)
               .arg(total_images > 0 ? QString::number(unlabeled_images * 100.0 / total_images, 'f', 1)
@@ -1730,7 +1763,7 @@ QString MainWindow::GetProjectStatistics() const
   html += QString("<tr style='background-color: #e8e8e8; font-weight: bold;'>"
                   "<td colspan='3' align='right'>Total:</td><td align='center'>%1</td><td align='center'>%2</td></tr>")
               .arg(total_polygons)
-              .arg(labeled_images);
+              .arg(labeled_images - empty_images);
   html += "</table>";
 
   // Validation warnings

@@ -53,6 +53,8 @@ class MainWindow : public QMainWindow
   // Image Navigation
   void LoadImageAtIndex(int index);
   // Writes the current image's labels; false (status bar message) on failure.
+  // Without polygons it only empties an existing label file (see the writing
+  // rule in labelstore.h).
   bool AutoSaveCurrentImage();
   void NextImage();
   void PreviousImage();
@@ -105,6 +107,11 @@ class MainWindow : public QMainWindow
   QAction* NavigationActionFor(const QKeyEvent* key) const;
   // Writes the project file; false (status bar message) on failure.
   bool SaveProjectConfig();
+  // Writes the current image's labels; false (status bar message) on failure.
+  // kExplicit (Save, Approve) writes an empty label file when there are no
+  // polygons, which marks the image as reviewed with no objects; kAutoSave
+  // follows the auto-save rule in labelstore.h.
+  bool SaveCurrentImageLabels(LabelStore::SaveKind kind);
   void UpdateWindowTitle();
   void ScanProjectImages();
   void UpdateStatusBar();
