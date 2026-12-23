@@ -538,10 +538,14 @@ void MainWindow::AddImagesToProject()
 
   // Rescan project images (this will update splits for labeled images)
   ScanProjectImages();
-  SaveProjectConfig();
+  const bool config_saved = SaveProjectConfig();
 
   // Show results
   QString message = QString("Images added: %1\n").arg(copied);
+  if (!config_saved)
+  {
+    message += "Warning: project file not saved: " + last_save_error_ + "\n";
+  }
   if (skipped > 0)
   {
     message += QString("Skipped (already exist): %1\n").arg(skipped);
@@ -1291,10 +1295,19 @@ void MainWindow::ShowPluginWizard()
 
     // Update project configuration
     project_config_.SetPluginConfig(new_config);
-    SaveProjectConfig();
+    const bool saved = SaveProjectConfig();
 
     // Update AI plugin manager
     ai_plugin_manager_->SetProjectConfig(&project_config_);
+
+    if (!saved)
+    {
+      QMessageBox::warning(this, "Plugin Not Saved",
+                           "The plugin is configured for this session, but the project file "
+                           "could not be saved:\n" +
+                               last_save_error_);
+      return;
+    }
 
     QMessageBox::information(this, "Plugin Configured",
                              QString("Plugin '%1' has been configured successfully.\n\n"
@@ -1408,7 +1421,7 @@ void MainWindow::ShowProjectSettings()
   if (dialog.exec() == QDialog::Accepted)
   {
     project_config_ = dialog.GetConfig();
-    SaveProjectConfig();
+    const bool saved = SaveProjectConfig();
     UpdateWindowTitle();
     UpdateStatusBar();
     
@@ -1433,6 +1446,14 @@ void MainWindow::ShowProjectSettings()
       }
     }
     
+    if (!saved)
+    {
+      QMessageBox::warning(this, "Settings Not Saved",
+                           "The settings apply to this session, but the project file could not "
+                           "be saved:\n" +
+                               last_save_error_);
+      return;
+    }
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
