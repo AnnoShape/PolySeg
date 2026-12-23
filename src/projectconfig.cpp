@@ -301,6 +301,10 @@ QJsonObject ProjectClass::ToJson() const
   obj["index"] = index;
   obj["name"] = name;
   obj["color"] = color.name();
+  if (!description.isEmpty())
+    obj["description"] = description;
+  if (!example_images.isEmpty())
+    obj["example_images"] = QJsonArray::fromStringList(example_images);
   return obj;
 }
 
@@ -311,6 +315,12 @@ ProjectClass ProjectClass::FromJson(const QJsonObject& json)
   pc.index = json["index"].toInt(0);
   pc.name = json["name"].toString();
   pc.color = QColor(json["color"].toString());
+  pc.description = json["description"].toString();
+  for (const auto& image : json["example_images"].toArray())
+  {
+    if (image.isString())
+      pc.example_images.append(image.toString());
+  }
   return pc;
 }
 

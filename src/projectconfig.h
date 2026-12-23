@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include "datasetexportoptions.h"
@@ -17,6 +18,11 @@ struct ProjectClass
   int index;
   QString name;
   QColor color;
+  // Annotation guideline (optional). Both fields are written to the project
+  // file only when set, so projects without guidelines keep their format.
+  QString description;
+  // Example images, relative to the project directory (guidelines/class_<id>/...).
+  QStringList example_images;
 
   QJsonObject ToJson() const;
   static ProjectClass FromJson(const QJsonObject& json);
