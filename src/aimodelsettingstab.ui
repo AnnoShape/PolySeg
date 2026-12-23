@@ -80,14 +80,17 @@
             <item row="1" column="0">
              <widget class="QLabel" name="plugin_env_label">
               <property name="text">
-               <string>Env Setup:</string>
+               <string>Interpreter:</string>
               </property>
              </widget>
             </item>
             <item row="1" column="1">
-             <widget class="QLineEdit" name="plugin_env_setup_edit_">
+             <widget class="QLineEdit" name="plugin_interpreter_edit_">
               <property name="placeholderText">
-               <string>e.g., source venv/bin/activate</string>
+               <string>optional, e.g., venv/bin/python</string>
+              </property>
+              <property name="toolTip">
+               <string>Program that runs the plugin script, used instead of the first word of Command. Relative paths start at the project directory. No shell is used.</string>
               </property>
              </widget>
             </item>
@@ -143,6 +146,19 @@
              <widget class="QLineEdit" name="plugin_train_args_edit_"/>
             </item>
            </layout>
+          </item>
+          <item>
+           <widget class="QLabel" name="plugin_env_setup_notice_label_">
+            <property name="visible">
+             <bool>false</bool>
+            </property>
+            <property name="styleSheet">
+             <string notr="true">color: #b35900;</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
           </item>
           <item>
            <widget class="QGroupBox" name="plugin_settings_subgroup">
