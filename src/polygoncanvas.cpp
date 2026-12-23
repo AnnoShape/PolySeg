@@ -830,6 +830,17 @@ float PolygonCanvas::QuantizedOverlayScale(float scale)
   return static_cast<float>(std::pow(2.0, half_octaves / 2.0));
 }
 
+void PolygonCanvas::SetEdgeAssistSettings(const EdgeAssistSettings& settings)
+{
+  edge_assist_.SetSettings(settings);
+  if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
+  // Temperatures may have changed (grey mapping, temperature folder): refresh the readout
+  const QPoint pixel = readout_pixel_;
+  readout_pixel_ = QPoint(-1, -1);
+  UpdateCursorTemperature(pixel);
+  repaint();
+}
+
 void PolygonCanvas::SetTemperatureCropOffset(std::optional<QPoint> offset)
 {
   temperature_crop_offset_ = offset;

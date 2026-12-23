@@ -79,7 +79,9 @@ class PolygonCanvas : public QLabel
 
   // Edge assist for thermal images (all modes off by default)
   void SetIsothermsVisible(bool visible);
+  void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
+  EdgeAssist& GetEdgeAssist() { return edge_assist_; }
 
  signals:
   void PolygonsChanged();

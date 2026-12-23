@@ -75,6 +75,9 @@ class MainWindow : public QMainWindow
   // Statistics
   void ShowProjectStatistics();
 
+  // Edge assist (thermal edges)
+  void ShowEdgeAssistSettings();
+
   // Edit operations
   void Undo();
   void Redo();

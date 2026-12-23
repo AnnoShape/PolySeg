@@ -37,6 +37,7 @@
 #include <QVBoxLayout>
 
 #include "aipluginmanager.h"
+#include "edgeassistdialogs.h"
 #include "logger.h"
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
@@ -129,6 +130,8 @@ MainWindow::MainWindow(QWidget* parent)
   // Edge assist (all modes off by default)
   connect(ui->actionShowIsotherms, &QAction::toggled, ui->label,
           &PolygonCanvas::SetIsothermsVisible);
+  connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
+          &MainWindow::ShowEdgeAssistSettings);
   connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
           [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
   // Cursor temperature goes to a permanent label, so it never overwrites status messages
@@ -1231,6 +1234,17 @@ void MainWindow::ShowProjectSettings()
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
+}
+
+void MainWindow::ShowEdgeAssistSettings()
+{
+  PolygonCanvas* canvas = ui->label;
+  EdgeAssistSettingsDialog dialog(canvas->GetEdgeAssist().Settings(),
+                                  canvas->GetOriginalImageSize().width(), this);
+  if (dialog.exec() != QDialog::Accepted) return;
+  const EdgeAssistSettings settings = dialog.GetSettings();
+  settings.Save();
+  canvas->SetEdgeAssistSettings(settings);
 }
 
 void MainWindow::ShowProjectStatistics()

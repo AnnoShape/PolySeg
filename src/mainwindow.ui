@@ -121,6 +121,8 @@
      <string>Edge Assist</string>
     </property>
     <addaction name="actionShowIsotherms"/>
+    <addaction name="separator"/>
+    <addaction name="actionEdgeAssistSettings"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
@@ -386,6 +388,11 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+I</string>
+   </property>
+  </action>
+  <action name="actionEdgeAssistSettings">
+   <property name="text">
+    <string>Edge Assist Settings...</string>
    </property>
   </action>
   <action name="actionNextUnreviewed">
