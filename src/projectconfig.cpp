@@ -548,8 +548,16 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   QJsonArray classes_array = json["classes"].toArray();
   int max_id = -1;
 
+  // Entries that are not objects (or values that are not strings) are skipped
+  // with a warning: they would otherwise become empty classes, models or
+  // split assignments with default values.
   for (const auto& class_val : classes_array)
   {
+    if (!class_val.isObject())
+    {
+      spdlog::warn("Skipping malformed class entry in project file");
+      continue;
+    }
     ProjectClass pc = ProjectClass::FromJson(class_val.toObject());
     classes_.push_back(pc);
     if (pc.id > max_id)
@@ -584,6 +592,11 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   QJsonObject splits_obj = json["image_splits"].toObject();
   for (auto it = splits_obj.begin(); it != splits_obj.end(); ++it)
   {
+    if (!it.value().isString())
+    {
+      spdlog::warn("Skipping malformed split entry for {}", it.key().toStdString());
+      continue;
+    }
     image_splits_[it.key()] = it.value().toString();
   }
 
@@ -592,6 +605,11 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   QJsonArray models_array = json["model_versions"].toArray();
   for (const auto& model_val : models_array)
   {
+    if (!model_val.isObject())
+    {
+      spdlog::warn("Skipping malformed model version entry in project file");
+      continue;
+    }
     model_versions_.append(ModelVersion::FromJson(model_val.toObject()));
   }
   

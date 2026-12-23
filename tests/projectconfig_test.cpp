@@ -919,6 +919,28 @@ TEST_F(ProjectConfigTest, ModelVersionWithBadTimestampLoadsAsInvalidTime)
   EXPECT_EQ(config.GetModelVersions()[0].training_images_count, 0);
 }
 
+TEST_F(ProjectConfigTest, MalformedArrayEntriesAreSkipped)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(LoadFromBytes(&config, R"({
+    "classes": [1, "leg", null, [], {"id": 2, "index": 0, "name": "leg", "color": "#ff0000"}],
+    "model_versions": [true, {"name": "v1", "timestamp": "2026-01-02T03:04:05"}, 3.5],
+    "image_splits": {"a.png": "train", "b.png": 1, "c.png": null, "d.png": {}}
+  })"));
+
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_EQ(config.GetClasses()[0].id, 2);
+  EXPECT_EQ(config.GetClasses()[0].name, "leg");
+  ASSERT_EQ(config.GetModelVersions().size(), 1);
+  EXPECT_EQ(config.GetModelVersions()[0].name, "v1");
+  EXPECT_EQ(config.GetImageFiles(), QStringList{"a.png"});
+
+  // Skipped split entries are assigned again like new images.
+  config.GetSplitConfig().enabled = true;
+  config.UpdateImageSplits({"a.png", "b.png"});
+  EXPECT_FALSE(config.GetImageSplit("b.png").isEmpty());
+}
+
 // --- Class management -------------------------------------------------------
 
 TEST_F(ProjectConfigTest, AddUpdateRemoveClasses)
