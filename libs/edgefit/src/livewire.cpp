@@ -15,9 +15,40 @@ namespace edgefit
 namespace
 {
 
-segcore::Point2D ClampToField(const EdgeField& f, int x, int y)
+// A sample of the field grid. The searches below run on the integer grid; positions at the
+// interface are doubles (segcore::Point2D) and are mapped to the nearest sample.
+struct GridPoint
+{
+  int x = 0;
+  int y = 0;
+
+  bool operator==(const GridPoint& other) const { return x == other.x && y == other.y; }
+};
+
+GridPoint ClampToField(const EdgeField& f, int x, int y)
 {
   return {std::clamp(x, 0, f.width - 1), std::clamp(y, 0, f.height - 1)};
+}
+
+// Nearest sample to a continuous position, clamped to the field.
+GridPoint ToGrid(const EdgeField& f, segcore::Point2D p)
+{
+  const double max_x = static_cast<double>(f.width - 1);
+  const double max_y = static_cast<double>(f.height - 1);
+  return {static_cast<int>(std::lround(std::clamp(p.x, 0.0, max_x))),
+          static_cast<int>(std::lround(std::clamp(p.y, 0.0, max_y)))};
+}
+
+segcore::Point2D FromGrid(GridPoint g)
+{
+  return {g.x, g.y};
+}
+
+// Continuous position clamped to the sample extent of the field, not rounded.
+segcore::Point2D ClampToExtent(const EdgeField& f, segcore::Point2D p)
+{
+  return {std::clamp(p.x, 0.0, static_cast<double>(f.width - 1)),
+          std::clamp(p.y, 0.0, static_cast<double>(f.height - 1))};
 }
 
 segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
@@ -26,6 +57,10 @@ segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
   const float len = std::sqrt(n.x * n.x + n.y * n.y);
   if (len < 1e-6f)
     return p;
+  // The profile starts at the exact (clamped) position, not at the nearest sample.
+  const segcore::Point2D start = ClampToExtent(field, p);
+  const float px = static_cast<float>(start.x);
+  const float py = static_cast<float>(start.y);
   n.x /= len;
   n.y /= len;
 
@@ -40,8 +75,7 @@ segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
   for (int i = 0; i < count; ++i)
   {
     const float t = static_cast<float>(i - half) * kStep;
-    const float v =
-        field.SampleMag(static_cast<float>(p.x) + t * n.x, static_cast<float>(p.y) + t * n.y);
+    const float v = field.SampleMag(px + t * n.x, py + t * n.y);
     profile[static_cast<size_t>(i)] = v;
     max_val = std::max(max_val, v);
   }
@@ -66,12 +100,13 @@ segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
   if (best < 0)
     return p;
   const float t = static_cast<float>(best - half) * kStep;
-  return ClampToField(field, static_cast<int>(std::lround(static_cast<float>(p.x) + t * n.x)),
-                      static_cast<int>(std::lround(static_cast<float>(p.y) + t * n.y)));
+  return FromGrid(ClampToField(field, static_cast<int>(std::lround(px + t * n.x)),
+                               static_cast<int>(std::lround(py + t * n.y))));
 }
 
-segcore::Point2D SnapInDisk(const EdgeField& field, segcore::Point2D p, const SnapParams& params)
+segcore::Point2D SnapInDisk(const EdgeField& field, segcore::Point2D pos, const SnapParams& params)
 {
+  const GridPoint p = ToGrid(field, pos);
   const int r = static_cast<int>(std::ceil(params.radius));
   const float r2 = params.radius * params.radius;
   float max_val = 0.0f;
@@ -87,10 +122,11 @@ segcore::Point2D SnapInDisk(const EdgeField& field, segcore::Point2D p, const Sn
       max_val = std::max(max_val, field.MagAt(x, y));
     }
   if (max_val < params.min_absolute_strength * field.mag_ref)
-    return p;
+    return pos;
 
   const float threshold = params.min_relative_strength * max_val;
-  segcore::Point2D best = p;
+  GridPoint best = p;
+  bool found = false;
   int best_d2 = std::numeric_limits<int>::max();
   float best_v = -1.0f;
   for (int dy = -r; dy <= r; ++dy)
@@ -129,9 +165,10 @@ segcore::Point2D SnapInDisk(const EdgeField& field, segcore::Point2D p, const Sn
         best = {x, y};
         best_d2 = d2;
         best_v = v;
+        found = true;
       }
     }
-  return best;
+  return found ? FromGrid(best) : pos;
 }
 
 }  // namespace
@@ -154,21 +191,25 @@ segcore::Point2D SnapToGradientMaximum(const EdgeField& field, segcore::Point2D 
 {
   if (!field.IsValid() || params.radius <= 0.0f)
     return p;
-  p = ClampToField(field, p.x, p.y);
   if (normal.has_value())
     return SnapAlongNormal(field, p, params, *normal);
   return SnapInDisk(field, p, params);
 }
 
-std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Point2D a,
-                                           segcore::Point2D b, const LiveWireParams& params)
+std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Point2D pa,
+                                           segcore::Point2D pb, const LiveWireParams& params)
 {
   if (!field.IsValid())
-    return {a, b};
-  a = ClampToField(field, a.x, a.y);
-  b = ClampToField(field, b.x, b.y);
+    return {pa, pb};
+  pa = ClampToExtent(field, pa);
+  pb = ClampToExtent(field, pb);
+  if (pa == pb)
+    return {pa};
+  const GridPoint a = ToGrid(field, pa);
+  const GridPoint b = ToGrid(field, pb);
+  // Both endpoints in the same sample: nothing to trace, keep the straight segment.
   if (a == b)
-    return {a};
+    return {pa, pb};
 
   if (params.keep_image_border_straight)
   {
@@ -176,7 +217,7 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
                              (a.x == field.width - 1 && b.x == field.width - 1) ||
                              (a.y == field.height - 1 && b.y == field.height - 1);
     if (same_border)
-      return {a, b};
+      return {pa, pb};
   }
 
   const int margin = std::max(1, params.margin);
@@ -276,25 +317,33 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
   }
 
   if (!found)
-    return {a, b};
+    return {pa, pb};
 
-  std::vector<segcore::Point2D> path;
+  std::vector<GridPoint> grid_path;
   for (int i = static_cast<int>(goal); i >= 0; i = parent[static_cast<size_t>(i)])
   {
-    path.push_back({i % rw + x0, i / rw + y0});
+    grid_path.push_back({i % rw + x0, i / rw + y0});
     if (static_cast<size_t>(i) == start)
       break;
   }
-  std::reverse(path.begin(), path.end());
+  std::reverse(grid_path.begin(), grid_path.end());
 
   if (params.min_mean_strength > 0.0f)
   {
     float sum = 0.0f;
-    for (const auto& p : path)
+    for (const auto& p : grid_path)
       sum += field.MagAt(p.x, p.y) * inv_ref;
-    if (sum / static_cast<float>(path.size()) < params.min_mean_strength)
-      return {a, b};
+    if (sum / static_cast<float>(grid_path.size()) < params.min_mean_strength)
+      return {pa, pb};
   }
+  // Interior points are samples; the endpoints are the exact input positions, so tracing between
+  // two sub-pixel vertices does not move them to the grid.
+  std::vector<segcore::Point2D> path;
+  path.reserve(grid_path.size());
+  for (const auto& sample : grid_path)
+    path.push_back(FromGrid(sample));
+  path.front() = pa;
+  path.back() = pb;
   return path;
 }
 

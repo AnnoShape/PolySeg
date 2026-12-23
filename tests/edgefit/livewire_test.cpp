@@ -417,3 +417,104 @@ TEST(LiveWireTest, EndpointsOnDifferentBordersAreTraced)
   auto path = LiveWirePath(f, {15, 0}, {0, 12}, LiveWireParams{});
   EXPECT_GT(path.size(), 2u);  // not kept straight: the rule applies to one border only
 }
+
+// ---------------------------------------------------------------------------
+// Continuous (double) interface over the integer grid (PS-007)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+bool IsWholeSample(Point2D p)
+{
+  return p.x == std::floor(p.x) && p.y == std::floor(p.y);
+}
+
+}  // namespace
+
+TEST(SnapTest, NoEdgeKeepsSubPixelInputUnchanged)
+{
+  auto f = BuildEdgeField(synthetic::Circle(200, 200, 100.0f, 100.0f, 40.0f), 200, 200, 1.0f);
+  SnapParams sp;
+  sp.radius = 4.0f;
+  const Point2D far_away{20.3, 20.7};
+  EXPECT_EQ(SnapToGradientMaximum(f, far_away, sp), far_away);
+  EXPECT_EQ(SnapToGradientMaximum(f, far_away, sp, Vec2{1.0f, 0.0f}), far_away);
+  // Outside the field and no edge: the position is not clamped either
+  const Point2D outside{-5.25, 250.5};
+  EXPECT_EQ(SnapToGradientMaximum(f, outside, sp), outside);
+}
+
+TEST(SnapTest, SubPixelInputSnapsToWholeSampleOnBoundary)
+{
+  const float cx = 100.0f, cy = 100.0f, r = 40.0f;
+  auto f = BuildEdgeField(synthetic::Circle(200, 200, cx, cy, r), 200, 200, 1.0f);
+  SnapParams sp;
+  sp.radius = 4.0f;
+  for (const Point2D start : {Point2D{142.4, 100.3}, Point2D{137.6, 99.8}})
+  {
+    const Point2D along = SnapToGradientMaximum(f, start, sp, Vec2{1.0f, 0.0f});
+    EXPECT_TRUE(IsWholeSample(along)) << along.x << "," << along.y;
+    EXPECT_LE(DistToCircle(along, cx, cy, r), 1.0f);
+    const Point2D disk = SnapToGradientMaximum(f, start, sp);
+    EXPECT_TRUE(IsWholeSample(disk)) << disk.x << "," << disk.y;
+    EXPECT_LE(DistToCircle(disk, cx, cy, r), 1.0f);
+  }
+}
+
+TEST(LiveWireTest, SubPixelEndpointsAreKeptExactly)
+{
+  const int w = 320, h = 240;
+  const int x0 = 80, y0 = 60, x1 = 220, y1 = 170;
+  auto f = BuildEdgeField(synthetic::Rectangle(w, h, x0, y0, x1, y1), w, h, 1.0f);
+  const Point2D a{x0 + 0.3, y0 + 30.4};
+  const Point2D b{x0 + 30.25, y0 - 0.2};
+  LiveWireParams p;
+  p.margin = 20;
+  auto path = LiveWirePath(f, a, b, p);
+  ASSERT_GE(path.size(), 3u);
+  EXPECT_EQ(path.front(), a);
+  EXPECT_EQ(path.back(), b);
+  for (size_t i = 1; i + 1 < path.size(); ++i)
+  {
+    EXPECT_TRUE(IsWholeSample(path[i])) << i;
+    EXPECT_LE(DistToRectOutline(path[i], x0, y0, x1, y1), 1.0f);
+  }
+}
+
+TEST(LiveWireTest, EndpointsInSameSampleGiveStraightSegment)
+{
+  auto f = BuildEdgeField(synthetic::Rectangle(50, 50, 10, 10, 40, 40), 50, 50, 1.0f);
+  const Point2D a{10.1, 10.2};
+  const Point2D b{9.8, 10.4};
+  EXPECT_EQ(LiveWirePath(f, a, b, LiveWireParams{}), (std::vector<Point2D>{a, b}));
+  EXPECT_EQ(LiveWirePath(f, a, a, LiveWireParams{}), (std::vector<Point2D>{a}));
+}
+
+TEST(LiveWireTest, InvalidFieldReturnsInputs)
+{
+  edgefit::EdgeField empty;
+  const Point2D a{1.5, 2.5}, b{7.25, 3.75};
+  EXPECT_EQ(LiveWirePath(empty, a, b, LiveWireParams{}), (std::vector<Point2D>{a, b}));
+  SnapParams sp;
+  EXPECT_EQ(SnapToGradientMaximum(empty, a, sp), a);
+}
+
+TEST(FitPolygonTest, KeepsSubPixelVerticesWithoutSnap)
+{
+  const int w = 320, h = 240;
+  const float cx = 160.0f, cy = 120.0f, r = 60.0f;
+  auto f = BuildEdgeField(synthetic::Circle(w, h, cx, cy, r), w, h, 1.0f);
+  std::vector<Point2D> poly;
+  for (int k = 0; k < 8; ++k)
+  {
+    const double a = 2.0 * 3.14159265358979 * k / 8.0;
+    poly.push_back({cx + r * std::cos(a) + 0.37, cy + r * std::sin(a) - 0.21});
+  }
+  FitParams fp;
+  fp.snap_vertices = false;
+  const auto fitted = FitPolygonToEdges(f, poly, fp);
+  EXPECT_GT(fitted.size(), poly.size());
+  for (const auto& v : poly)
+    EXPECT_NE(std::find(fitted.begin(), fitted.end(), v), fitted.end()) << v.x << "," << v.y;
+}

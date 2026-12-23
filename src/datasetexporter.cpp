@@ -76,10 +76,18 @@ QString ValidateOutputDirectory(const QString& project, const QString& output)
   return {};
 }
 
-bool IsZeroArea(const segcore::Segment& seg)
+// Zero area up to the resolution of a label file: vertices are read back from
+// 6-decimal normalized values, so a polygon drawn collinear is off by up to
+// 0.5e-6 * image size. A polygon thinner than 1e-6 * image size (mean
+// thickness: area / longest box side) counts as zero area.
+bool IsZeroArea(const segcore::Segment& seg, int width, int height)
 {
+  const double tolerance = 1e-6 * std::max(width, height);
   const segcore::BoundingBox box = segcore::PolygonBoundingBox(seg.points);
-  return box.width == 0 || box.height == 0 || segcore::PolygonDoubleArea(seg.points) == 0;
+  const double extent = std::max(box.width, box.height);
+  if (box.width <= tolerance || box.height <= tolerance)
+    return true;
+  return segcore::PolygonDoubleArea(seg.points) / (2.0 * extent) <= tolerance;
 }
 
 // Label lines with content: each one is meant to be a polygon.
@@ -175,11 +183,13 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
     {
       for (segcore::Point2D& p : seg.points)
       {
-        p.x = std::clamp(p.x, 0, size.width() - 1);
-        p.y = std::clamp(p.y, 0, size.height() - 1);
+        // Pixel-edge convention: the image spans [0, w] x [0, h]
+        p.x = std::clamp(p.x, 0.0, static_cast<double>(size.width()));
+        p.y = std::clamp(p.y, 0.0, static_cast<double>(size.height()));
       }
       if (seg.points.size() < static_cast<size_t>(segcore::kMinPolygonPoints) ||
-          (request.options.format != DatasetExportFormat::kSegmentation && IsZeroArea(seg)))
+          (request.options.format != DatasetExportFormat::kSegmentation &&
+           IsZeroArea(seg, size.width(), size.height())))
       {
         ++skipped;
         continue;

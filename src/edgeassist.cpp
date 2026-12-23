@@ -25,7 +25,7 @@ constexpr const char* kGroup = "EdgeAssist";
 
 QPoint ToQPoint(segcore::Point2D p)
 {
-  return {p.x, p.y};
+  return QPointF(p.x, p.y).toPoint();
 }
 
 segcore::Point2D ToPoint2D(const QPoint& p)

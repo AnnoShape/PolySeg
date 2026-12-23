@@ -88,6 +88,20 @@ TEST(CocoSerializerTest, HalfPixelAreaIsExact)
   EXPECT_NE(ToCocoJson({a}, {}).find("\"area\": 1.5,"), std::string::npos);
 }
 
+TEST(CocoSerializerTest, SubPixelVerticesAreWrittenExactly)
+{
+  CocoImage a;
+  a.id = 1;
+  a.segments = {MakeSegment(0, {{10.25, 20.5}, {30.125, 20.5}, {10.25, 50.75}})};
+  const std::string json = ToCocoJson({a}, {});
+  EXPECT_NE(json.find("\"segmentation\": [[10.25, 20.5, 30.125, 20.5, 10.25, 50.75]]"),
+            std::string::npos)
+      << json;
+  EXPECT_NE(json.find("\"bbox\": [10.25, 20.5, 19.875, 30.25]"), std::string::npos) << json;
+  // 19.875 * 30.25 / 2, not truncated to whole pixels
+  EXPECT_NE(json.find("\"area\": 300.609375,"), std::string::npos) << json;
+}
+
 TEST(JsonQuoteTest, EscapesSpecialCharacters)
 {
   EXPECT_EQ(JsonQuote("plain"), "\"plain\"");

@@ -433,8 +433,9 @@ TEST_F(LabelStoreTest, WriteThenReadKeepsSegments)
   ASSERT_EQ((*segments)[0].points.size(), seg.points.size());
   for (size_t i = 0; i < seg.points.size(); ++i)
   {
-    EXPECT_EQ((*segments)[0].points[i].x, seg.points[i].x);
-    EXPECT_EQ((*segments)[0].points[i].y, seg.points[i].y);
+    // Up to the resolution of the 6 decimals in the file
+    EXPECT_NEAR((*segments)[0].points[i].x, seg.points[i].x, 0.5e-6 * 320);
+    EXPECT_NEAR((*segments)[0].points[i].y, seg.points[i].y, 0.5e-6 * 240);
   }
 }
 

@@ -63,7 +63,7 @@ double PolygonArea(const std::vector<segcore::Point2D>& pts)
   {
     const auto& p = pts[i];
     const auto& q = pts[(i + 1) % n];
-    a += static_cast<double>(p.x) * q.y - static_cast<double>(q.x) * p.y;
+    a += p.x * q.y - q.x * p.y;
   }
   return std::abs(a) * 0.5;
 }
@@ -424,10 +424,10 @@ EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isoth
   for (const auto& poly : before_)
     for (const auto& p : poly)
     {
-      x0 = std::min(x0, p.x);
-      y0 = std::min(y0, p.y);
-      x1 = std::max(x1, p.x);
-      y1 = std::max(y1, p.y);
+      x0 = std::min(x0, static_cast<int>(std::floor(p.x)));
+      y0 = std::min(y0, static_cast<int>(std::floor(p.y)));
+      x1 = std::max(x1, static_cast<int>(std::ceil(p.x)));
+      y1 = std::max(y1, static_cast<int>(std::ceil(p.y)));
     }
   const int margin = 12;
   x0 = std::max(0, x0 - margin);

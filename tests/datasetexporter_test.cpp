@@ -188,7 +188,7 @@ TEST_F(DatasetExporterTest, OutOfRangeVerticesAreClamped)
   WriteFile(project_ + "/labels/b.txt", "0 -0.1 -0.0001 1.2 0 1 1.5\n");
   ASSERT_TRUE(ExportDataset(request_).ok);
   EXPECT_EQ(ReadFile(output_ + "/labels/b.txt"),
-            QByteArray("0 0.000000 0.000000 0.996875 0.000000 0.996875 0.995833\n"));
+            QByteArray("0 0.000000 0.000000 1.000000 0.000000 1.000000 1.000000\n"));
 }
 
 TEST_F(DatasetExporterTest, EveryFormatRefusesProjectDirectory)
@@ -427,16 +427,20 @@ TEST_F(DatasetExporterTest, CocoWithoutSplitStructure)
   EXPECT_EQ(first["image_id"].toInt(), 1);
   EXPECT_EQ(first["category_id"].toInt(), 0);
   EXPECT_EQ(first["iscrowd"].toInt(), 0);
-  // Round trip: pixel vertices are the ones the editor wrote to a.txt.
-  const QJsonArray polygon = first["segmentation"].toArray()[0].toArray();
-  const QVector<int> expected = {10, 20, 30, 20, 30, 50};
-  ASSERT_EQ(polygon.size(), expected.size());
-  for (int i = 0; i < expected.size(); ++i)
-    EXPECT_EQ(polygon[i].toInt(), expected[i]) << i;
-  EXPECT_EQ(first["bbox"].toArray(), (QJsonArray{10, 20, 20, 30}));
-  EXPECT_DOUBLE_EQ(first["area"].toDouble(), 300.0);
-  EXPECT_EQ(annotations[1].toObject()["bbox"].toArray(), (QJsonArray{0, 0, 319, 239}));
-  EXPECT_DOUBLE_EQ(annotations[1].toObject()["area"].toDouble(), 319.0 * 239.0);
+  // Round trip: pixel vertices are the ones the editor wrote to a.txt, up to
+  // the resolution of its 6 decimals (0.5e-6 * image size).
+  const double tol = 0.5e-6 * 320;
+  const auto expect_near = [tol](const QJsonArray& actual, const QVector<double>& expected)
+  {
+    ASSERT_EQ(actual.size(), expected.size());
+    for (int i = 0; i < expected.size(); ++i)
+      EXPECT_NEAR(actual[i].toDouble(), expected[i], 2 * tol) << i;
+  };
+  expect_near(first["segmentation"].toArray()[0].toArray(), {10, 20, 30, 20, 30, 50});
+  expect_near(first["bbox"].toArray(), {10, 20, 20, 30});
+  EXPECT_NEAR(first["area"].toDouble(), 300.0, 100 * tol);
+  expect_near(annotations[1].toObject()["bbox"].toArray(), {0, 0, 319, 239});
+  EXPECT_NEAR(annotations[1].toObject()["area"].toDouble(), 319.0 * 239.0, 1000 * tol);
   EXPECT_EQ(annotations[2].toObject()["image_id"].toInt(), 2);
   EXPECT_EQ(annotations[2].toObject()["category_id"].toInt(), 7);
 

@@ -1,6 +1,8 @@
 #include <segcore/coco_serializer.h>
 #include <segcore/geometry.h>
 
+#include <array>
+#include <charconv>
 #include <cstdio>
 #include <sstream>
 
@@ -10,12 +12,25 @@ namespace segcore
 namespace
 {
 
-// Area from twice the area: integer vertices give a multiple of 0.5, which is
-// printed exactly with one decimal.
-std::string FormatArea(int64_t double_area)
+// Shortest text that reads back as the same double, independent of the C
+// locale. Whole numbers print without a decimal point (100), so integer pixel
+// coordinates keep their previous output.
+std::string FormatNumber(double value)
 {
-  std::string text = std::to_string(double_area / 2);
-  text += (double_area % 2 != 0) ? ".5" : ".0";
+  std::array<char, 32> buf{};
+  const auto result = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+  return std::string(buf.data(), result.ptr);
+}
+
+// Area from twice the area. Integer vertices give a multiple of 0.5, printed
+// with at least one decimal (150.0, 1.5); sub-pixel vertices print exactly.
+std::string FormatArea(double double_area)
+{
+  std::string text = FormatNumber(double_area / 2.0);
+  if (text.find_first_of(".en") == std::string::npos)
+  {
+    text += ".0";
+  }
   return text;
 }
 
@@ -103,10 +118,11 @@ std::string ToCocoJson(const std::vector<CocoImage>& images,
       {
         if (p > 0)
           out << ", ";
-        out << seg.points[p].x << ", " << seg.points[p].y;
+        out << FormatNumber(seg.points[p].x) << ", " << FormatNumber(seg.points[p].y);
       }
       const BoundingBox box = PolygonBoundingBox(seg.points);
-      out << "]], \"bbox\": [" << box.x << ", " << box.y << ", " << box.width << ", " << box.height
+      out << "]], \"bbox\": [" << FormatNumber(box.x) << ", " << FormatNumber(box.y) << ", "
+          << FormatNumber(box.width) << ", " << FormatNumber(box.height)
           << "], \"area\": " << FormatArea(PolygonDoubleArea(seg.points)) << ", \"iscrowd\": 0}";
       ++annotation_id;
     }

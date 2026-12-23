@@ -10,6 +10,13 @@
 namespace edgefit
 {
 
+// Coordinates: edgefit works in field sample coordinates, where sample (i, j) of the EdgeField
+// lies at position (i, j). Positions at the interface are continuous (segcore::Point2D holds
+// doubles); the searches run on the integer sample grid. Inputs are mapped to the nearest sample
+// (clamped to the field) and found edge positions are returned as whole-sample doubles. Callers
+// using image coordinates in the pixel-edge convention (pixel i spans [i, i + 1), its centre is
+// i + 0.5) convert with sample = image - 0.5 and image = sample + 0.5.
+
 struct Vec2
 {
   float x = 0.0f;
@@ -30,6 +37,8 @@ struct SnapParams
 // Moves `p` to the nearest local maximum of |grad| within `radius`.
 // With `normal` (need not be unit length) the search is a 1-D profile along the
 // normal; otherwise a 2-D disk search over pixel neighbourhood maxima.
+// Returns the maximum as a whole-sample position, or `p` unchanged (not rounded, not clamped)
+// when no edge is found.
 segcore::Point2D SnapToGradientMaximum(const EdgeField& field, segcore::Point2D p,
                                        const SnapParams& params,
                                        std::optional<Vec2> normal = std::nullopt);
@@ -50,7 +59,10 @@ struct LiveWireParams
 
 // Minimum-cost 8-connected pixel path from a to b (A* on the ROI).
 // Returns the full pixel path including both endpoints, or {a, b} when the
-// straight segment is kept (no path, image border, or no edge along the path).
+// straight segment is kept (no path, image border, no edge along the path, or both
+// endpoints in the same sample); {a} when a == b. Endpoints outside the field are clamped to
+// it (a valid field only); otherwise the first and last points are the exact inputs a and b.
+// Interior points are whole samples.
 std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Point2D a,
                                            segcore::Point2D b, const LiveWireParams& params);
 

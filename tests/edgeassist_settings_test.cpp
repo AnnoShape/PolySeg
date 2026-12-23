@@ -61,13 +61,20 @@ bool WriteText(const QString& path, const QByteArray& text)
   return file.write(text) == text.size();
 }
 
+// Rectangle through the centres of pixels x0..x1 and y0..y1 (pixel-edge convention: the centre
+// of pixel i is i + 0.5), so it covers exactly those pixels, like QRect(QPoint(x0, y0),
+// QPoint(x1, y1)) in HotImage.
 segcore::Segment RectSegment(int x0, int y0, int x1, int y1, int class_id,
                              segcore::SegmentId id = 0)
 {
   segcore::Segment s;
   s.id = id;
   s.class_id = class_id;
-  s.points = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+  const double l = x0 + 0.5;
+  const double t = y0 + 0.5;
+  const double r = x1 + 0.5;
+  const double b = y1 + 0.5;
+  s.points = {{l, t}, {r, t}, {r, b}, {l, b}};
   return s;
 }
 

@@ -116,3 +116,68 @@ TEST(PolygonDoubleAreaTest, LargeCoordinatesDoNotOverflow)
   const int big = 100000;
   EXPECT_EQ(PolygonDoubleArea({{0, 0}, {big, 0}, {big, big}, {0, big}}), 2LL * big * big);
 }
+
+// ---------------------------------------------------------------------------
+// Continuous (double) coordinates (PS-007)
+// ---------------------------------------------------------------------------
+
+TEST(PointInPolygonTest, SubPixelBoundaryOfUnitPixel)
+{
+  // Pixel (3, 4) as a polygon in the pixel-edge convention: [3, 4] x [4, 5]
+  const std::vector<Point2D> pixel = {{3, 4}, {4, 4}, {4, 5}, {3, 5}};
+  EXPECT_TRUE(PointInPolygon(pixel, {3.5, 4.5}));
+  EXPECT_TRUE(PointInPolygon(pixel, {3.01, 4.99}));
+  EXPECT_FALSE(PointInPolygon(pixel, {4.01, 4.5}));
+  EXPECT_FALSE(PointInPolygon(pixel, {3.5, 5.01}));
+}
+
+TEST(PointInPolygonTest, ThinSubPixelTriangle)
+{
+  // A triangle narrower than one pixel: integer coordinates could not represent it
+  const std::vector<Point2D> tri = {{10.0, 10.0}, {10.4, 10.0}, {10.2, 20.0}};
+  EXPECT_TRUE(PointInPolygon(tri, {10.2, 12.0}));
+  EXPECT_FALSE(PointInPolygon(tri, {10.45, 12.0}));
+}
+
+TEST(HitTestPointTest, FractionalTolerance)
+{
+  // Tolerance of 8 screen pixels at zoom 4 is 2 image pixels
+  std::vector<Segment> segs = {MakeSquare(1)};
+  EXPECT_EQ(HitTestPoint(segs, {101.9, 100.0}, 8.0 / 4.0).point_index, 2);
+  EXPECT_EQ(HitTestPoint(segs, {102.1, 100.0}, 8.0 / 4.0).point_index, -1);
+  EXPECT_EQ(HitTestPoint(segs, {100.3, 100.3}, 0.5).point_index, 2);
+  EXPECT_EQ(HitTestPoint(segs, {100.4, 100.4}, 0.5).point_index, -1);
+}
+
+TEST(InsertionIndexTest, UsesExactProjectionForSubPixelEdges)
+{
+  // Two nearly parallel edges 0.4 px apart: the projection onto each edge must not be truncated
+  // to integers, otherwise both distances collapse and the wrong edge wins.
+  Segment s;
+  s.id = 1;
+  s.points = {{0.0, 0.0}, {10.0, 0.0}, {10.0, 0.4}, {0.0, 0.4}};
+  EXPECT_EQ(InsertionIndex(s, {5.3, 0.35}), 3);  // closer to edge 2 -> 3 (y = 0.4)
+  EXPECT_EQ(InsertionIndex(s, {5.3, 0.05}), 1);  // closer to edge 0 -> 1 (y = 0)
+}
+
+TEST(PolygonBoundingBoxTest, SubPixelVertices)
+{
+  BoundingBox box = PolygonBoundingBox({{10.25, 20.5}, {30.75, 20.5}, {10.25, 50.0}});
+  EXPECT_DOUBLE_EQ(box.x, 10.25);
+  EXPECT_DOUBLE_EQ(box.y, 20.5);
+  EXPECT_DOUBLE_EQ(box.width, 20.5);
+  EXPECT_DOUBLE_EQ(box.height, 29.5);
+}
+
+TEST(PolygonDoubleAreaTest, SubPixelVerticesAreNotTruncated)
+{
+  // Legs 20 and 30.05: area 300.5, an integer shoelace would give 300.
+  EXPECT_NEAR(PolygonDoubleArea({{0, 0}, {20, 0}, {0, 30.05}}), 601.0, 1e-9);
+}
+
+TEST(HitTestSegmentTest, SubPixelPositions)
+{
+  std::vector<Segment> segs = {MakeSquare(1)};
+  EXPECT_EQ(HitTestSegment(segs, {99.75, 0.25}), 1u);
+  EXPECT_EQ(HitTestSegment(segs, {100.25, 50.0}), kInvalidSegmentId);
+}

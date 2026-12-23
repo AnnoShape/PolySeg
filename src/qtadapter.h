@@ -2,15 +2,17 @@
 
 #include <QImage>
 #include <QPoint>
+#include <QPointF>
 #include <imgproc/frame.h>
 #include <segcore/display.h>
 #include <segcore/types.h>
 
 namespace qt_adapter {
 
+// Nearest integer point (Point2D holds continuous coordinates).
 inline QPoint ToQPoint(segcore::Point2D p)
 {
-  return {p.x, p.y};
+  return QPointF(p.x, p.y).toPoint();
 }
 
 inline segcore::Point2D FromQPoint(QPoint p)

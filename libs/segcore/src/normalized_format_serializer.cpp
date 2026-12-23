@@ -36,15 +36,16 @@ bool ParseCoordinate(const std::string& token, double& value)
   return ParseToken(token, value) && std::isfinite(value);
 }
 
-bool ScaleCoordinate(double normalized, int size, int& pixel)
+// Continuous pixel coordinate (not rounded to pixels, see Point2D).
+bool ScaleCoordinate(double normalized, int size, double& pixel)
 {
-  const double scaled = std::round(normalized * size);
-  // A finite but huge token such as 1e308 otherwise became INT_MIN
+  const double scaled = normalized * size;
+  // A finite but huge token such as 1e308 would overflow later arithmetic
   if (!(std::fabs(scaled) <= kMaxPixelCoordinate))
   {
     return false;
   }
-  pixel = static_cast<int>(scaled);
+  pixel = scaled;
   return true;
 }
 
@@ -74,7 +75,7 @@ std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, 
     out << seg.class_id;
     for (const auto& p : seg.points)
     {
-      out << ' ' << static_cast<double>(p.x) / w << ' ' << static_cast<double>(p.y) / h;
+      out << ' ' << p.x / w << ' ' << p.y / h;
     }
     out << '\n';
   }
