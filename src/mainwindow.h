@@ -23,7 +23,6 @@ class AIPluginManager;
 class MainWindow : public QMainWindow
 {
   Q_OBJECT
-  friend class MainWindowProjectStateTest;  // tests/mainwindow_test.cpp
 
  public:
   // `load_last_project` false: the window is opened for a specific project
@@ -32,6 +31,14 @@ class MainWindow : public QMainWindow
   // window while the paths point at the other project.
   explicit MainWindow(QWidget* parent = nullptr, bool load_last_project = true);
   ~MainWindow();
+
+  // Read-only view of the open project (tests, diagnostics).
+  const QString& ProjectDirectory() const { return project_directory_; }
+  const QString& ProjectFilePath() const { return project_file_path_; }
+  const ProjectConfig& Config() const { return project_config_; }
+  const QStringList& ImageList() const { return image_list_; }
+  const QString& CurrentImagePath() const { return current_image_path_; }
+  const AIPluginManager* PluginManager() const { return ai_plugin_manager_; }
 
  public slots:
   void Load();

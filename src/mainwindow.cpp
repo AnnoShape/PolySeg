@@ -1071,6 +1071,7 @@ void MainWindow::CreateNewProject()
   // Project name
   QLabel* name_label = new QLabel("Project name:");
   QLineEdit* name_edit = new QLineEdit("MyDataset");
+  name_edit->setObjectName("projectNameEdit");
   layout->addWidget(name_label);
   layout->addWidget(name_edit);
   
@@ -1078,6 +1079,7 @@ void MainWindow::CreateNewProject()
   QLabel* location_label = new QLabel("Project location:");
   QHBoxLayout* location_layout = new QHBoxLayout();
   QLineEdit* location_edit = new QLineEdit();
+  location_edit->setObjectName("projectLocationEdit");
   location_edit->setPlaceholderText("Select project location...");
   QPushButton* browse_btn = new QPushButton("Browse...");
   
@@ -1116,12 +1118,6 @@ void MainWindow::CreateNewProject()
   
   QString projectName = name_edit->text().trimmed();
   QString projectDir = location_edit->text().trimmed();
-  
-  if (projectName.isEmpty() || projectDir.isEmpty())
-  {
-    QMessageBox::warning(this, "Error", "Please provide project name and location.");
-    return;
-  }
 
   // Build the new project locally: this window keeps its own project (PS-521).
   const projectcreator::NewProject created =
@@ -1132,10 +1128,16 @@ void MainWindow::CreateNewProject()
     QMessageBox::warning(this, "Error", created.error);
     return;
   }
+  if (created.status == projectcreator::Status::kCreateFailed)
+  {
+    QMessageBox::critical(this, "Project Not Created",
+                          "The project folder could not be created.\n\n" + created.error);
+    return;
+  }
   if (created.status != projectcreator::Status::kOk)
   {
     QMessageBox::critical(this, "Save Failed",
-                          "The project could not be created.\n\n" + created.error);
+                          "The project file could not be written.\n\n" + created.error);
     // Do not open (or add to recent projects) a project without a project file.
     return;
   }
@@ -1145,17 +1147,23 @@ void MainWindow::CreateNewProject()
   newWindow->project_directory_ = created.directory;
   newWindow->project_file_path_ = created.project_file;
   newWindow->project_config_ = created.config;
-  
+
   // Add to recent projects
   newWindow->AddToRecentProjects(newWindow->project_file_path_);
-  
+
   // Select first class if available
   const auto& classes = newWindow->project_config_.GetClasses();
   if (!classes.isEmpty())
   {
     newWindow->OnClassSelected(0);
   }
-  
+
+  // As Open Project: image list and AI plugin manager of the new project.
+  newWindow->ScanProjectImages();
+  if (!newWindow->image_list_.isEmpty())
+  {
+    newWindow->LoadImageAtIndex(0);
+  }
   newWindow->UpdateWindowTitle();
   newWindow->show();
 

@@ -1,13 +1,15 @@
-// MainWindow project state around New Project (PS-521). Runs offscreen; the
-// modal dialogs of CreateNewProject are driven by a timer.
+// MainWindow project state around New Project and Open Recent (PS-521). Runs
+// offscreen; the modal dialogs are driven by a timer.
 
 #include "mainwindow.h"
 
 #include <gtest/gtest.h>
 
+#include <QAction>
 #include <QApplication>
 #include <QDialog>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QLineEdit>
@@ -16,7 +18,15 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <cstdio>
+#include <functional>
 #include <memory>
+#include <ostream>
+#include <string>
+#include <tuple>
+
+#include "aipluginmanager.h"
+#include "projectcreator.h"
 
 namespace
 {
@@ -29,22 +39,66 @@ QByteArray ReadAll(const QString& path)
   return file.readAll();
 }
 
+bool WriteAll(const QString& path, const QByteArray& data)
+{
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+}
+
+// Comparable snapshot of a window's project state.
+struct State
+{
+  std::string project_directory;
+  std::string project_file;
+  std::string project_name;
+  std::string config_directory;
+  std::string images;
+  std::string current_image;
+  std::string plugin_directory;
+
+  auto Tie() const
+  {
+    return std::tie(project_directory, project_file, project_name, config_directory, images,
+                    current_image, plugin_directory);
+  }
+  bool operator==(const State& other) const { return Tie() == other.Tie(); }
+};
+
+void PrintTo(const State& s, std::ostream* os)
+{
+  *os << "{dir=" << s.project_directory << " file=" << s.project_file << " name=" << s.project_name
+      << " config_dir=" << s.config_directory << " images=" << s.images
+      << " current=" << s.current_image << " plugin_dir=" << s.plugin_directory << "}";
+}
+
+State StateOf(const MainWindow& window)
+{
+  return {window.ProjectDirectory().toStdString(),
+          window.ProjectFilePath().toStdString(),
+          window.Config().GetProjectName().toStdString(),
+          window.Config().GetProjectDirectory().toStdString(),
+          window.ImageList().join(",").toStdString(),
+          window.CurrentImagePath().toStdString(),
+          window.PluginManager()->ProjectDirectory().toStdString()};
+}
+
+QList<MainWindow*> OtherWindows(const MainWindow* window)
+{
+  QList<MainWindow*> result;
+  for (QWidget* widget : QApplication::topLevelWidgets())
+  {
+    auto* other = qobject_cast<MainWindow*>(widget);
+    if (other != nullptr && other != window)
+      result << other;
+  }
+  return result;
+}
+
 }  // namespace
 
-// Friend of MainWindow: exposes the project state of a window to the tests.
 class MainWindowProjectStateTest : public ::testing::Test
 {
  protected:
-  struct State
-  {
-    QString project_directory;
-    QString project_file;
-    QString project_name;
-    QString config_directory;
-    QStringList images;
-    QString current_image;
-  };
-
   enum class DialogAction
   {
     kCreate,
@@ -56,12 +110,14 @@ class MainWindowProjectStateTest : public ::testing::Test
     ASSERT_TRUE(root_.isValid());
     dir_a_ = root_.path() + "/ProjectA";
     file_a_ = dir_a_ + "/ProjectA.polyseg";
+    label_a_ = dir_a_ + "/labels/frame.txt";
     ASSERT_TRUE(QDir().mkpath(dir_a_ + "/images"));
     ASSERT_TRUE(QDir().mkpath(dir_a_ + "/labels"));
     ASSERT_TRUE(QDir().mkpath(dir_a_ + "/models"));
     QImage image(16, 12, QImage::Format_RGB32);
     image.fill(Qt::gray);
     ASSERT_TRUE(image.save(dir_a_ + "/images/frame.png"));
+    ASSERT_TRUE(WriteAll(label_a_, "0 0.25 0.25 0.75 0.25 0.75 0.75\n"));
 
     ProjectConfig config;
     config.SetProjectName("ProjectA");
@@ -75,6 +131,13 @@ class MainWindowProjectStateTest : public ::testing::Test
     settings.sync();
 
     window_ = std::make_unique<MainWindow>();
+    ASSERT_EQ(window_->ProjectDirectory(), dir_a_);
+    ASSERT_FALSE(window_->CurrentImagePath().isEmpty());
+
+    // Auto-save really writes A's polygon; keep its bytes for later checks.
+    ASSERT_TRUE(window_->AutoSaveCurrentImage());
+    label_a_bytes_ = ReadAll(label_a_);
+    ASSERT_TRUE(label_a_bytes_.startsWith("0 ")) << label_a_bytes_.toStdString();
   }
 
   void TearDown() override
@@ -84,34 +147,14 @@ class MainWindowProjectStateTest : public ::testing::Test
     window_.reset();
   }
 
-  static State StateOf(const MainWindow& window)
+  // Confirms message boxes (recording their titles) and fills in or cancels
+  // the New Project dialog while `run` executes. After 5 s any modal widget is
+  // closed and the test fails, so a wrong dialog never hangs the run.
+  void DriveDialogs(const std::function<void()>& run, const QString& name = {},
+                    const QString& location = {}, DialogAction action = DialogAction::kCreate)
   {
-    return {window.project_directory_,
-            window.project_file_path_,
-            window.project_config_.GetProjectName(),
-            window.project_config_.GetProjectDirectory(),
-            window.image_list_,
-            window.current_image_path_};
-  }
-
-  static bool SaveProjectConfigOf(MainWindow& window) { return window.SaveProjectConfig(); }
-
-  static QList<MainWindow*> OtherWindows(const MainWindow* window)
-  {
-    QList<MainWindow*> result;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-    {
-      auto* other = qobject_cast<MainWindow*>(widget);
-      if (other != nullptr && other != window)
-        result << other;
-    }
-    return result;
-  }
-
-  // Runs CreateNewProject; the New Project dialog gets `name` and `location`
-  // and is accepted or cancelled; message boxes are confirmed and recorded.
-  void RunNewProject(const QString& name, const QString& location, DialogAction action)
-  {
+    QElapsedTimer elapsed;
+    elapsed.start();
     QTimer driver;
     driver.setInterval(10);
     QObject::connect(&driver, &QTimer::timeout,
@@ -120,6 +163,20 @@ class MainWindowProjectStateTest : public ::testing::Test
                        QWidget* modal = QApplication::activeModalWidget();
                        if (modal == nullptr)
                          return;
+                       if (elapsed.elapsed() > 5000)
+                       {
+                         ADD_FAILURE()
+                             << "unexpected modal widget: " << modal->windowTitle().toStdString();
+                         if (auto* dialog = qobject_cast<QDialog*>(modal))
+                         {
+                           dialog->reject();
+                         }
+                         else
+                         {
+                           modal->close();
+                         }
+                         return;
+                       }
                        if (auto* box = qobject_cast<QMessageBox*>(modal))
                        {
                          message_boxes_ << box->windowTitle();
@@ -134,30 +191,29 @@ class MainWindowProjectStateTest : public ::testing::Test
                          dialog->reject();
                          return;
                        }
-                       for (QLineEdit* edit : dialog->findChildren<QLineEdit*>())
-                       {
-                         edit->setText(edit->placeholderText().isEmpty() ? name : location);
-                       }
+                       auto* name_edit = dialog->findChild<QLineEdit*>("projectNameEdit");
+                       auto* location_edit = dialog->findChild<QLineEdit*>("projectLocationEdit");
+                       if (name_edit == nullptr || location_edit == nullptr)
+                         return;  // watchdog fails
+                       name_edit->setText(name);
+                       location_edit->setText(location);
                        dialog->accept();
                      });
     driver.start();
-    window_->CreateNewProject();
+    run();
     driver.stop();
   }
 
-  static void ExpectSameState(const State& actual, const State& expected)
+  void RunNewProject(const QString& name, const QString& location, DialogAction action)
   {
-    EXPECT_EQ(actual.project_directory.toStdString(), expected.project_directory.toStdString());
-    EXPECT_EQ(actual.project_file.toStdString(), expected.project_file.toStdString());
-    EXPECT_EQ(actual.project_name.toStdString(), expected.project_name.toStdString());
-    EXPECT_EQ(actual.config_directory.toStdString(), expected.config_directory.toStdString());
-    EXPECT_EQ(actual.images.join(",").toStdString(), expected.images.join(",").toStdString());
-    EXPECT_EQ(actual.current_image.toStdString(), expected.current_image.toStdString());
+    DriveDialogs([this]() { window_->CreateNewProject(); }, name, location, action);
   }
 
   QTemporaryDir root_;
   QString dir_a_;
   QString file_a_;
+  QString label_a_;
+  QByteArray label_a_bytes_;
   std::unique_ptr<MainWindow> window_;
   QStringList message_boxes_;
 };
@@ -165,15 +221,15 @@ class MainWindowProjectStateTest : public ::testing::Test
 TEST_F(MainWindowProjectStateTest, LastProjectIsLoadedAtStartup)
 {
   const State state = StateOf(*window_);
-  EXPECT_EQ(state.project_directory, dir_a_);
-  EXPECT_EQ(state.project_file, file_a_);
+  EXPECT_EQ(state.project_file, file_a_.toStdString());
   EXPECT_EQ(state.project_name, "ProjectA");
-  EXPECT_EQ(state.images, QStringList{"frame.png"});
-  EXPECT_FALSE(state.current_image.isEmpty());
+  EXPECT_EQ(state.images, "frame.png");
+  EXPECT_EQ(state.plugin_directory, dir_a_.toStdString());
 }
 
 // Regression for PS-521: New Project left the old window pointing at the new
-// project, so its saves went into the new project.
+// project, so its saves went into the new project; the new window kept the
+// last project's image with the new project's paths.
 TEST_F(MainWindowProjectStateTest, NewProjectKeepsCurrentWindowState)
 {
   const State before = StateOf(*window_);
@@ -183,28 +239,36 @@ TEST_F(MainWindowProjectStateTest, NewProjectKeepsCurrentWindowState)
   RunNewProject("ProjectB", root_.path(), DialogAction::kCreate);
 
   EXPECT_EQ(message_boxes_, QStringList{"Success"});
-  ExpectSameState(StateOf(*window_), before);
+  EXPECT_EQ(StateOf(*window_), before);
 
-  // Saving in the old window writes project A, not project B.
+  // Saving in the old window writes project A only.
   const QByteArray file_b_before = ReadAll(file_b);
   ASSERT_FALSE(file_b_before.isEmpty());
   ASSERT_TRUE(QFile::remove(file_a_));
-  EXPECT_TRUE(SaveProjectConfigOf(*window_));
+  message_boxes_.clear();
+  DriveDialogs([this]() { window_->SaveProject(); });
+  EXPECT_EQ(message_boxes_, QStringList{"Success"});
   EXPECT_TRUE(QFile::exists(file_a_));
   EXPECT_EQ(ReadAll(file_b), file_b_before);
   EXPECT_TRUE(window_->AutoSaveCurrentImage());
+  EXPECT_EQ(ReadAll(label_a_), label_a_bytes_);
   EXPECT_TRUE(QDir(dir_b + "/labels").isEmpty());
 
-  // The new window has project B only, nothing of the last project (A).
+  // The new window holds project B only, nothing of the last project (A).
   const QList<MainWindow*> others = OtherWindows(window_.get());
   ASSERT_EQ(others.size(), 1);
-  const State created = StateOf(*others.first());
-  EXPECT_EQ(created.project_directory, dir_b);
-  EXPECT_EQ(created.project_file, file_b);
-  EXPECT_EQ(created.project_name, "ProjectB");
-  EXPECT_EQ(created.config_directory, dir_b);
-  EXPECT_TRUE(created.images.isEmpty());
-  EXPECT_TRUE(created.current_image.isEmpty());
+  MainWindow* created = others.first();
+  const State state = StateOf(*created);
+  EXPECT_EQ(state.project_directory, dir_b.toStdString());
+  EXPECT_EQ(state.project_file, file_b.toStdString());
+  EXPECT_EQ(state.project_name, "ProjectB");
+  EXPECT_EQ(state.config_directory, dir_b.toStdString());
+  EXPECT_EQ(state.images, "");
+  EXPECT_EQ(state.current_image, "");
+  EXPECT_EQ(state.plugin_directory, dir_b.toStdString());
+  EXPECT_TRUE(created->AutoSaveCurrentImage());
+  EXPECT_TRUE(QDir(dir_b + "/labels").isEmpty());
+  EXPECT_EQ(ReadAll(label_a_), label_a_bytes_);
 }
 
 TEST_F(MainWindowProjectStateTest, FailedNewProjectKeepsCurrentWindowState)
@@ -215,7 +279,7 @@ TEST_F(MainWindowProjectStateTest, FailedNewProjectKeepsCurrentWindowState)
   RunNewProject("Existing", root_.path(), DialogAction::kCreate);
 
   EXPECT_EQ(message_boxes_, QStringList{"Error"});
-  ExpectSameState(StateOf(*window_), before);
+  EXPECT_EQ(StateOf(*window_), before);
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
   EXPECT_TRUE(QDir(root_.path() + "/Existing").isEmpty());
 }
@@ -228,18 +292,58 @@ TEST_F(MainWindowProjectStateTest, CancelledNewProjectKeepsCurrentWindowState)
   RunNewProject("ProjectB", root_.path(), DialogAction::kCancel);
 
   EXPECT_TRUE(message_boxes_.isEmpty());
-  ExpectSameState(StateOf(*window_), before);
+  EXPECT_EQ(StateOf(*window_), before);
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
   EXPECT_EQ(QDir(root_.path()).entryList(QDir::AllEntries), entries_before);
 }
 
+// Open Recent of a project without images: the new window must not keep the
+// last project's image (it used to run LoadLastProject first).
+TEST_F(MainWindowProjectStateTest, OpenRecentWindowHoldsOnlyThatProject)
+{
+  const projectcreator::NewProject b =
+      projectcreator::CreateProject(root_.path(), "ProjectB", ProjectConfig());
+  ASSERT_EQ(b.status, projectcreator::Status::kOk) << b.error.toStdString();
+  const State before = StateOf(*window_);
+
+  QAction action;
+  action.setData(b.project_file);
+  QObject::connect(&action, &QAction::triggered, window_.get(), &MainWindow::OpenRecentProject);
+  DriveDialogs([&action]() { action.trigger(); });
+
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  EXPECT_EQ(StateOf(*window_), before);
+  const QList<MainWindow*> others = OtherWindows(window_.get());
+  ASSERT_EQ(others.size(), 1);
+  const State state = StateOf(*others.first());
+  EXPECT_EQ(state.project_directory, b.directory.toStdString());
+  EXPECT_EQ(state.project_name, "ProjectB");
+  EXPECT_EQ(state.images, "");
+  EXPECT_EQ(state.current_image, "");
+  EXPECT_EQ(state.plugin_directory, b.directory.toStdString());
+  EXPECT_TRUE(others.first()->AutoSaveCurrentImage());
+  EXPECT_TRUE(QDir(b.directory + "/labels").isEmpty());
+}
+
 int main(int argc, char** argv)
 {
-  // Keep the user's PolySeg settings (last project, recent projects) out of the test.
+  // Keep the user's PolySeg settings (last project, recent projects) out of the
+  // test. If the redirection does not take effect (e.g. registry or plist
+  // backends), do not run at all instead of overwriting real settings.
   QTemporaryDir settings_dir;
+  if (!settings_dir.isValid())
+  {
+    std::puts("mainwindow_tests: no temporary settings directory, tests not run");
+    return 0;
+  }
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings_dir.path());
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
   QApplication app(argc, argv);
+  if (!QSettings("PolySeg", "PolySeg").fileName().startsWith(settings_dir.path()))
+  {
+    std::puts("mainwindow_tests: QSettings cannot be redirected here, tests not run");
+    return 0;
+  }
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

@@ -248,6 +248,9 @@ target_include_directories(mainwindow_tests PRIVATE
 
 add_test(NAME mainwindow_unit_tests COMMAND mainwindow_tests)
 
+# The test redirects QSettings to a temporary directory and exits without
+# running when that is not possible, so real user settings are never touched.
 set_tests_properties(mainwindow_unit_tests PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
+    TIMEOUT 60
 )
