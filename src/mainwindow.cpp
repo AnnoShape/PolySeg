@@ -44,6 +44,7 @@
 #include "aipluginmanager.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
+#include "atomicfile.h"
 #include "edgeassistdialogs.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -56,6 +57,20 @@
 #include "navigationkeys.h"
 #include "unlabeledsearch.h"
 #include "ui_mainwindow.h"
+
+namespace
+{
+
+// Writes `image` as PNG through atomicfile, so a failed or interrupted save never
+// leaves a truncated image in the project.
+bool SaveImageAtomically(const QImage& image, const QString& path, QString* error)
+{
+  return atomicfile::WriteFile(
+      path, [&image](QIODevice& device) { return image.save(&device, "PNG"); },
+      atomicfile::Mode::kBinary, error);
+}
+
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
@@ -570,8 +585,16 @@ void MainWindow::Save()
   // If project is open, auto-save to labels folder
   if (!project_directory_.isEmpty())
   {
-    AutoSaveCurrentImage();
-    QMessageBox::information(this, "Success", "Annotations saved to labels/");
+    if (AutoSaveCurrentImage())
+    {
+      QMessageBox::information(this, "Success", "Annotations saved to labels/");
+    }
+    else
+    {
+      QMessageBox::critical(this, "Save Failed",
+                            "Annotations could not be saved. The previous label file was "
+                            "kept.\n\n" + last_save_error_);
+    }
     return;
   }
 
@@ -588,7 +611,12 @@ void MainWindow::Save()
     return;
   }
 
-  ui->label->ExportAnnotations(filename, 0);  // Export all polygons
+  QString error;
+  if (!ui->label->ExportAnnotations(filename, 0, &error))  // Export all polygons
+  {
+    QMessageBox::critical(this, "Save Failed", "Annotations could not be saved.\n\n" + error);
+    return;
+  }
   QMessageBox::information(this, "Success", "Annotations saved successfully!");
 }
 
@@ -705,21 +733,37 @@ void MainWindow::ExportDataset()
   QMessageBox::information(this, "Export Dataset", message + skipped);
 }
 
-void MainWindow::SaveProjectConfig()
+bool MainWindow::SaveProjectConfig()
 {
-  project_config_.SaveToFile(project_file_path_);
+  QString error;
+  if (!project_config_.SaveToFile(project_file_path_, &error))
+  {
+    last_save_error_ = error;
+    statusBar()->showMessage("Project file not saved: " + error, kSaveErrorTimeoutMs);
+    return false;
+  }
+  return true;
 }
 
-void MainWindow::AutoSaveCurrentImage()
+bool MainWindow::AutoSaveCurrentImage()
 {
-  if (current_artifact_id_ == segcore::kInvalidArtifactId) return;
-  if (current_image_path_.isEmpty() || project_directory_.isEmpty()) return;
+  // Nothing to save is not a failure.
+  if (current_artifact_id_ == segcore::kInvalidArtifactId) return true;
+  if (current_image_path_.isEmpty() || project_directory_.isEmpty()) return true;
 
   auto& anns = project_core_.GetAnnotations(current_artifact_id_);
   const auto* art = project_core_.GetArtifact(current_artifact_id_);
-  if (!art) return;
+  if (!art) return true;
 
-  Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height());
+  QString error;
+  if (!Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height(),
+                            &error))
+  {
+    last_save_error_ = error;
+    statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
+    return false;
+  }
+  return true;
 }
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
@@ -1045,7 +1089,11 @@ void MainWindow::CreateNewProject()
   project_config_.UpdateStatistics(0, 0, 0);
 
   project_file_path_ = project_directory_ + "/" + projectName + ".polyseg";
-  SaveProjectConfig();
+  if (!SaveProjectConfig())
+  {
+    QMessageBox::critical(this, "Save Failed",
+                          "The project file could not be written.\n\n" + last_save_error_);
+  }
 
   // Open new project in a new window
   MainWindow* newWindow = new MainWindow();
@@ -1143,7 +1191,13 @@ void MainWindow::SaveProject()
     return;
   }
 
-  SaveProjectConfig();
+  if (!SaveProjectConfig())
+  {
+    QMessageBox::critical(this, "Save Failed",
+                          "The project could not be saved. The previous project file was "
+                          "kept.\n\n" + last_save_error_);
+    return;
+  }
   QMessageBox::information(this, "Success", "Project saved!");
 }
 
@@ -1269,7 +1323,9 @@ void MainWindow::ApproveCurrentAnnotations()
     return;
   }
 
-  AutoSaveCurrentImage();
+  // The .meta is removed only after the label was written, so a failed save
+  // never loses the AI detections. AutoSaveCurrentImage() reports the error.
+  if (!AutoSaveCurrentImage()) return;
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
   statusBar()->showMessage("Annotations approved and saved!", 3000);
   NextUnreviewedImage();
@@ -2227,11 +2283,12 @@ void MainWindow::ImportDataAsImage()
   }
 
   // Save processed image
-  if (!image.save(temp_path, "PNG"))
+  QString image_error;
+  if (!SaveImageAtomically(image, temp_path, &image_error))
   {
     QMessageBox::critical(this, "Save Failed",
         "Failed to save processed image.\n\n"
-        "Path: " + temp_path);
+        "Path: " + temp_path + "\n" + image_error);
     statusBar()->showMessage("Save failed", 3000);
     return;
   }
@@ -2255,11 +2312,12 @@ void MainWindow::ImportDataAsImage()
         QImage cropped = loaded_image.copy(crop.x, crop.y, crop_width, crop_height);
 
         // Save cropped image (overwrite the original)
-        if (!cropped.save(temp_path))
+        // Atomic: on failure the uncropped image written above stays intact
+        if (!SaveImageAtomically(cropped, temp_path, &image_error))
         {
           QMessageBox::warning(this, "Crop Failed",
               "Failed to apply project crop settings.\n\n"
-              "Using original processed image.");
+              "Using original processed image.\n" + image_error);
         }
       }
     }

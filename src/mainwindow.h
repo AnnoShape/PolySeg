@@ -52,7 +52,8 @@ class MainWindow : public QMainWindow
 
   // Image Navigation
   void LoadImageAtIndex(int index);
-  void AutoSaveCurrentImage();
+  // Writes the current image's labels; false (status bar message) on failure.
+  bool AutoSaveCurrentImage();
   void NextImage();
   void PreviousImage();
   void FirstImage();
@@ -102,7 +103,8 @@ class MainWindow : public QMainWindow
   // Loads the nearest image without a label file after (step > 0) or before the current one
   void GoToUnlabeledImage(int step);
   QAction* NavigationActionFor(const QKeyEvent* key) const;
-  void SaveProjectConfig();
+  // Writes the project file; false (status bar message) on failure.
+  bool SaveProjectConfig();
   void UpdateWindowTitle();
   void ScanProjectImages();
   void UpdateStatusBar();
@@ -123,6 +125,10 @@ class MainWindow : public QMainWindow
   QString current_image_path_;
   QString project_file_path_;
   QString project_directory_;
+  // Reason of the last failed label or project file write (for message boxes).
+  QString last_save_error_;
+  // Save errors stay visible longer than the usual 3 s status messages.
+  static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;
   int current_image_index_;
   ProjectConfig project_config_;
