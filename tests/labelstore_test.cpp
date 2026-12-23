@@ -231,26 +231,161 @@ TEST_F(LabelStoreTest, WriteCreatesLabelsDirectory)
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
 }
 
-TEST_F(LabelStoreTest, WriteEmptyTextRemovesLabelFile)
+// PS-002: auto-save never deletes a label file. Emptying a reviewed image
+// keeps it reviewed (empty .txt) instead of making it untouched again.
+TEST_F(LabelStoreTest, AutoSaveOfEmptyTextEmptiesExistingLabelFile)
 {
   WriteFile("labels/img.txt", kLabelText);
   EXPECT_TRUE(store_.WriteLabelText("img.png", ""));
-  EXPECT_FALSE(Exists("labels/img.txt"));
+  EXPECT_TRUE(Exists("labels/img.txt"));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kReviewedEmpty);
 }
 
-TEST_F(LabelStoreTest, WriteEmptyTextDoesNotCreateLabelsDirectory)
+TEST_F(LabelStoreTest, AutoSaveOfEmptyTextDoesNotCreateLabelsDirectory)
 {
   EXPECT_TRUE(store_.WriteLabelText("img.png", ""));
   EXPECT_FALSE(QDir(project_ + "/labels").exists());
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kUntouched);
 }
 
-TEST_F(LabelStoreTest, WriteSegmentsWithoutPolygonsRemovesLabelFile)
+TEST_F(LabelStoreTest, AutoSaveOfSegmentsWithoutPolygonsKeepsEmptyLabelFile)
 {
   WriteFile("labels/img.txt", kLabelText);
   segcore::Segment too_small;
   too_small.points = {{1, 1}, {2, 2}};
-  store_.WriteLabels("img.png", {too_small}, 100, 100);
-  EXPECT_FALSE(Exists("labels/img.txt"));
+  EXPECT_TRUE(store_.WriteLabels("img.png", {too_small}, 100, 100));
+  EXPECT_TRUE(Exists("labels/img.txt"));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
+}
+
+// --- PS-002: "reviewed, empty" state ---------------------------------------
+
+TEST_F(LabelStoreTest, LabelStateDistinguishesUntouchedEmptyAndAnnotated)
+{
+  WriteFile("labels/empty.txt", QByteArray());
+  WriteFile("labels/blank.txt", " \n\t\r\n");
+  WriteFile("labels/full.txt", kLabelText);
+  EXPECT_EQ(store_.GetLabelState("none.png"), LabelStore::LabelState::kUntouched);
+  EXPECT_EQ(store_.GetLabelState("empty.png"), LabelStore::LabelState::kReviewedEmpty);
+  EXPECT_EQ(store_.GetLabelState("blank.png"), LabelStore::LabelState::kReviewedEmpty);
+  EXPECT_EQ(store_.GetLabelState("full.png"), LabelStore::LabelState::kAnnotated);
+  // Full paths resolve to the same label files.
+  EXPECT_EQ(store_.GetLabelState(store_.ImagePath("empty.png")),
+            LabelStore::LabelState::kReviewedEmpty);
+}
+
+TEST_F(LabelStoreTest, ExplicitSaveWithoutPolygonsWritesEmptyLabelFile)
+{
+  ASSERT_FALSE(QDir(project_ + "/labels").exists());
+  QString error;
+  ASSERT_TRUE(store_.WriteLabels("img.png", {}, 320, 240, LabelStore::SaveKind::kExplicit, &error))
+      << error.toStdString();
+  EXPECT_TRUE(Exists("labels/img.txt"));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kReviewedEmpty);
+}
+
+TEST_F(LabelStoreTest, ExplicitSaveOfEmptyTextReplacesAnnotations)
+{
+  WriteFile("labels/img.txt", kLabelText);
+  EXPECT_TRUE(store_.WriteLabelText("img.png", "", LabelStore::SaveKind::kExplicit));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
+}
+
+TEST_F(LabelStoreTest, ExplicitSaveWithPolygonsMatchesAutoSave)
+{
+  segcore::Segment seg;
+  seg.class_id = 1;
+  seg.points = {{0, 0}, {160, 0}, {160, 120}};
+  ASSERT_TRUE(store_.WriteLabels("a.png", {seg}, 320, 240, LabelStore::SaveKind::kExplicit));
+  ASSERT_TRUE(store_.WriteLabels("b.png", {seg}, 320, 240, LabelStore::SaveKind::kAutoSave));
+  EXPECT_EQ(ReadFile("labels/a.txt"), ReadFile("labels/b.txt"));
+  EXPECT_EQ(store_.GetLabelState("a.png"), LabelStore::LabelState::kAnnotated);
+}
+
+TEST_F(LabelStoreTest, EmptyLabelRoundTripIsZeroSegmentsButReviewed)
+{
+  // Write: zero segments, explicit save -> empty file (zero lines of the format).
+  ASSERT_TRUE(store_.WriteLabels("img.png", {}, 320, 240, LabelStore::SaveKind::kExplicit));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
+
+  // Read: no segments to load, but the image is reviewed everywhere.
+  EXPECT_FALSE(store_.ReadLabels("img.png", 320, 240).has_value());
+  EXPECT_TRUE(store_.ReadLabelText("img.png").empty());
+  EXPECT_TRUE(store_.HasLabel("img.png"));
+  EXPECT_TRUE(store_.HasApprovedLabel(store_.ImagePath("img.png")));
+  EXPECT_FALSE(store_.IsUnreviewed(store_.ImagePath("img.png")));
+
+  // Saving the loaded (empty) state again, as auto-save does on the next edit,
+  // keeps the file empty and present.
+  ASSERT_TRUE(store_.WriteLabels("img.png", {}, 320, 240));
+  EXPECT_TRUE(Exists("labels/img.txt"));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kReviewedEmpty);
+}
+
+TEST_F(LabelStoreTest, AnnotateThenDeleteLastPolygonKeepsReviewedState)
+{
+  segcore::Segment seg;
+  seg.points = {{10, 10}, {50, 10}, {50, 50}};
+  // Untouched image: auto-save of an empty canvas (e.g. on navigation) writes nothing.
+  ASSERT_TRUE(store_.WriteLabels("img.png", {}, 100, 100));
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kUntouched);
+  // Drawing a polygon creates the label.
+  ASSERT_TRUE(store_.WriteLabels("img.png", {seg}, 100, 100));
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kAnnotated);
+  // Deleting the last polygon keeps the image reviewed.
+  ASSERT_TRUE(store_.WriteLabels("img.png", {}, 100, 100));
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kReviewedEmpty);
+  // Drawing again annotates it.
+  ASSERT_TRUE(store_.WriteLabels("img.png", {seg}, 100, 100));
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kAnnotated);
+}
+
+TEST_F(LabelStoreTest, FailedEmptyAutoSaveKeepsPreviousLabelAndReportsError)
+{
+  WriteFile("labels/img.txt", kLabelText);
+  if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
+
+  QString error;
+  const bool ok = store_.WriteLabelText("img.png", "", LabelStore::SaveKind::kAutoSave, &error);
+  RestoreLabelsDirectory();
+
+  EXPECT_FALSE(ok);
+  EXPECT_FALSE(error.isEmpty());
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
+}
+
+TEST_F(LabelStoreTest, EmptyLabelCountsAsReviewedInQueries)
+{
+  const QStringList images = {"a.png", "empty.png", "c.png", "d.png"};
+  WriteFile("labels/a.txt", kLabelText);
+  WriteFile("labels/empty.txt", QByteArray());
+  WriteFile("labels/c.meta", kLabelText);
+
+  // Next Unreviewed (AI review queue) skips it too.
+  EXPECT_EQ(store_.FindNextUnreviewed(images, 0), 2);
+  EXPECT_EQ(store_.LabeledImages(images), QStringList({"a.png", "empty.png"}));
+  EXPECT_EQ(store_.CountLabeled(images), 2);
+  EXPECT_EQ(store_.CountApproved(images), 2);
+  EXPECT_EQ(store_.CountUnreviewed(images), 2);
+
+  const LabelStore::Statistics stats = store_.ComputeStatistics(images);
+  EXPECT_EQ(stats.labeled_images, store_.CountLabeled(images));
+  EXPECT_EQ(stats.empty_images, 1);
+  EXPECT_EQ(stats.unlabeled_images, 2);
+  EXPECT_EQ(stats.labeled_images + stats.unlabeled_images, images.size());
+}
+
+TEST_F(LabelStoreTest, PromotingEmptyMetaApprovesImageAsEmpty)
+{
+  // A detection run that found nothing, approved by the user.
+  WriteFile("labels/img.meta", QByteArray());
+  EXPECT_EQ(store_.PromoteMetaToApproved("img.png"), LabelStore::PromoteResult::kPromoted);
+  EXPECT_EQ(store_.GetLabelState("img.png"), LabelStore::LabelState::kReviewedEmpty);
+  EXPECT_FALSE(store_.IsUnreviewed(store_.ImagePath("img.png")));
 }
 
 TEST_F(LabelStoreTest, ReadLabelsReturnsPixelCoordinates)
@@ -386,11 +521,12 @@ TEST_F(LabelStoreTest, StatisticsCountClassesAndImages)
   const QStringList images = {"a.png", "b.jpg", "c.bmp", "d.png"};
   WriteFile("labels/a.txt", kLabelText);
   WriteFile("labels/b.txt", "2 0.1 0.1 0.2 0.2 0.3 0.3\n\n  \n");
-  WriteFile("labels/c.txt", "\n   \n");  // whitespace only: unlabeled
+  WriteFile("labels/c.txt", "\n   \n");  // whitespace only: reviewed, no objects
 
   const LabelStore::Statistics stats = store_.ComputeStatistics(images);
-  EXPECT_EQ(stats.labeled_images, 2);
-  EXPECT_EQ(stats.unlabeled_images, 2);
+  EXPECT_EQ(stats.labeled_images, 3);
+  EXPECT_EQ(stats.empty_images, 1);
+  EXPECT_EQ(stats.unlabeled_images, 1);
   EXPECT_EQ(stats.class_polygon_counts.value(0), 1);
   EXPECT_EQ(stats.class_polygon_counts.value(2), 2);
   EXPECT_EQ(stats.class_image_counts.value(0).size(), 1);
@@ -448,7 +584,9 @@ TEST_F(LabelStoreTest, WriteReplacesLabelWithoutLeavingTemporaryFiles)
 {
   WriteFile("labels/img.txt", "old\n");
   QString error;
-  ASSERT_TRUE(store_.WriteLabelText("img.png", kLabelText, &error)) << error.toStdString();
+  ASSERT_TRUE(
+      store_.WriteLabelText("img.png", kLabelText, LabelStore::SaveKind::kAutoSave, &error))
+      << error.toStdString();
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
   EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
 }
@@ -459,7 +597,8 @@ TEST_F(LabelStoreTest, FailedWriteKeepsPreviousLabelAndReportsError)
   if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
 
   QString error;
-  const bool ok = store_.WriteLabelText("img.png", "1 0.5 0.5 0.6 0.6 0.7 0.5\n", &error);
+  const bool ok = store_.WriteLabelText("img.png", "1 0.5 0.5 0.6 0.6 0.7 0.5\n",
+                                        LabelStore::SaveKind::kAutoSave, &error);
   RestoreLabelsDirectory();
 
   EXPECT_FALSE(ok);
@@ -474,7 +613,8 @@ TEST_F(LabelStoreTest, WriteOverDirectoryFailsAndReportsError)
   ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.txt"));
 
   QString error;
-  EXPECT_FALSE(store_.WriteLabelText("img.png", kLabelText, &error));
+  EXPECT_FALSE(
+      store_.WriteLabelText("img.png", kLabelText, LabelStore::SaveKind::kExplicit, &error));
   EXPECT_TRUE(error.contains("img.txt")) << error.toStdString();
   EXPECT_TRUE(QFileInfo(project_ + "/labels/img.txt").isDir());
   EXPECT_TRUE(LabelsDirectoryEntries().isEmpty());

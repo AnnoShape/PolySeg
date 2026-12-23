@@ -167,6 +167,17 @@ TEST_F(AIPluginManagerTest, WriteDataYamlOverDirectoryFailsAndReportsError)
   EXPECT_TRUE(error.contains("data.yaml")) << error.toStdString();
 }
 
+// PS-002: batch detection skips images whose label file is empty (reviewed,
+// no objects) exactly like annotated ones.
+TEST_F(AIPluginManagerTest, EmptyLabelCountsAsApprovedForBatchSkip)
+{
+  // Batch detection asks LabelStore::HasApprovedLabel.
+  const LabelStore labels(project_);
+  EXPECT_FALSE(labels.HasApprovedLabel(image_path_));
+  WriteFile("labels/img.txt", QByteArray());
+  EXPECT_TRUE(labels.HasApprovedLabel(image_path_));
+}
+
 TEST_F(AIPluginManagerTest, PromoteMetaToApprovedReplacesLabel)
 {
   WriteFile("labels/img.txt", "old\n");

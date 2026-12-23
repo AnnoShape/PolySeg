@@ -9,6 +9,21 @@
 
 #include "atomicfile.h"
 
+namespace
+{
+
+// True when `text` holds at least one non-blank line, i.e. one polygon.
+bool HasPolygonLines(const QByteArray& text)
+{
+  for (const char c : text)
+  {
+    if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return true;
+  }
+  return false;
+}
+
+}  // namespace
+
 LabelStore::LabelStore(const QString& project_directory) : project_directory_(project_directory) {}
 
 void LabelStore::SetProjectDirectory(const QString& project_directory)
@@ -41,6 +56,15 @@ bool LabelStore::HasLabel(const QString& image) const
   return QFile::exists(LabelPath(image));
 }
 
+LabelStore::LabelState LabelStore::GetLabelState(const QString& image) const
+{
+  QFile f(LabelPath(image));
+  if (!f.exists()) return LabelState::kUntouched;
+  // An unreadable file still marks the image as reviewed; treat it as empty.
+  if (!f.open(QIODevice::ReadOnly)) return LabelState::kReviewedEmpty;
+  return HasPolygonLines(f.readAll()) ? LabelState::kAnnotated : LabelState::kReviewedEmpty;
+}
+
 std::string LabelStore::ReadLabelText(const QString& image) const
 {
   QFile f(LabelPath(image));
@@ -48,16 +72,12 @@ std::string LabelStore::ReadLabelText(const QString& image) const
   return f.readAll().toStdString();
 }
 
-bool LabelStore::WriteLabelText(const QString& image, const std::string& text,
+bool LabelStore::WriteLabelText(const QString& image, const std::string& text, SaveKind kind,
                                 QString* error) const
 {
   const QString path = LabelPath(image);
-  if (text.empty())
-  {
-    if (!QFile::exists(path) || QFile::remove(path)) return true;
-    if (error != nullptr) *error = QString("Cannot remove empty label file %1").arg(path);
-    return false;
-  }
+  // Auto-save never turns an untouched image into a reviewed one.
+  if (text.empty() && kind == SaveKind::kAutoSave && !QFile::exists(path)) return true;
 
   const QString labels_dir = LabelsDirectory();
   QDir dir;
@@ -80,9 +100,10 @@ std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(const QStrin
 }
 
 bool LabelStore::WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments,
-                             int width, int height, QString* error) const
+                             int width, int height, SaveKind kind, QString* error) const
 {
-  return WriteLabelText(image, segcore::SegmentsToNormalizedFormat(segments, width, height), error);
+  return WriteLabelText(image, segcore::SegmentsToNormalizedFormat(segments, width, height), kind,
+                        error);
 }
 
 QString LabelStore::MetaPath(const QString& image) const
@@ -240,39 +261,34 @@ LabelStore::Statistics LabelStore::ComputeStatistics(const QStringList& images) 
   for (const QString& img : images)
   {
     QFile file(LabelPath(img));
-    if (file.exists() && file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.exists())
+    {
+      stats.unlabeled_images++;
+      continue;
+    }
+
+    // A label file marks the image as reviewed even without polygons (and even
+    // when it cannot be read), as in HasLabel() and CountLabeled().
+    stats.labeled_images++;
+    bool has_annotations = false;
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text))
     {
       QTextStream in(&file);
-      bool has_annotations = false;
-
       while (!in.atEnd())
       {
         const QString line = in.readLine().trimmed();
-        if (!line.isEmpty())
-        {
-          has_annotations = true;
-          const QStringList parts = line.split(' ', Qt::SkipEmptyParts);
-          bool is_number = false;
-          const int class_id = parts.isEmpty() ? -1 : parts[0].toInt(&is_number);
-          // A malformed line (no integer class id) is not counted as class 0
-          if (is_number && class_id >= 0)
-          {
-            stats.class_polygon_counts[class_id]++;
-            stats.class_image_counts[class_id].insert(img);
-          }
-        }
+        if (line.isEmpty()) continue;
+        has_annotations = true;
+        const QStringList parts = line.split(' ', Qt::SkipEmptyParts);
+        bool is_number = false;
+        const int class_id = parts.isEmpty() ? -1 : parts[0].toInt(&is_number);
+        // A malformed line (no integer class id) is not counted as class 0
+        if (!is_number || class_id < 0) continue;
+        stats.class_polygon_counts[class_id]++;
+        stats.class_image_counts[class_id].insert(img);
       }
-      file.close();
-
-      if (has_annotations)
-        stats.labeled_images++;
-      else
-        stats.unlabeled_images++;
     }
-    else
-    {
-      stats.unlabeled_images++;
-    }
+    if (!has_annotations) stats.empty_images++;
   }
   return stats;
 }
