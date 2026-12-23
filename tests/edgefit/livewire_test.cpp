@@ -518,3 +518,15 @@ TEST(FitPolygonTest, KeepsSubPixelVerticesWithoutSnap)
   for (const auto& v : poly)
     EXPECT_NE(std::find(fitted.begin(), fitted.end(), v), fitted.end()) << v.x << "," << v.y;
 }
+
+TEST(LiveWireTest, NoPathInCorridorKeepsExactStraightSegment)
+{
+  // A corridor of 0.1 px around a 10:3 slope is not 8-connected: A* finds no path and the
+  // straight segment between the exact (sub-pixel) inputs is kept.
+  auto f = BuildEdgeField(synthetic::Rectangle(60, 60, 20, 20, 50, 50), 60, 60, 1.0f);
+  LiveWireParams p;
+  p.max_offset = 0.1f;
+  p.keep_image_border_straight = false;
+  const Point2D a{10.2, 10.1}, b{20.3, 12.9};
+  EXPECT_EQ(LiveWirePath(f, a, b, p), (std::vector<Point2D>{a, b}));
+}
