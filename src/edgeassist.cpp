@@ -334,11 +334,27 @@ float EdgeAssist::SnapRadius() const
       std::max(1.0, settings_.snap_radius * settings_.PixelScale(gray_.width())));
 }
 
+float EdgeAssist::LiveWireMargin() const
+{
+  return static_cast<float>(
+      std::max(2.0, settings_.livewire_margin * settings_.PixelScale(gray_.width())));
+}
+
 float EdgeAssist::SmoothingSigma() const
 {
   if (settings_.smoothing_sigma <= 0.0) return 0.0f;
   return static_cast<float>(std::clamp(
       settings_.smoothing_sigma * settings_.PixelScale(gray_.width()), 0.5, MAX_EFFECTIVE_SIGMA));
+}
+
+edgefit::LiveWireParams EdgeAssist::LiveWireParams() const
+{
+  edgefit::LiveWireParams p;
+  p.epsilon = static_cast<float>(settings_.livewire_epsilon);
+  p.length_penalty = static_cast<float>(settings_.livewire_length_penalty);
+  p.margin = static_cast<int>(std::ceil(LiveWireMargin()));
+  p.max_offset = LiveWireMargin();
+  return p;
 }
 
 QPoint EdgeAssist::Snap(const QPoint& p, std::optional<QPointF> normal)
@@ -350,4 +366,19 @@ QPoint EdgeAssist::Snap(const QPoint& p, std::optional<QPointF> normal)
   if (normal.has_value())
     n = edgefit::Vec2{static_cast<float>(normal->x()), static_cast<float>(normal->y())};
   return ToQPoint(edgefit::SnapToGradientMaximum(field_, ToPoint2D(p), sp, n));
+}
+
+QVector<QPoint> EdgeAssist::LiveWire(const QPoint& a, const QPoint& b)
+{
+  QVector<QPoint> out;
+  if (!EnsureField())
+  {
+    out << a << b;
+    return out;
+  }
+  const auto path = edgefit::SimplifyDouglasPeucker(
+      edgefit::LiveWirePath(field_, ToPoint2D(a), ToPoint2D(b), LiveWireParams()),
+      static_cast<float>(settings_.simplify_tolerance));
+  for (const auto& p : path) out << ToQPoint(p);
+  return out;
 }

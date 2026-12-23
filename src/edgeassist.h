@@ -88,10 +88,13 @@ class EdgeAssist
   // sigma is capped at MAX_EFFECTIVE_SIGMA so a large image cannot make the blur
   // run for seconds on the GUI thread.
   float SnapRadius() const;
+  float LiveWireMargin() const;
   float SmoothingSigma() const;
   static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
 
   QPoint Snap(const QPoint& p, std::optional<QPointF> normal);
+  // Livewire path from a to b, simplified; includes both endpoints.
+  QVector<QPoint> LiveWire(const QPoint& a, const QPoint& b);
 
   // Candidate temperature files for an image path (first existing one is used).
   // Files next to the image and in ../thermal, ../temperature win over extra_dir,
@@ -103,6 +106,7 @@ class EdgeAssist
   void LoadTemperature();
   bool EnsureIsolines();
   QImage DrawIsolines(const QRect& roi, float scale) const;
+  edgefit::LiveWireParams LiveWireParams() const;
 
   EdgeAssistSettings settings_;
   QImage gray_;

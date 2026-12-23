@@ -132,6 +132,7 @@ MainWindow::MainWindow(QWidget* parent)
           &PolygonCanvas::SetIsothermsVisible);
   connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
           &PolygonCanvas::SetGradientSnapEnabled);
+  connect(ui->actionLiveWire, &QAction::toggled, ui->label, &PolygonCanvas::SetLiveWireEnabled);
   connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
           &MainWindow::ShowEdgeAssistSettings);
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
@@ -1642,6 +1643,7 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td width='30%'><b>Ctrl+I</b></td><td>Show/hide isotherms</td></tr>
 <tr><td><b>Ctrl+G</b></td><td>Snap vertices to thermal edge (toggle)</td></tr>
 <tr><td><b>Shift+Click / Shift+Drag</b></td><td>Snap this vertex (inverts the toggle for one click)</td></tr>
+<tr><td><b>Ctrl+W</b></td><td>Livewire edges between vertices (toggle)</td></tr>
 </table>
 
 <h3>Classes</h3>
@@ -1784,6 +1786,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
+  action_map["Livewire Edges"] = ui->actionLiveWire;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)

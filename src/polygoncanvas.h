@@ -80,9 +80,11 @@ class PolygonCanvas : public QLabel
   // Edge assist for thermal images (all modes off by default)
   void SetIsothermsVisible(bool visible);
   void SetGradientSnapEnabled(bool enabled);
+  void SetLiveWireEnabled(bool enabled);
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
+  bool IsLiveWireEnabled() const { return livewire_enabled_; }
 
  signals:
   void PolygonsChanged();
@@ -122,6 +124,7 @@ class PolygonCanvas : public QLabel
   std::optional<QPointF> DrawingNormal(const QPoint& raw_pos) const;
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
   void AddDrawingPoint(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+  void CloseLiveWireLoop();
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);
@@ -164,6 +167,8 @@ class PolygonCanvas : public QLabel
   QPoint readout_pixel_{-1, -1};
   bool readout_shown_ = false;
   bool gradient_snap_enabled_ = false;
+  bool livewire_enabled_ = false;
+  QVector<QPoint> livewire_preview_;
   std::optional<QPoint> snap_preview_;
 };
 

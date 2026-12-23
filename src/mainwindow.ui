@@ -122,6 +122,7 @@
     </property>
     <addaction name="actionShowIsotherms"/>
     <addaction name="actionGradientSnap"/>
+    <addaction name="actionLiveWire"/>
     <addaction name="separator"/>
     <addaction name="actionEdgeAssistSettings"/>
    </widget>
@@ -403,6 +404,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+G</string>
+   </property>
+  </action>
+  <action name="actionLiveWire">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Livewire Edges</string>
+   </property>
+   <property name="toolTip">
+    <string>Trace minimum-cost path along the thermal edge between consecutive vertices (Ctrl+W)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+W</string>
    </property>
   </action>
   <action name="actionEdgeAssistSettings">
