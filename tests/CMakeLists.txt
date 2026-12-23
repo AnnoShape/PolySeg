@@ -149,3 +149,29 @@ add_test(NAME edgeassist_unit_tests COMMAND edgeassist_tests)
 set_tests_properties(edgeassist_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+# AIPluginManager file writes (.meta from plugin output, approve). Needs a
+# QApplication for QPixmap; runs with the offscreen platform.
+add_executable(aipluginmanager_tests
+    aipluginmanager_test.cpp
+)
+
+target_link_libraries(aipluginmanager_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Test
+)
+
+target_include_directories(aipluginmanager_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME aipluginmanager_unit_tests COMMAND aipluginmanager_tests)
+
+set_tests_properties(aipluginmanager_unit_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
