@@ -333,24 +333,32 @@ add_subdirectory(external/googletest)
 # Add unit tests
 add_subdirectory(tests)
 
-# Coverage target for easy usage
+# Coverage: instrument the application and libraries, run every test via
+# ctest and report on src/ and libs/ (tests and third-party code excluded).
 if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+    foreach(target IN ITEMS segcore edgefit)
+        target_compile_options(${target} PRIVATE ${COVERAGE_FLAGS})
+        # PUBLIC so every executable linking the library links the runtime.
+        target_link_options(${target} PUBLIC --coverage)
+    endforeach()
+
     find_program(LCOV_PATH lcov)
     find_program(GENHTML_PATH genhtml)
 
     if(LCOV_PATH AND GENHTML_PATH)
+        set(LCOV_IGNORE --ignore-errors mismatch,unused)
         add_custom_target(coverage
             COMMAND ${LCOV_PATH} --directory . --zerocounters
-            COMMAND ${LCOV_PATH} --directory . --capture --initial --output-file coverage_base.info --ignore-errors mismatch
-            COMMAND $<TARGET_FILE:PolySeg_tests>
-            COMMAND ${LCOV_PATH} --directory . --capture --output-file coverage_test.info --ignore-errors mismatch
-            COMMAND ${LCOV_PATH} --add-tracefile coverage_base.info --add-tracefile coverage_test.info --output-file coverage.info
-            COMMAND ${LCOV_PATH} --extract coverage.info '*src/*' --output-file coverage_src_only.info
-            COMMAND ${GENHTML_PATH} coverage_src_only.info --output-directory coverage_html
+            COMMAND ${LCOV_PATH} --directory . --capture --initial --output-file coverage_base.info ${LCOV_IGNORE}
+            COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
+            COMMAND ${LCOV_PATH} --directory . --capture --output-file coverage_test.info ${LCOV_IGNORE}
+            COMMAND ${LCOV_PATH} --add-tracefile coverage_base.info --add-tracefile coverage_test.info --output-file coverage.info ${LCOV_IGNORE}
+            COMMAND ${LCOV_PATH} --extract coverage.info '${CMAKE_SOURCE_DIR}/src/*' '${CMAKE_SOURCE_DIR}/libs/*' --output-file coverage_project.info ${LCOV_IGNORE}
+            COMMAND ${GENHTML_PATH} coverage_project.info --output-directory coverage_html
             COMMAND echo "Coverage report generated in coverage_html/index.html"
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-            DEPENDS PolySeg_tests
-            COMMENT "Generating code coverage report (src/ only)"
+            DEPENDS PolySeg_tests segcore_tests edgefit_tests polygoncanvas_tests
+            COMMENT "Generating code coverage report (src/ and libs/)"
         )
     else()
         message(STATUS "lcov or genhtml not found, coverage target not available")

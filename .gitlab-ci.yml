@@ -62,8 +62,8 @@ build-linux:
     - cd build
     - ctest --output-on-failure
     - cmake --build . --target coverage
-    - lcov --summary coverage_src_only.info
-    - /opt/venv/bin/lcov_cobertura coverage_src_only.info --base-dir "$CI_PROJECT_DIR" --output coverage.xml
+    - lcov --summary coverage_project.info
+    - /opt/venv/bin/lcov_cobertura coverage_project.info --base-dir "$CI_PROJECT_DIR" --output coverage.xml
   # Matches the "lines......: 42.0% (...)" line of lcov --summary.
   coverage: '/lines\.*:\s*(\d+(?:\.\d+)?)%/'
   artifacts:
