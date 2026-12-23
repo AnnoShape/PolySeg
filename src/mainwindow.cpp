@@ -819,6 +819,13 @@ void MainWindow::ExportDataset()
 bool MainWindow::SaveProjectConfig()
 {
   QString error;
+  if (project_file_path_.isEmpty())
+  {
+    // No project loaded (e.g. the last project could not be read).
+    last_save_error_ = "No project is open.";
+    statusBar()->showMessage("Project file not saved: " + last_save_error_, kSaveErrorTimeoutMs);
+    return false;
+  }
   if (!project_config_.SaveToFile(project_file_path_, &error))
   {
     last_save_error_ = error;
@@ -1233,47 +1240,26 @@ void MainWindow::OpenProject()
     return;
   }
 
+  if (ActivateProjectWindow(projectFile))
+  {
+    return;
+  }
+
   // Load project in a new window
   MainWindow* newWindow = new MainWindow(nullptr, false);
-  newWindow->project_directory_ = projectDir;
-  newWindow->project_file_path_ = projectFile;
-
-  if (newWindow->project_config_.LoadFromFile(projectFile))
-  {
-    newWindow->project_config_.SetProjectDirectory(projectDir);
-    newWindow->ApplyProjectEdgeAssistSettings();
-    
-    // Add to recent projects
-    newWindow->AddToRecentProjects(projectFile);
-    
-    // Select first class if available
-    const auto& classes = newWindow->project_config_.GetClasses();
-    if (!classes.isEmpty())
-    {
-      newWindow->OnClassSelected(0);
-    }
-    
-    newWindow->ScanProjectImages();
-    newWindow->UpdateWindowTitle();
-    
-    // Load first image if available
-    if (!newWindow->image_list_.isEmpty())
-    {
-      newWindow->LoadImageAtIndex(0);
-    }
-    
-    newWindow->show();
-
-    QMessageBox::information(newWindow, "Project Opened",
-                             QString("Loaded: %1\nImages found: %2")
-                                 .arg(newWindow->project_config_.GetProjectName())
-                                 .arg(newWindow->image_list_.size()));
-  }
-  else
+  if (!newWindow->LoadProjectFile(projectFile))
   {
     delete newWindow;
     QMessageBox::warning(this, "Error", "Failed to load project!");
+    return;
   }
+  newWindow->AddToRecentProjects(projectFile);
+  newWindow->show();
+
+  QMessageBox::information(newWindow, "Project Opened",
+                           QString("Loaded: %1\nImages found: %2")
+                               .arg(newWindow->project_config_.GetProjectName())
+                               .arg(newWindow->image_list_.size()));
 }
 
 void MainWindow::SaveProject()
@@ -2319,45 +2305,21 @@ void MainWindow::OpenRecentProject()
     return;
   }
   
-  QFileInfo fileInfo(projectFile);
-  QString projectDir = fileInfo.dir().path();
-  
+  if (ActivateProjectWindow(projectFile))
+  {
+    return;
+  }
+
   // Load project in a new window
   MainWindow* newWindow = new MainWindow(nullptr, false);
-  newWindow->project_directory_ = projectDir;
-  newWindow->project_file_path_ = projectFile;
-
-  if (newWindow->project_config_.LoadFromFile(projectFile))
-  {
-    newWindow->project_config_.SetProjectDirectory(projectDir);
-    newWindow->ApplyProjectEdgeAssistSettings();
-    
-    // Add to recent projects
-    newWindow->AddToRecentProjects(projectFile);
-    
-    // Select first class if available
-    const auto& classes = newWindow->project_config_.GetClasses();
-    if (!classes.isEmpty())
-    {
-      newWindow->OnClassSelected(0);
-    }
-    
-    newWindow->ScanProjectImages();
-    newWindow->UpdateWindowTitle();
-    
-    // Load first image if available
-    if (!newWindow->image_list_.isEmpty())
-    {
-      newWindow->LoadImageAtIndex(0);
-    }
-    
-    newWindow->show();
-  }
-  else
+  if (!newWindow->LoadProjectFile(projectFile))
   {
     delete newWindow;
     QMessageBox::warning(this, "Error", "Failed to load project!");
+    return;
   }
+  newWindow->AddToRecentProjects(projectFile);
+  newWindow->show();
 }
 
 void MainWindow::LoadLastProject()
@@ -2372,41 +2334,92 @@ void MainWindow::LoadLastProject()
   }
   
   spdlog::info("Loading last project: {}", lastProject.toStdString());
-  
-  QFileInfo fileInfo(lastProject);
-  QString projectDir = fileInfo.dir().path();
-  
-  project_directory_ = projectDir;
-  project_file_path_ = lastProject;
 
-  if (project_config_.LoadFromFile(lastProject))
+  if (!LoadProjectFile(lastProject))
   {
-    project_config_.SetProjectDirectory(projectDir);
-    ApplyProjectEdgeAssistSettings();
-    
-    // Select first class if available
-    const auto& classes = project_config_.GetClasses();
-    if (!classes.isEmpty())
-    {
-      OnClassSelected(0);
-    }
-    
-    ScanProjectImages();
-    UpdateWindowTitle();
-    
-    // Load first image if available
-    if (!image_list_.isEmpty())
-    {
-      LoadImageAtIndex(0);
-    }
-    
-    spdlog::info("Loaded last project: {} with {} images",
-                 project_config_.GetProjectName().toStdString(), image_list_.size());
+    // The window stays without a project, so no later save can replace the
+    // unreadable file with a default configuration. Startup is not blocked.
+    spdlog::warn("Failed to load last project: {}", lastProject.toStdString());
+    statusBar()->showMessage("The last project could not be opened: " + lastProject,
+                             kSaveErrorTimeoutMs);
+    return;
   }
-  else
+
+  spdlog::info("Loaded last project: {} with {} images",
+               project_config_.GetProjectName().toStdString(), image_list_.size());
+}
+
+bool MainWindow::LoadProjectFile(const QString& project_file)
+{
+  // Parse into a local config first: on failure the window keeps its state
+  // (normally no project) and never points at a file it could not read.
+  ProjectConfig config;
+  if (!config.LoadFromFile(project_file))
   {
-    spdlog::info("Failed to load last project");
+    return false;
   }
+
+  const QString project_dir = QFileInfo(project_file).dir().path();
+  config.SetProjectDirectory(project_dir);
+  project_config_ = config;
+  project_directory_ = project_dir;
+  project_file_path_ = project_file;
+  ApplyProjectEdgeAssistSettings();
+
+  // Select first class if available
+  const auto& classes = project_config_.GetClasses();
+  if (!classes.isEmpty())
+  {
+    OnClassSelected(0);
+  }
+
+  ScanProjectImages();
+  UpdateWindowTitle();
+
+  // Load first image if available
+  if (!image_list_.isEmpty())
+  {
+    LoadImageAtIndex(0);
+  }
+  return true;
+}
+
+MainWindow* MainWindow::FindProjectWindow(const QString& project_file)
+{
+  const QString wanted = QFileInfo(project_file).canonicalFilePath();
+  if (wanted.isEmpty())
+  {
+    return nullptr;
+  }
+  for (QWidget* widget : QApplication::topLevelWidgets())
+  {
+    auto* window = qobject_cast<MainWindow*>(widget);
+    if (window == nullptr || window->project_file_path_.isEmpty())
+    {
+      continue;
+    }
+    if (QFileInfo(window->project_file_path_).canonicalFilePath() == wanted)
+    {
+      return window;
+    }
+  }
+  return nullptr;
+}
+
+bool MainWindow::ActivateProjectWindow(const QString& project_file)
+{
+  MainWindow* window = FindProjectWindow(project_file);
+  if (window == nullptr)
+  {
+    return false;
+  }
+  // One writer per project file: bring the existing window to the front.
+  spdlog::info("Project already open, activating its window: {}", project_file.toStdString());
+  window->setWindowState((window->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+  window->show();
+  window->raise();
+  window->activateWindow();
+  return true;
 }
 
 void MainWindow::ImportDataAsImage()

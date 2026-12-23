@@ -148,6 +148,13 @@ class MainWindow : public QMainWindow
   void AddToRecentProjects(const QString& projectPath);
   void UpdateRecentProjectsMenu();
   void LoadLastProject();
+  // Loads `project_file` into this window. The project paths and config are
+  // assigned only after the file was parsed; false leaves the window as it was.
+  bool LoadProjectFile(const QString& project_file);
+  // Window of this process that has `project_file` open (canonical paths), or nullptr.
+  static MainWindow* FindProjectWindow(const QString& project_file);
+  // Raises the window that already has `project_file` open; false if there is none.
+  static bool ActivateProjectWindow(const QString& project_file);
   QString GetProjectStatistics() const;
   // Label files of the open project. Built on demand from project_directory_
   // so that it can never point at a stale project.
