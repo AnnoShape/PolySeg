@@ -28,11 +28,12 @@
 
 namespace {
 
-QPoint ClampToImageBounds(const QPoint& point, const QSize& image_size)
+// Pixel-edge convention: the image covers [0, w] x [0, h], both edges included.
+QPointF ClampToImageBounds(const QPointF& point, const QSize& image_size)
 {
-  int x = qBound(0, point.x(), image_size.width() - 1);
-  int y = qBound(0, point.y(), image_size.height() - 1);
-  return QPoint(x, y);
+  const double x = std::clamp(point.x(), 0.0, static_cast<double>(image_size.width()));
+  const double y = std::clamp(point.y(), 0.0, static_cast<double>(image_size.height()));
+  return QPointF(x, y);
 }
 
 }  // namespace
@@ -136,11 +137,16 @@ void PolygonCanvas::ComputeEdges()
   repaint();
 }
 
-QPoint PolygonCanvas::ApplySnap(const QPoint& pos) const
+QPointF PolygonCanvas::ApplySnap(const QPointF& pos) const
 {
   if (!snap_to_edges_) return pos;
-  const QPoint snapped = EdgeDetector::SnapToEdge(pos, edges_);
-  return snapped;
+  // The edge map has one entry per pixel: search from the pixel containing pos and move to the
+  // centre of the edge pixel found. A position already on an edge pixel is kept as it is.
+  const QPoint pixel(static_cast<int>(std::floor(pos.x())), static_cast<int>(std::floor(pos.y())));
+  const QPoint snapped = EdgeDetector::SnapToEdge(pixel, edges_);
+  if (snapped == pixel)
+    return pos;
+  return QPointF(snapped) + QPointF(0.5, 0.5);
 }
 
 void PolygonCanvas::Increase()
@@ -240,12 +246,34 @@ QAbstractScrollArea* PolygonCanvas::FindScrollArea() const
   return nullptr;
 }
 
-QPoint PolygonCanvas::WidgetToImage(const QPoint& widget_pos) const
+QPointF PolygonCanvas::WidgetToImage(const QPointF& widget_pos) const
 {
-  QPoint pos = view_.ViewToImage(QPointF(widget_pos));
+  QPointF pos = view_.ViewToImageF(widget_pos);
   const QSize image_size = GetOriginalImageSize();
   if (!image_size.isEmpty()) pos = ClampToImageBounds(pos, image_size);
   return pos;
+}
+
+QPointF PolygonCanvas::DragImagePosition(const QPointF& widget_pos) const
+{
+  if (annotation_set_ != nullptr && drag_segment_id_ != segcore::kInvalidSegmentId)
+  {
+    const segcore::Segment* ip = annotation_set_->GetInProgress();
+    const segcore::Segment* seg = (ip != nullptr && ip->id == drag_segment_id_)
+                                      ? ip
+                                      : annotation_set_->GetSegment(drag_segment_id_);
+    if (seg != nullptr && drag_point_index_ >= 0 &&
+        drag_point_index_ < static_cast<int>(seg->points.size()))
+    {
+      const QPointF vertex =
+          qt_adapter::ToQPointF(seg->points[static_cast<size_t>(drag_point_index_)]);
+      const QPointF vertex_view = ToView(vertex);
+      if (qRound(vertex_view.x()) == qRound(widget_pos.x()) &&
+          qRound(vertex_view.y()) == qRound(widget_pos.y()))
+        return vertex;
+    }
+  }
+  return WidgetToImage(widget_pos);
 }
 
 float PolygonCanvas::PickTolerance() const
@@ -393,7 +421,7 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
     }
     return;
   }
-  cursor_pos_ = WidgetToImage(ev->pos());
+  cursor_pos_ = WidgetToImage(ev->position());
 
   UpdateVertexHighlights(ev->modifiers());
 
@@ -402,7 +430,8 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   {
     drag_active_ = true;
   }
-  if (drag_active_) drag_target_ = DragTarget(cursor_pos_, ev->modifiers());
+  if (drag_active_)
+    drag_target_ = DragTarget(DragImagePosition(ev->position()), ev->modifiers());
 
   UpdateEdgeAssistPreview(ev->modifiers());
   // The readout uses the pixel under the cursor (floor), not the rounded vertex position
@@ -424,7 +453,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
     return;
   }
   if (StartPan(ev)) return;
-  QPoint pos = WidgetToImage(ev->pos());
+  const QPointF pos = WidgetToImage(ev->position());
 
   if (annotation_set_ == nullptr) return;
   // Only the left button starts a drag; other presses must not cancel one in progress
@@ -442,14 +471,14 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
     {
       const int idx = FindNearestPointIndex(*seg, pos);
       // A mis-aimed click must not drag a far vertex across the image (and auto-save it)
-      const QPoint nearest = qt_adapter::ToQPoint(seg->points[static_cast<size_t>(idx)]);
+      const QPointF nearest = qt_adapter::ToQPointF(seg->points[static_cast<size_t>(idx)]);
       const float max_distance = static_cast<float>(view_.ViewToImageDistance(MAX_VERTEX_MOVE_DISTANCE));
       if (!IsPointNearPosition(nearest, pos, max_distance))
       {
         emit EdgeAssistMessage("Ctrl+Shift+click: no vertex close enough to move");
         return;
       }
-      annotation_set_->MovePoint(seg->id, idx, qt_adapter::FromQPoint(pos));
+      annotation_set_->MovePoint(seg->id, idx, qt_adapter::FromQPointF(pos));
       emit PolygonsChanged();
       repaint();
     }
@@ -466,7 +495,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   {
     for (int i = 0; i < static_cast<int>(ip->points.size()); ++i)
     {
-      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[i]), pos, drawing_tolerance))
+      if (IsPointNearPosition(qt_adapter::ToQPointF(ip->points[i]), pos, drawing_tolerance))
       {
         drag_segment_id_ = ip->id;
         drag_point_index_ = i;
@@ -485,7 +514,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
     {
       for (int i = 0; i < static_cast<int>(seg->points.size()); ++i)
       {
-        if (IsPointNearPosition(qt_adapter::ToQPoint(seg->points[i]), pos, tolerance))
+        if (IsPointNearPosition(qt_adapter::ToQPointF(seg->points[i]), pos, tolerance))
         {
           drag_segment_id_ = sel_id;
           drag_point_index_ = i;
@@ -514,7 +543,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     return;
   }
   if (panning_) return;
-  QPoint pos = WidgetToImage(ev->pos());
+  QPointF pos = WidgetToImage(ev->position());
 
   if (annotation_set_ == nullptr) return;
   if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
@@ -527,7 +556,8 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     const segcore::SegmentId seg_id = drag_segment_id_;
     const int index = drag_point_index_;
     const bool moved = drag_active_;
-    const QPoint target = moved ? DragTarget(pos, ev->modifiers()) : QPoint();
+    const QPointF target =
+        moved ? DragTarget(DragImagePosition(ev->position()), ev->modifiers()) : QPointF();
     ResetDrag();
 
     // Ctrl+click deletes; Ctrl pressed only after a drag started still moves the vertex
@@ -548,7 +578,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     }
     if (moved)
     {
-      annotation_set_->MovePoint(seg_id, index, qt_adapter::FromQPoint(target));
+      annotation_set_->MovePoint(seg_id, index, qt_adapter::FromQPointF(target));
       emit PolygonsChanged();
       repaint();
       return;
@@ -567,7 +597,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     // Plain click on a vertex of the selected polygon: regular click handling below
   }
 
-  const QPoint raw_pos = pos;
+  const QPointF raw_pos = pos;
   pos = ApplySnap(pos);
 
   // Right click: commit in-progress if >= 3 points
@@ -596,8 +626,8 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
       const segcore::Segment* seg = annotation_set_->GetSegment(sel_id);
       if (seg != nullptr && seg->points.size() >= 2)
       {
-        int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPoint(pos));
-        annotation_set_->InsertPoint(sel_id, idx, qt_adapter::FromQPoint(pos));
+        int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPointF(pos));
+        annotation_set_->InsertPoint(sel_id, idx, qt_adapter::FromQPointF(pos));
         emit PolygonsChanged();
         repaint();
       }
@@ -843,7 +873,7 @@ void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPoint>& points, int clas
   spdlog::info("Added plugin polygon with {} points (class_id={})", points.size(), class_id);
 }
 
-void PolygonCanvas::SelectPolygon(const QPoint& pos)
+void PolygonCanvas::SelectPolygon(const QPointF& pos)
 {
   if (annotation_set_ == nullptr) return;
   const auto& all = annotation_set_->GetSegments();
@@ -853,11 +883,11 @@ void PolygonCanvas::SelectPolygon(const QPoint& pos)
     std::vector<segcore::Segment> visible;
     std::copy_if(all.begin(), all.end(), std::back_inserter(visible),
                  [this](const segcore::Segment& seg) { return IsSegmentVisible(seg); });
-    seg_id = segcore::HitTestSegment(visible, qt_adapter::FromQPoint(pos));
+    seg_id = segcore::HitTestSegment(visible, qt_adapter::FromQPointF(pos));
   }
   else
   {
-    seg_id = segcore::HitTestSegment(all, qt_adapter::FromQPoint(pos));
+    seg_id = segcore::HitTestSegment(all, qt_adapter::FromQPointF(pos));
   }
   annotation_set_->DeselectAll();
   if (seg_id != segcore::kInvalidSegmentId)
@@ -1036,8 +1066,8 @@ void PolygonCanvas::UpdateCtrlHighlight()
   {
     for (int i = 0; i < static_cast<int>(ip->points.size()); ++i)
     {
-      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i)]), cursor_pos_,
-                              drawing_tolerance))
+      if (IsPointNearPosition(qt_adapter::ToQPointF(ip->points[static_cast<size_t>(i)]),
+                              cursor_pos_, drawing_tolerance))
       {
         ctrl_delete_segment_id_ = ip->id;
         ctrl_delete_point_index_ = i;
@@ -1055,8 +1085,8 @@ void PolygonCanvas::UpdateCtrlHighlight()
   // so no delete highlight is shown for it.
   for (int i = 0; i < static_cast<int>(seg->points.size()); ++i)
   {
-    if (IsPointNearPosition(qt_adapter::ToQPoint(seg->points[static_cast<size_t>(i)]),
-                            cursor_pos_, tolerance))
+    if (IsPointNearPosition(qt_adapter::ToQPointF(seg->points[static_cast<size_t>(i)]), cursor_pos_,
+                            tolerance))
     {
       if (static_cast<int>(seg->points.size()) > segcore::kMinPolygonPoints)
       {
@@ -1071,23 +1101,23 @@ void PolygonCanvas::UpdateCtrlHighlight()
   if (static_cast<int>(seg->points.size()) >= 2)
   {
     int n = static_cast<int>(seg->points.size());
-    int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPoint(cursor_pos_));
+    int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPointF(cursor_pos_));
     ctrl_insert_segment_id_ = sel_id;
     ctrl_insert_point_a_ = (idx - 1 + n) % n;
     ctrl_insert_point_b_ = idx % n;
   }
 }
 
-int PolygonCanvas::FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const
+int PolygonCanvas::FindNearestPointIndex(const segcore::Segment& seg, const QPointF& pos) const
 {
   int nearest = 0;
-  float min_dist_sq = std::numeric_limits<float>::max();
+  double min_dist_sq = std::numeric_limits<double>::max();
   for (int i = 0; i < static_cast<int>(seg.points.size()); ++i)
   {
-    QPoint p = qt_adapter::ToQPoint(seg.points[static_cast<size_t>(i)]);
-    float dx = static_cast<float>(p.x() - pos.x());
-    float dy = static_cast<float>(p.y() - pos.y());
-    float dist_sq = dx * dx + dy * dy;
+    const segcore::Point2D& p = seg.points[static_cast<size_t>(i)];
+    const double dx = p.x - pos.x();
+    const double dy = p.y - pos.y();
+    const double dist_sq = dx * dx + dy * dy;
     if (dist_sq < min_dist_sq)
     {
       min_dist_sq = dist_sq;
@@ -1097,12 +1127,13 @@ int PolygonCanvas::FindNearestPointIndex(const segcore::Segment& seg, const QPoi
   return nearest;
 }
 
-bool PolygonCanvas::IsPointNearPosition(const QPoint& point, const QPoint& position,
+bool PolygonCanvas::IsPointNearPosition(const QPointF& point, const QPointF& position,
                                         float tolerance) const
 {
-  float dx = static_cast<float>(point.x() - position.x());
-  float dy = static_cast<float>(point.y() - position.y());
-  return dx * dx + dy * dy <= tolerance * tolerance;
+  const double dx = point.x() - position.x();
+  const double dy = point.y() - position.y();
+  const double t = static_cast<double>(tolerance);
+  return dx * dx + dy * dy <= t * t;
 }
 
 void PolygonCanvas::DrawImage(QPainter& painter)
@@ -1151,7 +1182,7 @@ void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
   painter.drawImage(view_.ImageRectInView(edges_.overlay.size()), edges_.overlay);
 }
 
-QPoint PolygonCanvas::DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers)
+QPointF PolygonCanvas::DragTarget(const QPointF& pos, Qt::KeyboardModifiers modifiers)
 {
   return ResolveSnap(pos, VertexNormal(drag_segment_id_, drag_point_index_), modifiers);
 }
@@ -1166,7 +1197,7 @@ void PolygonCanvas::ResetDrag()
 
 QPointF PolygonCanvas::VertexView(const segcore::Segment& seg, int index) const
 {
-  return ToView(qt_adapter::ToQPoint(seg.points[static_cast<size_t>(index)]));
+  return ToView(qt_adapter::ToQPointF(seg.points[static_cast<size_t>(index)]));
 }
 
 QPointF PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
@@ -1425,8 +1456,8 @@ bool PolygonCanvas::GradientSnapActive(Qt::KeyboardModifiers modifiers) const
   return gradient_snap_enabled_ != shift_only;
 }
 
-QPoint PolygonCanvas::ResolveSnap(const QPoint& raw_pos, std::optional<QPointF> normal,
-                                  Qt::KeyboardModifiers modifiers)
+QPointF PolygonCanvas::ResolveSnap(const QPointF& raw_pos, std::optional<QPointF> normal,
+                                   Qt::KeyboardModifiers modifiers)
 {
   // Both snaps searching in turn disagree on thermal images, so only one of them runs
   if (GradientSnapActive(modifiers) && edge_assist_.HasImage())
@@ -1434,13 +1465,12 @@ QPoint PolygonCanvas::ResolveSnap(const QPoint& raw_pos, std::optional<QPointF> 
   return ApplySnap(raw_pos);
 }
 
-std::optional<QPointF> PolygonCanvas::DrawingNormal(const QPoint& raw_pos) const
+std::optional<QPointF> PolygonCanvas::DrawingNormal(const QPointF& raw_pos) const
 {
   if (annotation_set_ == nullptr) return std::nullopt;
   const segcore::Segment* ip = annotation_set_->GetInProgress();
   if (ip == nullptr || ip->points.empty()) return std::nullopt;
-  const QPoint last = qt_adapter::ToQPoint(ip->points.back());
-  const QPointF dir(raw_pos.x() - last.x(), raw_pos.y() - last.y());
+  const QPointF dir = raw_pos - qt_adapter::ToQPointF(ip->points.back());
   if (dir.isNull()) return std::nullopt;
   return QPointF(-dir.y(), dir.x());
 }
@@ -1470,20 +1500,20 @@ std::optional<QPointF> PolygonCanvas::VertexNormal(segcore::SegmentId id, int in
   return QPointF(-tangent.y(), tangent.x());
 }
 
-void PolygonCanvas::AddDrawingPoint(const QPoint& raw_pos, Qt::KeyboardModifiers modifiers)
+void PolygonCanvas::AddDrawingPoint(const QPointF& raw_pos, Qt::KeyboardModifiers modifiers)
 {
   const segcore::Segment* ip = annotation_set_->GetInProgress();
-  const QPoint pos = ResolveSnap(raw_pos, DrawingNormal(raw_pos), modifiers);
+  const QPointF pos = ResolveSnap(raw_pos, DrawingNormal(raw_pos), modifiers);
   ClearLiveWirePreview();
   if (ip == nullptr || ip->points.empty())
   {
     const segcore::SegmentId id =
         (ip == nullptr) ? annotation_set_->BeginSegment(drawing_class_id_) : ip->id;
-    annotation_set_->AddPoint(id, qt_adapter::FromQPoint(pos));
+    annotation_set_->AddPoint(id, qt_adapter::FromQPointF(pos));
     return;
   }
 
-  const QPoint last = qt_adapter::ToQPoint(ip->points.back());
+  const QPointF last = qt_adapter::ToQPointF(ip->points.back());
   if (livewire_enabled_ && edge_assist_.HasImage() && pos != last)
   {
     std::vector<segcore::Point2D> pts = ip->points;
@@ -1492,7 +1522,7 @@ void PolygonCanvas::AddDrawingPoint(const QPoint& raw_pos, Qt::KeyboardModifiers
   }
   else
   {
-    annotation_set_->AddPoint(ip->id, qt_adapter::FromQPoint(pos));
+    annotation_set_->AddPoint(ip->id, qt_adapter::FromQPointF(pos));
   }
 }
 
@@ -1500,25 +1530,25 @@ std::vector<segcore::Point2D> PolygonCanvas::ClosedLiveWirePoints(const segcore:
 {
   std::vector<segcore::Point2D> pts = ip.points;
   if (!livewire_enabled_ || !edge_assist_.HasImage() || pts.size() < 3) return pts;
-  const QPoint last = qt_adapter::ToQPoint(pts.back());
-  const QPoint first = qt_adapter::ToQPoint(pts.front());
+  const QPointF last = qt_adapter::ToQPointF(pts.back());
+  const QPointF first = qt_adapter::ToQPointF(pts.front());
   if (last == first) return pts;
   AppendLiveWirePath(pts, first, false);
   return pts;
 }
 
-void PolygonCanvas::AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPoint& to,
+void PolygonCanvas::AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPointF& to,
                                        bool include_end)
 {
-  const QVector<QPoint> path = edge_assist_.LiveWire(qt_adapter::ToQPoint(pts.back()), to);
+  const QVector<QPointF> path = edge_assist_.LiveWire(qt_adapter::ToQPointF(pts.back()), to);
   // path[0] is the last vertex already in pts; the end point is added only on request
   qsizetype end = path.size();
   if (!path.isEmpty() && path.back() == to)
     --end;
   for (qsizetype i = 1; i < end; ++i)
-    pts.push_back(qt_adapter::FromQPoint(path[i]));
+    pts.push_back(qt_adapter::FromQPointF(path[i]));
   if (include_end)
-    pts.push_back(qt_adapter::FromQPoint(to));
+    pts.push_back(qt_adapter::FromQPointF(to));
 }
 
 bool PolygonCanvas::CommitInProgress()
@@ -1561,7 +1591,7 @@ void PolygonCanvas::UpdatePreviewTargets(Qt::KeyboardModifiers modifiers)
   if (drawing_class_id_ < 0 || (!snap && !livewire_enabled_)) return;
 
   // Same function as the click, so the cross shows exactly where the point will land
-  const QPoint target = ResolveSnap(cursor_pos_, DrawingNormal(cursor_pos_), modifiers);
+  const QPointF target = ResolveSnap(cursor_pos_, DrawingNormal(cursor_pos_), modifiers);
   if (snap) snap_preview_ = target;
   const auto* ip = annotation_set_->GetInProgress();
   if (livewire_enabled_ && ip != nullptr && !ip->points.empty())
@@ -1583,10 +1613,10 @@ void PolygonCanvas::ScheduleLiveWirePreview()
     // Until then keep the old path only if it still starts at the last vertex (not after undo)
     const segcore::Segment* ip =
         annotation_set_ == nullptr ? nullptr : annotation_set_->GetInProgress();
-    std::optional<QPoint> last;
+    std::optional<QPointF> last;
     if (ip != nullptr && !ip->points.empty())
-      last = qt_adapter::ToQPoint(ip->points.back());
-    for (QVector<QPoint>* path : {&livewire_preview_, &livewire_closing_preview_})
+      last = qt_adapter::ToQPointF(ip->points.back());
+    for (QVector<QPointF>* path : {&livewire_preview_, &livewire_closing_preview_})
       if (!path->isEmpty() && path->front() != last)
         path->clear();
     return;
@@ -1603,13 +1633,13 @@ void PolygonCanvas::RecomputeLiveWirePreview()
       annotation_set_ == nullptr ? nullptr : annotation_set_->GetInProgress();
   if (!livewire_target_.has_value() || ip == nullptr || ip->points.empty())
     return;
-  const QPoint target = *livewire_target_;
-  const QPoint last = qt_adapter::ToQPoint(ip->points.back());
+  const QPointF target = *livewire_target_;
+  const QPointF last = qt_adapter::ToQPointF(ip->points.back());
   if (last != target)
     livewire_preview_ = edge_assist_.LiveWire(last, target);
   // Enter or a right click closes the polygon along the path ClosedLiveWirePoints() traces:
   // from the last vertex to the first, without the cursor
-  const QPoint first = qt_adapter::ToQPoint(ip->points.front());
+  const QPointF first = qt_adapter::ToQPointF(ip->points.front());
   if (ip->points.size() >= 3 && first != last)
     livewire_closing_preview_ = edge_assist_.LiveWire(last, first);
 }
@@ -1666,7 +1696,7 @@ void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
 {
   painter.save();
   painter.setPen(QPen(QColor(0, 255, 0), 1, Qt::DashLine));
-  for (const QVector<QPoint>* path : {&livewire_preview_, &livewire_closing_preview_})
+  for (const QVector<QPointF>* path : {&livewire_preview_, &livewire_closing_preview_})
     for (qsizetype i = 1; i < path->size(); ++i)
       painter.drawLine(ToView((*path)[i - 1]), ToView((*path)[i]));
   painter.restore();

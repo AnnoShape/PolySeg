@@ -1,5 +1,11 @@
+#include "polygoncanvas.h"
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
+#include <segcore/iannotation_set.h>
+#include <segcore/segment.h>
+#include <segcore/types.h>
 
 #include <QApplication>
 #include <QDir>
@@ -14,7 +20,6 @@
 #include <QWheelEvent>
 
 #include "polygoncanvas.h"
-#include "qtadapter.h"
 #include <segcore/annotation_set.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/normalized_format_serializer.h>
@@ -85,17 +90,6 @@ class PolygonCanvasTest : public testing::Test
   testing::NiceMock<MockAnnotationSet> mock_;
   std::vector<segcore::Segment> empty_segments_;
 };
-
-// The canvas still works on whole pixels; continuous vertices map to the
-// nearest one with QPointF::toPoint() (qRound: halves round away from zero).
-// edgeassist.cpp's local ToQPoint does the same.
-TEST(QtAdapterTest, ToQPointRoundsHalvesAwayFromZero)
-{
-  EXPECT_EQ(qt_adapter::ToQPoint({2.5, 2.4}), QPoint(3, 2));
-  EXPECT_EQ(qt_adapter::ToQPoint({-0.5, -0.4}), QPoint(-1, 0));
-  EXPECT_EQ(qt_adapter::ToQPoint({319.5, 239.5}), QPoint(320, 240));
-  EXPECT_EQ(qt_adapter::ToQPoint({319.49, 0.0}), QPoint(319, 0));
-}
 
 TEST_F(PolygonCanvasTest, SetAnnotationSetDelegatesToMock)
 {
@@ -667,9 +661,10 @@ TEST_F(PolygonCanvasGradientSnapTest, EnabledSnapMovesPointToEdge)
 {
   canvas_->SetGradientSnapEnabled(true);
   const segcore::Point2D p = ClickAndCapture(Qt::NoModifier);
-  EXPECT_GE(p.x, 19);
-  EXPECT_LE(p.x, 20);
-  EXPECT_EQ(p.y, 10);
+  // Snapped points lie on pixel centres (pixel-edge convention)
+  EXPECT_GE(p.x, 19.5);
+  EXPECT_LE(p.x, 20.5);
+  EXPECT_EQ(p.y, 10.5);
 }
 
 TEST_F(PolygonCanvasGradientSnapTest, ShiftInvertsSnapForOneClick)
@@ -680,8 +675,8 @@ TEST_F(PolygonCanvasGradientSnapTest, ShiftInvertsSnapForOneClick)
   canvas_->SetGradientSnapEnabled(false);
   EXPECT_EQ(ClickAndCapture(Qt::NoModifier).x, 15);
   const segcore::Point2D p = ClickAndCapture(Qt::ShiftModifier);
-  EXPECT_GE(p.x, 19);
-  EXPECT_LE(p.x, 20);
+  EXPECT_GE(p.x, 19.5);
+  EXPECT_LE(p.x, 20.5);
 }
 
 TEST_F(PolygonCanvasGradientSnapTest, ToggleReportsStateInStatus)
@@ -774,13 +769,13 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewireClosingPreviewMatchesCommit)
 
   // The first move is computed at once; only later moves are throttled
   QTest::mouseMove(canvas_, QPoint(12, 16));
-  const QVector<QPoint>& preview = canvas_->LiveWirePreview();
+  const QVector<QPointF>& preview = canvas_->LiveWirePreview();
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 15));
   EXPECT_EQ(preview.back(), QPoint(12, 16));
 
   // The closing edge runs from the last vertex to the first, not through the cursor
-  const QVector<QPoint> closing = canvas_->LiveWireClosingPreview();
+  const QVector<QPointF> closing = canvas_->LiveWireClosingPreview();
   ASSERT_GE(closing.size(), 2);
   EXPECT_EQ(closing.front(), QPoint(35, 15));
   EXPECT_EQ(closing.back(), QPoint(5, 5));
@@ -807,7 +802,7 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
   ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
 
   QTest::mouseMove(canvas_, QPoint(13, 17));
-  const QVector<QPoint>& preview = canvas_->LiveWirePreview();
+  const QVector<QPointF>& preview = canvas_->LiveWirePreview();
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 5));
   EXPECT_EQ(preview.back(), QPoint(13, 17));
@@ -885,7 +880,7 @@ TEST_F(PolygonCanvasLiveWireThrottleTest, ClickAppendsTracedPathWithoutDuplicate
   ip_.points = {{5, 5}, {35, 5}, {20, 2}};
   const QPoint target(12, 15);
   Move(target);
-  const QVector<QPoint> path = canvas_->LiveWirePreview();
+  const QVector<QPointF> path = canvas_->LiveWirePreview();
   ASSERT_GT(path.size(), 2);
   ASSERT_EQ(path.front(), QPoint(20, 2));
   ASSERT_EQ(path.back(), target);
@@ -1303,6 +1298,164 @@ TEST_F(PolygonCanvasScrollTest, MiddleDragPans)
   QTest::mouseMove(canvas_, QPoint(450, 400));
   EXPECT_EQ(area_->horizontalScrollBar()->value(), 250);
   QTest::mouseRelease(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(450, 400));
+}
+
+// ---------------------------------------------------------------------------
+// Continuous image coordinates (PS-007)
+// ---------------------------------------------------------------------------
+
+TEST_F(PolygonCanvasTest, ClickAtZoomAboveOneGivesSubPixelPosition)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(4.0);
+
+  EXPECT_CALL(mock_, BeginSegment(0)).WillOnce(testing::Return(segcore::SegmentId{1}));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{10.25, 20.75}));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(41, 83));
+}
+
+TEST_F(PolygonCanvasTest, ClickIsClampedToImageEdgesNotLastPixel)
+{
+  // Pixel-edge convention: the image spans [0, w] x [0, h]; a click beyond the right/bottom
+  // edge lands on the edge itself (x = w), which exports as 1.0.
+  canvas_->setPixmap(GrayPixmap(100, 50));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(2.0);
+
+  EXPECT_CALL(mock_, BeginSegment(0)).WillOnce(testing::Return(segcore::SegmentId{1}));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{100, 50}));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(230, 130));
+}
+
+TEST_F(PolygonCanvasTest, DragAtZoomAboveOneMovesToSubPixelPosition)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetZoom(4.0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10.5, 20.25}, {50, 20}, {30, 50}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{12.75, 21.5}));
+
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(42, 81));
+  QTest::mouseMove(canvas_, QPoint(51, 86));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(51, 86));
+}
+
+TEST_F(PolygonCanvasTest, DragBackToStartKeepsSubPixelVertexExactly)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{13.37, 27.81}, {50, 20}, {30, 50}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  for (double scale : {1.0, 1.25, 3.3, 7.45})
+  {
+    canvas_->SetZoom(scale);
+    const QPointF view = canvas_->GetViewTransform().ImageToView(QPointF(13.37, 27.81));
+    const QPoint press(qRound(view.x()), qRound(view.y()));
+    EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{13.37, 27.81}));
+    QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, press);
+    QTest::mouseMove(canvas_, press + QPoint(10, 10));
+    QTest::mouseMove(canvas_, press);
+    QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, press);
+    testing::Mock::VerifyAndClearExpectations(&mock_);
+  }
+}
+
+TEST_F(PolygonCanvasTest, VertexPickToleranceIsInScreenPixels)
+{
+  // DRAWING_POINT_TOLERANCE (polygon being drawn) is 5 screen pixels at every zoom: at zoom 4
+  // that is 1.25 image pixels.
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  canvas_->SetZoom(4.0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10.25, 10.25}, {50, 20}, {30, 50}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  // Vertex at view (41, 41): 4 screen pixels away removes it, 6 pixels away does not
+  EXPECT_CALL(mock_, RemovePoint(segcore::SegmentId{1}, 0)).Times(1);
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(45, 41));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  EXPECT_CALL(mock_, RemovePoint(testing::_, testing::_)).Times(0);
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(47, 41));
+}
+
+TEST_F(PolygonCanvasTest, SelectPolygonUsesSubPixelHitTest)
+{
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+  segcore::Segment seg;
+  seg.id = 7;
+  seg.points = {{10, 10}, {10.5, 10}, {10.5, 20}, {10, 20}};  // half a pixel wide
+  std::vector<segcore::Segment> segs = {seg};
+  ON_CALL(mock_, GetSegments()).WillByDefault(testing::ReturnRef(segs));
+
+  EXPECT_CALL(mock_, SelectSegment(segcore::SegmentId{7})).Times(1);
+  canvas_->SelectPolygon(QPointF(10.25, 15.0));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+  EXPECT_CALL(mock_, SelectSegment(testing::_)).Times(0);
+  canvas_->SelectPolygon(QPointF(10.75, 15.0));
+}
+
+TEST(PolygonCanvasFileTest, OldLabelFileLoadsAndSavesUnchanged)
+{
+  // Label file as written by the integer-pixel version: old -> new -> old is identical.
+  const QByteArray old_text =
+      "0 0.164062 0.208333 0.267188 0.333333 0.500000 0.831250\n"
+      "1 0.000000 0.000000 0.996875 0.000000 0.996875 0.995833 0.000000 0.995833\n";
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString in_path = dir.filePath("in.txt");
+  const QString out_path = dir.filePath("out.txt");
+  {
+    QFile f(in_path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(old_text);
+  }
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(320, 240));
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  canvas.LoadAnnotations(in_path, {});
+  ASSERT_EQ(canvas.GetAnnotationCount(), 2);
+  canvas.ExportAnnotations(out_path);
+  QFile out(out_path);
+  ASSERT_TRUE(out.open(QIODevice::ReadOnly));
+  EXPECT_EQ(out.readAll(), old_text);
+}
+
+TEST(PolygonCanvasFileTest, ImageEdgeExportsAsOne)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(320, 240));
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  set.AddSegment(0, {{0, 0}, {320, 0}, {320, 240}, {10.25, 239.5}});
+  const QString path = dir.filePath("edge.txt");
+  canvas.ExportAnnotations(path);
+  QFile f(path);
+  ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+  EXPECT_EQ(f.readAll(),
+            QByteArray("0 0.000000 0.000000 1.000000 0.000000 1.000000 1.000000 0.032031 "
+                       "0.997917\n"));
 }
 
 class PolygonCanvasPanTest : public PolygonCanvasTest

@@ -8,10 +8,11 @@
 
 // Maps between image coordinates and canvas (view) coordinates for a given zoom factor.
 //
-// Image coordinates are integer pixel indices. An image point p is displayed at view position
-// p * scale (the top-left corner of pixel p), which is the convention the canvas has always used.
-// View positions map back with consistent rounding to the nearest image point, so for every
-// scale >= 1 the round trip image -> view -> image is exact and editing never drifts vertices.
+// Image coordinates are continuous and follow the pixel-edge convention of segcore::Point2D:
+// pixel (i, j) covers [i, i + 1) x [j, j + 1), so an image point p is displayed at view position
+// p * scale and the image spans [0, w * scale] x [0, h * scale] in the view. ViewToImageF() is the
+// exact inverse (sub-pixel positions when zoomed in). ViewToImage() rounds to the nearest whole
+// image point; for every scale >= 1 its round trip image -> view -> image is exact.
 class ViewTransform
 {
  public:
@@ -35,6 +36,8 @@ class ViewTransform
   QPointF ImageToView(const QPoint& image_point) const;
   // Nearest image point for a view position (rounded half away from zero on each axis).
   QPoint ViewToImage(const QPointF& view_point) const;
+  // Exact (continuous) image position for a view position: view_point / scale.
+  QPointF ViewToImageF(const QPointF& view_point) const;
   // Converts a distance in view pixels (e.g. a pick tolerance) to image pixels.
   double ViewToImageDistance(double view_distance) const;
 
