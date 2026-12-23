@@ -113,6 +113,28 @@ ctest -R segcore_unit_tests --output-on-failure
 ctest -VV
 ```
 
+### Coverage ratchet
+
+CI (`build-linux`) builds with `-DENABLE_COVERAGE=ON`, runs the `coverage` target and then
+`tools/check_coverage.py`, which reads `build/coverage_project.info` and fails the job when line
+coverage is below a minimum in `tools/coverage-thresholds.txt`. The file holds one
+`<scope> <percent>` pair per line: `total` for all of `src/` and `libs/`, or a path prefix such
+as `libs/segcore/`. The failure message lists the actual and the required value of each scope.
+
+Check locally (requires lcov):
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+cmake --build build -j$(nproc) && cmake --build build --target coverage
+python3 tools/check_coverage.py build/coverage_project.info
+```
+
+Raising the threshold: the merge request that raises coverage also raises the matching values in
+`tools/coverage-thresholds.txt` to the new figure from its pipeline minus 0.5 percentage point
+(the margin absorbs small differences between compilers and lcov versions), and updates the
+baseline comment. A new library gets its own line in the same way. Lowering a value needs a
+justification in the merge request description.
+
 ## Commit Message Format
 
 Follow Conventional Commits:
