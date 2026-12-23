@@ -43,6 +43,7 @@
 
 #include "aipluginmanager.h"
 #include "edgeassistdialogs.h"
+#include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
@@ -53,25 +54,6 @@
 #include "navigationkeys.h"
 #include "unlabeledsearch.h"
 #include "ui_mainwindow.h"
-
-static std::string ReadFileAsString(const QString& path)
-{
-  QFile f(path);
-  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
-  return f.readAll().toStdString();
-}
-
-static void WriteStringToFile(const QString& path, const std::string& text)
-{
-  if (text.empty())
-  {
-    QFile::remove(path);
-    return;
-  }
-  QFile f(path);
-  if (f.open(QIODevice::WriteOnly | QIODevice::Text))
-    f.write(QByteArray::fromStdString(text));
-}
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
@@ -621,22 +603,7 @@ void MainWindow::AutoSaveCurrentImage()
   const auto* art = project_core_.GetArtifact(current_artifact_id_);
   if (!art) return;
 
-  QString labelsDir = project_directory_ + "/labels";
-  QString labelPath = LabelPathForImage(current_image_path_);
-
-  std::string text = segcore::SegmentsToNormalizedFormat(anns.GetSegments(), art->width(), art->height());
-  if (!text.empty())
-  {
-    QDir dir;
-    if (!dir.exists(labelsDir))
-      dir.mkpath(labelsDir);
-  }
-  WriteStringToFile(labelPath, text);
-}
-
-QString MainWindow::LabelPathForImage(const QString& image_path) const
-{
-  return project_directory_ + "/labels/" + QFileInfo(image_path).completeBaseName() + ".txt";
+  Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height());
 }
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
@@ -730,17 +697,13 @@ void MainWindow::LoadImageAtIndex(int index)
 
   ui->label->SetClassColors(BuildClassColorTable());
 
-  QString labelPath = LabelPathForImage(imagePath);
-
   disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
-  std::string text = ReadFileAsString(labelPath);
-  if (!text.empty())
+  if (auto segments = Labels().ReadLabels(imagePath, qimg.width(), qimg.height()))
   {
     // Loaded labels are the baseline: they must not be undoable (Ctrl+Z right after
     // opening an image would otherwise remove them and auto-save the loss).
-    project_core_.GetAnnotations(current_artifact_id_)
-        .LoadSegments(segcore::NormalizedFormatToSegments(text, qimg.width(), qimg.height()));
+    project_core_.GetAnnotations(current_artifact_id_).LoadSegments(*segments);
   }
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
@@ -957,7 +920,7 @@ void MainWindow::CreateNewProject()
 
   dir.mkpath(project_directory_);
   dir.mkpath(project_directory_ + "/images");
-  dir.mkpath(project_directory_ + "/labels");
+  dir.mkpath(Labels().LabelsDirectory());
   dir.mkpath(project_directory_ + "/models");
 
   // Initialize project config
@@ -1084,19 +1047,8 @@ void MainWindow::ScanProjectImages()
   project_config_.SetTotalImages(image_list_.size());
 
   // Count labeled images and build list
-  int labeled = 0;
-  QStringList labeled_images;
-  QDir labelsDir(project_directory_ + "/labels");
-  for (const QString& image : image_list_)
-  {
-    QFileInfo imageInfo(image);
-    QString labelFile = imageInfo.completeBaseName() + ".txt";
-    if (labelsDir.exists(labelFile))
-    {
-      labeled++;
-      labeled_images.append(image);
-    }
-  }
+  const QStringList labeled_images = Labels().LabeledImages(image_list_);
+  const int labeled = labeled_images.size();
 
   // Update image splits if enabled - only for labeled images
   if (project_config_.IsSplitEnabled())
@@ -1229,38 +1181,32 @@ void MainWindow::NextUnreviewedImage()
     return;
   }
 
-  int start_index = current_image_index_ + 1;
-
-  for (int i = 0; i < image_list_.size(); ++i)
+  const LabelStore labels = Labels();
+  const int idx = labels.FindNextUnreviewed(image_list_, current_image_index_);
+  if (idx >= 0)
   {
-    int idx = (start_index + i) % image_list_.size();
-    QString image_path = project_directory_ + "/images/" + image_list_[idx];
+    const QString image_path = labels.ImagePath(image_list_[idx]);
+    const bool has_meta = labels.HasMeta(image_path);
 
-    bool has_meta = ai_plugin_manager_->HasMetaFile(image_path);
-    bool has_approved = ai_plugin_manager_->HasApprovedFile(image_path);
+    LoadImageAtIndex(idx);
 
-    if ((has_meta && !has_approved) || (!has_meta && !has_approved))
+    if (has_meta)
     {
-      LoadImageAtIndex(idx);
-
-      if (has_meta)
-      {
-        ai_plugin_manager_->LoadFromMetaFile(image_path);
-        statusBar()->showMessage(
-            QString("Reviewing AI detections - Edit and Approve/Reject (Image %1/%2)")
-                .arg(idx + 1)
-                .arg(image_list_.size()),
-            5000);
-      }
-      else
-      {
-        statusBar()->showMessage(QString("No detections - Annotate manually (Image %1/%2)")
-                                     .arg(idx + 1)
-                                     .arg(image_list_.size()),
-                                 5000);
-      }
-      return;
+      ai_plugin_manager_->LoadFromMetaFile(image_path);
+      statusBar()->showMessage(
+          QString("Reviewing AI detections - Edit and Approve/Reject (Image %1/%2)")
+              .arg(idx + 1)
+              .arg(image_list_.size()),
+          5000);
     }
+    else
+    {
+      statusBar()->showMessage(QString("No detections - Annotate manually (Image %1/%2)")
+                                   .arg(idx + 1)
+                                   .arg(image_list_.size()),
+                               5000);
+    }
+    return;
   }
 
   QMessageBox::information(this, "Review Complete",
@@ -1351,7 +1297,7 @@ void MainWindow::FitPolygonsToEdges(bool selected_only)
 
   QString label_path;
   if (!project_directory_.isEmpty() && !current_image_path_.isEmpty())
-    label_path = QDir(project_directory_).relativeFilePath(LabelPathForImage(current_image_path_));
+    label_path = Labels().RelativeLabelPath(current_image_path_);
 
   EdgeFitPreviewDialog dialog(
       canvas->GetPixmap().toImage(),
@@ -1417,15 +1363,7 @@ void MainWindow::ShowProjectStatistics()
 
   // Progress bar
   int total = image_list_.size();
-  int labeled = 0;
-  for (const QString& img : image_list_)
-  {
-    QString img_path = project_directory_ + "/images/" + img;
-    if (ai_plugin_manager_->HasApprovedFile(img_path))
-    {
-      labeled++;
-    }
-  }
+  int labeled = Labels().CountApproved(image_list_);
 
   QProgressBar* progress = new QProgressBar(&dialog);
   progress->setRange(0, total);
@@ -1470,8 +1408,7 @@ void MainWindow::UpdateStatusBar()
   if (!image_list_.isEmpty() && current_image_index_ >= 0)
   {
     QString img_name = image_list_[current_image_index_];
-    QString labelPath = LabelPathForImage(img_name);
-    QString annotated = QFile::exists(labelPath) ? " - Annotated" : "";
+    QString annotated = Labels().HasLabel(img_name) ? " - Annotated" : "";
     QPixmap pixmap = ui->label->GetPixmap();
     status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)")
                                 .arg(current_image_index_ + 1)
@@ -1509,62 +1446,13 @@ QString MainWindow::GetProjectStatistics() const
 
   // Image statistics
   int total_images = image_list_.size();
-  int labeled_images = 0;
-  int unlabeled_images = 0;
-  
-  // Count polygons per class
-  QMap<int, int> class_polygon_counts;
-  QMap<int, QSet<QString>> class_image_counts;  // Track which images use each class
+  // Count polygons per class and the images that use each class
+  const LabelStore::Statistics label_stats = Labels().ComputeStatistics(image_list_);
+  const int labeled_images = label_stats.labeled_images;
+  const int unlabeled_images = label_stats.unlabeled_images;
+  const QMap<int, int>& class_polygon_counts = label_stats.class_polygon_counts;
+  const QMap<int, QSet<QString>>& class_image_counts = label_stats.class_image_counts;
   const auto& classes = project_config_.GetClasses();
-  
-  for (const auto& pc : classes)
-  {
-    class_polygon_counts[pc.id] = 0;
-  }
-
-  for (const QString& img : image_list_)
-  {
-    QString label_path = project_directory_ + "/labels/" + img;
-    label_path.replace(".bmp", ".txt").replace(".jpg", ".txt").replace(".png", ".txt")
-              .replace(".jpeg", ".txt").replace(".tiff", ".txt").replace(".tif", ".txt");
-
-    QFile file(label_path);
-    if (file.exists() && file.open(QIODevice::ReadOnly | QIODevice::Text))
-    {
-      QTextStream in(&file);
-      bool has_annotations = false;
-      
-      while (!in.atEnd())
-      {
-        QString line = in.readLine().trimmed();
-        if (!line.isEmpty())
-        {
-          has_annotations = true;
-          QStringList parts = line.split(' ', Qt::SkipEmptyParts);
-          if (!parts.isEmpty())
-          {
-            int class_id = parts[0].toInt();
-            class_polygon_counts[class_id]++;
-            class_image_counts[class_id].insert(img);
-          }
-        }
-      }
-      file.close();
-      
-      if (has_annotations)
-      {
-        labeled_images++;
-      }
-      else
-      {
-        unlabeled_images++;
-      }
-    }
-    else
-    {
-      unlabeled_images++;
-    }
-  }
 
   html += "<h3>📊 Images</h3>";
   html += "<table border='0' cellpadding='4'>";

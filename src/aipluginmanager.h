@@ -6,6 +6,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "labelstore.h"
+
 class ProjectConfig;
 class PolygonCanvas;
 class QStatusBar;
@@ -63,6 +65,7 @@ class AIPluginManager : public QObject
                              const QMap<QString, QString>& variables) const;
   void ExecutePluginCommand(const QString& command, const QStringList& args);
   void ParseDetectionResults(const QString& json_output);
+  LabelStore Labels() const { return LabelStore(project_directory_); }
 
   ProjectConfig* project_config_;
   PolygonCanvas* canvas_;

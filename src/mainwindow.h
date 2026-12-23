@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 
+#include "labelstore.h"
 #include "projectconfig.h"
 #include <segcore/annotation_set.h>
 #include <segcore/project.h>
@@ -111,9 +112,10 @@ class MainWindow : public QMainWindow
   void UpdateRecentProjectsMenu();
   void LoadLastProject();
   QString GetProjectStatistics() const;
+  // Label files of the open project. Built on demand from project_directory_
+  // so that it can never point at a stale project.
+  LabelStore Labels() const { return LabelStore(project_directory_); }
   QVector<QColor> BuildClassColorTable() const;
-  // Absolute path of the label file of an image: <project>/labels/<base name>.txt
-  QString LabelPathForImage(const QString& image_path) const;
 
   Ui::MainWindow* ui;
   QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar

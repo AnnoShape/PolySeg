@@ -913,8 +913,7 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
   }
 
   // Save detections to .meta file (temporary, unreviewed)
-  QFileInfo fileInfo(image_path);
-  QString meta_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".meta";
+  QString meta_path = Labels().MetaPath(image_path);
 
   QFile meta_file(meta_path);
   if (!meta_file.open(QIODevice::WriteOnly | QIODevice::Text))
@@ -1011,8 +1010,7 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
 
 void AIPluginManager::SaveToMetaFile(const QString& image_path)
 {
-  QFileInfo fileInfo(image_path);
-  QString meta_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".meta";
+  QString meta_path = Labels().MetaPath(image_path);
 
   // Use existing ExportAnnotations logic but to .meta file
   canvas_->ExportAnnotations(meta_path, 0);
@@ -1021,8 +1019,7 @@ void AIPluginManager::SaveToMetaFile(const QString& image_path)
 
 void AIPluginManager::LoadFromMetaFile(const QString& image_path)
 {
-  QFileInfo fileInfo(image_path);
-  QString meta_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".meta";
+  QString meta_path = Labels().MetaPath(image_path);
 
   if (!QFile::exists(meta_path))
   {
@@ -1043,55 +1040,35 @@ void AIPluginManager::LoadFromMetaFile(const QString& image_path)
 
 bool AIPluginManager::HasMetaFile(const QString& image_path) const
 {
-  QFileInfo fileInfo(image_path);
-  QString meta_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".meta";
-  return QFile::exists(meta_path);
+  return Labels().HasMeta(image_path);
 }
 
 bool AIPluginManager::HasApprovedFile(const QString& image_path) const
 {
-  QFileInfo fileInfo(image_path);
-  QString label_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".txt";
-  return QFile::exists(label_path);
+  return Labels().HasApprovedLabel(image_path);
 }
 
 void AIPluginManager::PromoteMetaToApproved(const QString& image_path)
 {
-  QFileInfo fileInfo(image_path);
-  QString meta_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".meta";
-  QString label_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".txt";
-
-  if (!QFile::exists(meta_path))
+  const QString base_name = QFileInfo(image_path).baseName();
+  switch (Labels().PromoteMetaToApproved(image_path))
   {
-    return;
-  }
-
-  // Remove old approved file if exists
-  if (QFile::exists(label_path))
-  {
-    QFile::remove(label_path);
-  }
-
-  // Rename .meta -> .txt (promote to approved)
-  if (QFile::rename(meta_path, label_path))
-  {
-    spdlog::info("Approved: {}", fileInfo.baseName().toStdString());
-  }
-  else
-  {
-    spdlog::error("Failed to approve: {}", fileInfo.baseName().toStdString());
+    case LabelStore::PromoteResult::kNoMeta:
+      break;
+    case LabelStore::PromoteResult::kPromoted:
+      spdlog::info("Approved: {}", base_name.toStdString());
+      break;
+    case LabelStore::PromoteResult::kFailed:
+      spdlog::error("Failed to approve: {}", base_name.toStdString());
+      break;
   }
 }
 
 void AIPluginManager::DeleteMetaFile(const QString& image_path)
 {
-  QFileInfo fileInfo(image_path);
-  QString meta_path = project_directory_ + "/labels/" + fileInfo.baseName() + ".meta";
-
-  if (QFile::exists(meta_path))
+  if (Labels().DeleteMeta(image_path))
   {
-    QFile::remove(meta_path);
-    spdlog::info("Rejected meta file: {}", fileInfo.baseName().toStdString());
+    spdlog::info("Rejected meta file: {}", QFileInfo(image_path).baseName().toStdString());
   }
 }
 
@@ -1102,26 +1079,8 @@ int AIPluginManager::CountUnreviewedImages() const
     return 0;
   }
 
-  int count = 0;
-
-  for (const QString& image_file : *image_list_)
-  {
-    QString image_path = project_directory_ + "/images/" + image_file;
-
-    // Unreviewed = has .meta but no .txt
-    if (HasMetaFile(image_path) && !HasApprovedFile(image_path))
-    {
-      count++;
-    }
-
-    // Also count images with no annotations at all (not detected yet)
-    if (!HasMetaFile(image_path) && !HasApprovedFile(image_path))
-    {
-      count++;
-    }
-  }
-
-  return count;
+  // Unreviewed = no approved .txt yet, with or without AI detections in a .meta
+  return Labels().CountUnreviewed(*image_list_);
 }
 
 void AIPluginManager::PromptModelRegistration()
@@ -1205,16 +1164,7 @@ void AIPluginManager::RegisterModelManually()
   }
 
   // Count labeled images
-  int labeled_count = 0;
-  QString labels_dir = project_directory_ + "/labels";
-  for (const QString& img : *image_list_)
-  {
-    QString label_file = labels_dir + "/" + QFileInfo(img).completeBaseName() + ".txt";
-    if (QFile::exists(label_file))
-    {
-      labeled_count++;
-    }
-  }
+  int labeled_count = Labels().CountLabeled(*image_list_);
 
   int model_count = project_config_->GetModelVersions().size() + 1;
 
