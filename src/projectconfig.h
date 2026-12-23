@@ -112,7 +112,9 @@ class ProjectConfig
   ProjectConfig();
 
   bool LoadFromFile(const QString& filepath);
-  bool SaveToFile(const QString& filepath);
+  // Writes the project file atomically (see atomicfile.h). Returns false on
+  // failure, keeping the previous file; `error` receives the reason.
+  bool SaveToFile(const QString& filepath, QString* error = nullptr);
 
   void AddClass(const QString& name, const QColor& color, int index = -1);
   void RemoveClass(int class_id);
@@ -180,7 +182,9 @@ class ProjectConfig
 
   QString DeterministicSplitForImage(const QString& filename) const;
   void UpdateImageSplits(const QStringList& all_images);
-  void GenerateSplitFiles(const QString& project_dir);
+  // Writes splits/{train,val,test}.txt atomically. Returns false (and the
+  // reason in `error`) when splits are disabled or a file cannot be written.
+  bool GenerateSplitFiles(const QString& project_dir, QString* error = nullptr);
 
   int GetTrainCount() const;
   int GetValCount() const;

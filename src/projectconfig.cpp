@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QUuid>
 
+#include "atomicfile.h"
 #include "logger.h"
 
 PluginConfig::PluginConfig()
@@ -285,18 +286,18 @@ bool ProjectConfig::LoadFromFile(const QString& filepath)
   return true;
 }
 
-bool ProjectConfig::SaveToFile(const QString& filepath)
+bool ProjectConfig::SaveToFile(const QString& filepath, QString* error)
 {
-  QFile file(filepath);
-  if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+  // Atomic replace: auto-save and cloud sync never see a truncated project file.
+  QString reason;
+  QJsonDocument doc(ToJson());
+  if (!atomicfile::WriteFile(filepath, doc.toJson(QJsonDocument::Indented),
+                             atomicfile::Mode::kText, &reason))
   {
-    spdlog::error("Failed to save project file: {}", filepath.toStdString());
+    spdlog::error("Failed to save project file: {}", reason.toStdString());
+    if (error != nullptr) *error = reason;
     return false;
   }
-
-  QJsonDocument doc(ToJson());
-  file.write(doc.toJson(QJsonDocument::Indented));
-  file.close();
 
   spdlog::info("Project saved to: {}", filepath.toStdString());
   return true;
@@ -606,20 +607,23 @@ void ProjectConfig::UpdateImageSplits(const QStringList& all_images)
                GetTestCount());
 }
 
-void ProjectConfig::GenerateSplitFiles(const QString& project_dir)
+bool ProjectConfig::GenerateSplitFiles(const QString& project_dir, QString* error)
 {
   if (!split_config_.enabled)
   {
     spdlog::error("Splits not enabled");
-    return;
+    if (error != nullptr) *error = "Splits not enabled";
+    return false;
   }
 
   // Create splits directory
   QString splits_dir = project_dir + "/splits";
   QDir dir;
-  if (!dir.exists(splits_dir))
+  if (!dir.exists(splits_dir) && !dir.mkpath(splits_dir))
   {
-    dir.mkpath(splits_dir);
+    spdlog::error("Cannot create splits directory: {}", splits_dir.toStdString());
+    if (error != nullptr) *error = QString("Cannot create splits directory %1").arg(splits_dir);
+    return false;
   }
 
   // Separate images by split
@@ -646,41 +650,34 @@ void ProjectConfig::GenerateSplitFiles(const QString& project_dir)
     }
   }
 
-  // Write train.txt
-  QFile train_file(splits_dir + "/train.txt");
-  if (train_file.open(QIODevice::WriteOnly | QIODevice::Text))
+  // One absolute image path per line. Each file is replaced atomically; a failure
+  // stops at the first file that could not be written and keeps its old content.
+  const struct
   {
-    for (const QString& img : train_images)
-    {
-      train_file.write((img + "\n").toUtf8());
-    }
-    train_file.close();
-    spdlog::info("Generated train.txt with {} images", train_images.size());
-  }
+    const char* name;
+    const QStringList& images;
+  } split_files[] = {
+      {"train.txt", train_images}, {"val.txt", val_images}, {"test.txt", test_images}};
 
-  // Write val.txt
-  QFile val_file(splits_dir + "/val.txt");
-  if (val_file.open(QIODevice::WriteOnly | QIODevice::Text))
+  for (const auto& split_file : split_files)
   {
-    for (const QString& img : val_images)
+    QByteArray content;
+    for (const QString& img : split_file.images)
     {
-      val_file.write((img + "\n").toUtf8());
+      content += (img + "\n").toUtf8();
     }
-    val_file.close();
-    spdlog::info("Generated val.txt with {} images", val_images.size());
-  }
 
-  // Write test.txt
-  QFile test_file(splits_dir + "/test.txt");
-  if (test_file.open(QIODevice::WriteOnly | QIODevice::Text))
-  {
-    for (const QString& img : test_images)
+    QString reason;
+    if (!atomicfile::WriteFile(splits_dir + "/" + split_file.name, content,
+                               atomicfile::Mode::kText, &reason))
     {
-      test_file.write((img + "\n").toUtf8());
+      spdlog::error("Failed to write split file: {}", reason.toStdString());
+      if (error != nullptr) *error = reason;
+      return false;
     }
-    test_file.close();
-    spdlog::info("Generated test.txt with {} images", test_images.size());
+    spdlog::info("Generated {} with {} images", split_file.name, split_file.images.size());
   }
+  return true;
 }
 
 int ProjectConfig::GetTrainCount() const
