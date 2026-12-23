@@ -118,7 +118,54 @@ TEST_F(PolygonCanvasTest, DragMoveSetsStateThenCallsMovePoint)
   EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{15, 25}));
 
   QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(10, 20));
+  QTest::mouseMove(canvas_, QPoint(15, 25));
   QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(15, 25));
+}
+
+TEST_F(PolygonCanvasTest, ClickOnVertexWithoutMoveDoesNotMovePoint)
+{
+  canvas_->SetAnnotationSet(&mock_);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(50, 20));
+}
+
+TEST_F(PolygonCanvasTest, RightClickNearVertexCommitsInsteadOfDragging)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegment(segcore::SegmentId{1})).WillOnce(testing::Return(true));
+
+  QTest::mouseClick(canvas_, Qt::RightButton, Qt::NoModifier, QPoint(50, 20));
+}
+
+TEST_F(PolygonCanvasTest, CtrlClickOnInProgressVertexRemovesPoint)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, RemovePoint(segcore::SegmentId{1}, 1));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(50, 20));
 }
 
 TEST_F(PolygonCanvasTest, KeyPressCtrlZCallsUndo)

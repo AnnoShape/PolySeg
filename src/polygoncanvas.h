@@ -88,16 +88,27 @@ class PolygonCanvas : public QLabel
   void DrawEdgeOverlay(QPainter& painter);
   void DrawCompletedSegments(QPainter& painter);
   void DrawInProgressSegment(QPainter& painter);
+  QPoint DisplayPoint(const segcore::Segment& seg, int index) const;
+  QPoint DragTarget(const QPoint& pos);
+  void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
 
   static constexpr int POINT_SELECT_TOLERANCE = 5;
+  // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.
+  // Kept below the platform drag distance so small vertex adjustments remain possible.
+  static constexpr int DRAG_START_DISTANCE = 3;
   static constexpr int POINT_DRAW_SIZE = 5;
   static constexpr int LINE_WIDTH = 1;
 
   segcore::IAnnotationSet* annotation_set_ = nullptr;
   polyseg::Frame<segcore::Rgb24> display_frame_;
+  // Vertex hit by a left-button press. It only becomes a drag (drag_active_) once the mouse has
+  // moved past the platform drag distance; a plain click falls through to click handling.
   segcore::SegmentId drag_segment_id_ = segcore::kInvalidSegmentId;
   int drag_point_index_ = -1;
+  bool drag_active_ = false;
+  QPoint drag_press_pos_;  // widget coordinates of the press
+  QPoint drag_target_;     // image coordinates where the dragged vertex will land (after snaps)
   QVector<QColor> class_colors_;
   int drawing_class_id_ = -1;
 

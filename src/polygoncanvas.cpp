@@ -34,6 +34,7 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
 void PolygonCanvas::setPixmap(const QPixmap& pm)
 {
   QLabel::setPixmap(pm);
+  ResetDrag();
   edges_ = EdgeDetector::Result{};
   spdlog::debug("[EdgeSnap] setPixmap called, size={}x{}, snap={}", pm.width(), pm.height(),
                snap_to_edges_);
@@ -43,10 +44,12 @@ void PolygonCanvas::setPixmap(const QPixmap& pm)
 void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 {
   annotation_set_ = set;
+  ResetDrag();
 }
 
 void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
 {
+  ResetDrag();
   display_frame_ = segcore::NormaliseForDisplay(artifact);
   QLabel::setPixmap(
       QPixmap::fromImage(qt_adapter::FrameToQImage(display_frame_)));
@@ -176,6 +179,14 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   cursor_pos_ = ev->pos() / scalar_;
   QPixmap pix = pixmap();
   if (!pix.isNull()) cursor_pos_ = ClampToImageBounds(cursor_pos_, pix.size());
+
+  if (drag_segment_id_ != segcore::kInvalidSegmentId && !drag_active_ &&
+      (ev->pos() - drag_press_pos_).manhattanLength() >= DRAG_START_DISTANCE)
+  {
+    drag_active_ = true;
+  }
+  if (drag_active_) drag_target_ = DragTarget(cursor_pos_);
+
   repaint();
 }
 
@@ -186,6 +197,8 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   if (!pix.isNull()) pos = ClampToImageBounds(pos, pix.size());
 
   if (annotation_set_ == nullptr) return;
+  ResetDrag();
+  if (ev->button() != Qt::LeftButton) return;
 
   float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
 
@@ -199,6 +212,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
       {
         drag_segment_id_ = ip->id;
         drag_point_index_ = i;
+        drag_press_pos_ = ev->pos();
         return;
       }
     }
@@ -217,6 +231,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
         {
           drag_segment_id_ = sel_id;
           drag_point_index_ = i;
+          drag_press_pos_ = ev->pos();
           return;
         }
       }
@@ -229,29 +244,52 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   QPoint pos = ev->pos() / scalar_;
   QPixmap pix = pixmap();
   if (!pix.isNull()) pos = ClampToImageBounds(pos, pix.size());
-  pos = ApplySnap(pos);
 
   if (annotation_set_ == nullptr) return;
 
-  // Handle drag end
-  if (drag_segment_id_ != segcore::kInvalidSegmentId)
+  // Release of a press that hit a vertex
+  if (drag_segment_id_ != segcore::kInvalidSegmentId && ev->button() == Qt::LeftButton)
   {
-    bool ctrl = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
-    if (ctrl)
+    const segcore::SegmentId seg_id = drag_segment_id_;
+    const int index = drag_point_index_;
+    const bool moved = drag_active_;
+    const QPoint target = moved ? DragTarget(pos) : QPoint();
+    ResetDrag();
+
+    if (ev->modifiers().testFlag(Qt::ControlModifier))
     {
-      annotation_set_->RemovePoint(drag_segment_id_, drag_point_index_);
+      auto point_count = [this, seg_id]() -> size_t
+      {
+        const segcore::Segment* ip = annotation_set_->GetInProgress();
+        const segcore::Segment* seg =
+            (ip != nullptr && ip->id == seg_id) ? ip : annotation_set_->GetSegment(seg_id);
+        return seg != nullptr ? seg->points.size() : 0;
+      };
+      const size_t before = point_count();
+      annotation_set_->RemovePoint(seg_id, index);
+      if (point_count() != before) emit PolygonsChanged();
+      repaint();
+      return;
     }
-    else
+    if (moved)
     {
-      annotation_set_->MovePoint(drag_segment_id_, drag_point_index_,
-                                 qt_adapter::FromQPoint(pos));
+      annotation_set_->MovePoint(seg_id, index, qt_adapter::FromQPoint(target));
+      emit PolygonsChanged();
+      repaint();
+      return;
     }
-    drag_segment_id_ = segcore::kInvalidSegmentId;
-    drag_point_index_ = -1;
-    emit PolygonsChanged();
-    repaint();
-    return;
+
+    // Plain click on a vertex of the polygon being drawn is ignored (a duplicate point would be
+    // added otherwise).
+    const segcore::Segment* ip = annotation_set_->GetInProgress();
+    if (ip != nullptr && ip->id == seg_id)
+    {
+      return;
+    }
+    // Plain click on a vertex of the selected polygon: regular click handling below
   }
+
+  pos = ApplySnap(pos);
 
   // Right click: commit in-progress if >= 3 points
   if (ev->button() == Qt::RightButton)
@@ -408,6 +446,7 @@ void PolygonCanvas::LoadAnnotations(const QString& filepath, const QVector<QColo
   }
 
   class_colors_ = class_colors;
+  ResetDrag();
   drawing_class_id_ = -1;
 
   std::string text = file.readAll().toStdString();
@@ -600,6 +639,28 @@ void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
                     edges_.overlay);
 }
 
+QPoint PolygonCanvas::DragTarget(const QPoint& pos)
+{
+  return ApplySnap(pos);
+}
+
+void PolygonCanvas::ResetDrag()
+{
+  drag_segment_id_ = segcore::kInvalidSegmentId;
+  drag_point_index_ = -1;
+  drag_active_ = false;
+}
+
+QPoint PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
+{
+  // While a vertex is being dragged, render it at the cursor so the contour follows the mouse
+  if (drag_active_ && drag_segment_id_ == seg.id && drag_point_index_ == index)
+  {
+    return drag_target_ * scalar_;
+  }
+  return qt_adapter::ToQPoint(seg.points[static_cast<size_t>(index)]) * scalar_;
+}
+
 void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
 {
   if (annotation_set_ == nullptr) return;
@@ -619,20 +680,19 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     }
     QPen pen(color, line_width);
     painter.setPen(pen);
-    for (const auto& p : seg.points)
+    const int n = static_cast<int>(seg.points.size());
+    for (int i = 0; i < n; ++i)
     {
-      QPoint sp = qt_adapter::ToQPoint(p) * scalar_;
+      QPoint sp = DisplayPoint(seg, i);
       painter.fillRect(sp.x() - POINT_DRAW_SIZE / 2, sp.y() - POINT_DRAW_SIZE / 2,
                        POINT_DRAW_SIZE, POINT_DRAW_SIZE, color);
     }
-    for (int i = 1; i < static_cast<int>(seg.points.size()); ++i)
+    for (int i = 1; i < n; ++i)
     {
-      painter.drawLine(qt_adapter::ToQPoint(seg.points[static_cast<size_t>(i - 1)]) * scalar_,
-                       qt_adapter::ToQPoint(seg.points[static_cast<size_t>(i)]) * scalar_);
+      painter.drawLine(DisplayPoint(seg, i - 1), DisplayPoint(seg, i));
     }
     painter.setPen(QPen(color.darker(120), line_width));
-    painter.drawLine(qt_adapter::ToQPoint(seg.points.front()) * scalar_,
-                     qt_adapter::ToQPoint(seg.points.back()) * scalar_);
+    painter.drawLine(DisplayPoint(seg, 0), DisplayPoint(seg, n - 1));
   }
 }
 
@@ -646,40 +706,20 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
   QPen pen(color, POINT_DRAW_SIZE);
   painter.setPen(pen);
 
-  for (int i = 0; i < static_cast<int>(ip->points.size()); ++i)
+  const int n = static_cast<int>(ip->points.size());
+  for (int i = 0; i < n; ++i)
   {
-    QPoint draw_pos =
-        (drag_segment_id_ == ip->id && drag_point_index_ == i)
-            ? cursor_pos_ * static_cast<int>(scalar_)
-            : qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i)]) * scalar_;
-    painter.drawPoint(draw_pos);
+    painter.drawPoint(DisplayPoint(*ip, i));
   }
 
-  if (ip->points.size() < 2) return;
+  if (n < 2) return;
 
   painter.setPen(QPen(color, LINE_WIDTH));
-  for (int i = 1; i < static_cast<int>(ip->points.size()); ++i)
+  for (int i = 1; i < n; ++i)
   {
-    QPoint prev =
-        (drag_segment_id_ == ip->id && drag_point_index_ == i - 1)
-            ? cursor_pos_ * static_cast<int>(scalar_)
-            : qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i - 1)]) * scalar_;
-    QPoint curr =
-        (drag_segment_id_ == ip->id && drag_point_index_ == i)
-            ? cursor_pos_ * static_cast<int>(scalar_)
-            : qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i)]) * scalar_;
-    painter.drawLine(prev, curr);
+    painter.drawLine(DisplayPoint(*ip, i - 1), DisplayPoint(*ip, i));
   }
 
   painter.setPen(QPen(color.darker(), LINE_WIDTH));
-  QPoint first =
-      (drag_segment_id_ == ip->id && drag_point_index_ == 0)
-          ? cursor_pos_ * static_cast<int>(scalar_)
-          : qt_adapter::ToQPoint(ip->points.front()) * scalar_;
-  QPoint last_pt =
-      (drag_segment_id_ == ip->id &&
-       drag_point_index_ == static_cast<int>(ip->points.size()) - 1)
-          ? cursor_pos_ * static_cast<int>(scalar_)
-          : qt_adapter::ToQPoint(ip->points.back()) * scalar_;
-  painter.drawLine(first, last_pt);
+  painter.drawLine(DisplayPoint(*ip, 0), DisplayPoint(*ip, n - 1));
 }
