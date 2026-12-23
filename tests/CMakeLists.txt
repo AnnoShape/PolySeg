@@ -79,6 +79,19 @@ target_include_directories(labelstore_tests PRIVATE
 
 add_test(NAME labelstore_unit_tests COMMAND labelstore_tests)
 
+# Atomic write helper: QtCore only.
+add_executable(atomicfile_tests
+    atomicfile_test.cpp
+)
+
+target_link_libraries(atomicfile_tests PRIVATE gtest_main atomicfile)
+
+target_include_directories(atomicfile_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME atomicfile_unit_tests COMMAND atomicfile_tests)
+
 find_package(Qt6 COMPONENTS Test REQUIRED)
 
 add_executable(polygoncanvas_tests
