@@ -234,6 +234,13 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
 }
 
 
+TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  AIModelSettingsTab tab(config, "/tmp/project");
+  ExpectRoundTrip(tab, config);
+}
+
 TEST(AIModelSettingsTabTest, RoundTripKeepsDefaultConfig)
 {
   ProjectConfig config;
@@ -241,6 +248,21 @@ TEST(AIModelSettingsTabTest, RoundTripKeepsDefaultConfig)
   ExpectRoundTrip(tab, config);
 }
 
+
+TEST(AIModelSettingsTabTest, LoadShowsConfigValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  AIModelSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+
+  EXPECT_TRUE(Child<QCheckBox>(&tab, "plugin_enabled_checkbox_")->isChecked());
+  EXPECT_EQ(Child<QLineEdit>(&tab, "plugin_command_edit_")->text(), "python3");
+  EXPECT_EQ(Child<QTableWidget>(&tab, "plugin_settings_table_")->rowCount(), 2);
+  EXPECT_EQ(Child<QTableWidget>(&tab, "model_versions_table_")->rowCount(), 2);
+  EXPECT_EQ(Child<QSlider>(&tab, "train_ratio_slider_")->value(), 57);
+  EXPECT_EQ(Child<QSlider>(&tab, "val_ratio_slider_")->value(), 29);
+  EXPECT_EQ(Child<QSlider>(&tab, "test_ratio_slider_")->value(), 14);
+}
 
 TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
 {
@@ -347,6 +369,35 @@ TEST(ShortcutsSettingsTabTest, SaveAndLoadRoundTripThroughSettings)
 // Dialogs
 
 
+
+TEST(SettingsDialogTest, ConstructionDoesNotChangeConfig)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  const QJsonObject before = ConfigJson(config);
+  SettingsDialog dialog(config, "/tmp/project");
+
+  EXPECT_EQ(Child<QTabWidget>(&dialog, "tab_widget_")->count(), 4);
+  EXPECT_EQ(dialog.GetShortcutsTabIndex(), 3);
+  ProjectConfig result = dialog.GetConfig();
+  EXPECT_EQ(ConfigJson(result), before);
+}
+
+TEST(SettingsDialogTest, SaveWithoutEditsKeepsConfig)
+{
+  QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+  ProjectConfig config = MakeNonDefaultConfig();
+  const QJsonObject before = ConfigJson(config);
+  SettingsDialog dialog(config, "/tmp/project");
+  QSignalSpy shortcuts_spy(&dialog, &SettingsDialog::ShortcutsChanged);
+
+  Child<QPushButton>(&dialog, "save_button_")->click();
+
+  EXPECT_EQ(dialog.result(), QDialog::Accepted);
+  EXPECT_EQ(shortcuts_spy.count(), 1);
+  ProjectConfig result = dialog.GetConfig();
+  EXPECT_EQ(ConfigJson(result), before);
+  QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+}
 
 TEST(SettingsDialogTest, SetCurrentTabIgnoresInvalidIndex)
 {

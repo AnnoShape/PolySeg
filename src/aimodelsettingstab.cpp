@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTextEdit>
 #include <QVBoxLayout>
 
@@ -74,14 +75,21 @@ void AIModelSettingsTab::LoadFromConfig(const ProjectConfig& config)
   // Populate plugin settings table
   PopulatePluginSettingsTable();
 
-  // Dataset Splits
-  const SplitConfig& split_cfg = config.GetSplitConfig();
+  // Dataset Splits. Copy the values: the change handlers below write into config_, which is
+  // usually the same object as config. Ratios are rounded, not truncated: 0.29 * 100 is
+  // 28.999..., which would lose one percent on every load/save.
+  const SplitConfig split_cfg = config.GetSplitConfig();
   ui_->splits_enabled_checkbox_->setChecked(split_cfg.enabled);
-  ui_->train_ratio_slider_->setValue(static_cast<int>(split_cfg.target_train_ratio * 100));
-  ui_->val_ratio_slider_->setValue(static_cast<int>(split_cfg.target_val_ratio * 100));
-  ui_->test_ratio_slider_->setValue(static_cast<int>(split_cfg.target_test_ratio * 100));
+  {
+    const QSignalBlocker block_train(ui_->train_ratio_slider_);
+    const QSignalBlocker block_val(ui_->val_ratio_slider_);
+    const QSignalBlocker block_test(ui_->test_ratio_slider_);
+    ui_->train_ratio_slider_->setValue(qRound(split_cfg.target_train_ratio * 100));
+    ui_->val_ratio_slider_->setValue(qRound(split_cfg.target_val_ratio * 100));
+    ui_->test_ratio_slider_->setValue(qRound(split_cfg.target_test_ratio * 100));
+  }
   ui_->salt_edit_->setText(split_cfg.hash_salt);
-  OnSplitRatioChanged();  // Update labels
+  OnSplitRatioChanged();  // Update labels and config_ from the loaded sliders
   UpdateSplitStatistics();
 
   // Model Versions
