@@ -71,6 +71,13 @@
     <addaction name="actionZoomIn"/>
     <addaction name="actionZoomOut"/>
     <addaction name="actionResetZoom"/>
+    <addaction name="actionFitToWindow"/>
+    <addaction name="separator"/>
+    <addaction name="actionHidePolygons"/>
+    <addaction name="actionFillPolygons"/>
+    <addaction name="actionFillOpacity"/>
+    <addaction name="actionOutlinesOnly"/>
+    <addaction name="actionCurrentClassOnly"/>
     <addaction name="separator"/>
     <addaction name="actionSnapToEdges"/>
     <addaction name="actionEdgeMapOnly"/>
@@ -246,6 +253,81 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+0</string>
+   </property>
+  </action>
+  <action name="actionFitToWindow">
+   <property name="text">
+    <string>Fit to Window</string>
+   </property>
+   <property name="toolTip">
+    <string>Zoom so that the whole image fits the window</string>
+   </property>
+   <property name="shortcut">
+    <string>F</string>
+   </property>
+  </action>
+  <action name="actionHidePolygons">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Hide Polygons</string>
+   </property>
+   <property name="toolTip">
+    <string>Hide all completed polygons (they cannot be selected while hidden)</string>
+   </property>
+   <property name="shortcut">
+    <string>H</string>
+   </property>
+  </action>
+  <action name="actionFillPolygons">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Fill Polygons</string>
+   </property>
+   <property name="toolTip">
+    <string>Fill polygons with their class color</string>
+   </property>
+   <property name="shortcut">
+    <string>Shift+F</string>
+   </property>
+  </action>
+  <action name="actionFillOpacity">
+   <property name="text">
+    <string>Fill Opacity...</string>
+   </property>
+   <property name="toolTip">
+    <string>Set the opacity of the polygon fill</string>
+   </property>
+  </action>
+  <action name="actionOutlinesOnly">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Outlines Only</string>
+   </property>
+   <property name="toolTip">
+    <string>Hide vertex markers of polygons that are not selected</string>
+   </property>
+   <property name="shortcut">
+    <string>O</string>
+   </property>
+  </action>
+  <action name="actionCurrentClassOnly">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Current Class Only</string>
+   </property>
+   <property name="toolTip">
+    <string>Show only polygons of the current class</string>
+   </property>
+   <property name="shortcut">
+    <string>C</string>
    </property>
   </action>
   <action name="actionAddClass">

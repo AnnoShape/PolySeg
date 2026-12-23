@@ -36,6 +36,7 @@ class MainWindow : public QMainWindow
   void Increase();
   void Decrease();
   void ResetZoom();
+  void ChangeFillOpacity();
 
   void OnClassSelected(int index);
   void NextClass();

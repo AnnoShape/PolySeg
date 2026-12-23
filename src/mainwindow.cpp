@@ -113,6 +113,21 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionZoomIn, &QAction::triggered, this, &MainWindow::Increase);
   connect(ui->actionZoomOut, &QAction::triggered, this, &MainWindow::Decrease);
   connect(ui->actionResetZoom, &QAction::triggered, this, &MainWindow::ResetZoom);
+  connect(ui->actionFitToWindow, &QAction::triggered, ui->label, &PolygonCanvas::FitToWindow);
+  connect(ui->label, &PolygonCanvas::ZoomChanged, this, [this](double scale) {
+    statusBar()->showMessage(QString("Zoom %1%").arg(qRound(scale * 100.0)), 2000);
+  });
+
+  // Polygon display toggles
+  connect(ui->actionHidePolygons, &QAction::toggled, ui->label, &PolygonCanvas::SetPolygonsHidden);
+  connect(ui->actionFillPolygons, &QAction::toggled, ui->label, &PolygonCanvas::SetFillPolygons);
+  connect(ui->actionOutlinesOnly, &QAction::toggled, ui->label, &PolygonCanvas::SetOutlinesOnly);
+  connect(ui->actionCurrentClassOnly, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetCurrentClassOnly);
+  connect(ui->actionFillOpacity, &QAction::triggered, this, &MainWindow::ChangeFillOpacity);
+  ui->label->SetFillOpacity(
+      QSettings("PolySeg", "PolySeg").value("View/fillOpacity", ui->label->GetFillOpacity())
+          .toDouble());
 
   connect(ui->actionSnapToEdges, &QAction::toggled, ui->label,
           &PolygonCanvas::SetSnapToEdges);
@@ -309,8 +324,7 @@ void MainWindow::Load()
   }
 
   auto pixmap = QPixmap(filename);
-  ui->label->setPixmap(pixmap, filename);
-  ui->label->setFixedSize(pixmap.size());
+  ui->label->setPixmap(pixmap, filename);  // the canvas sizes itself for the current zoom
   current_image_path_ = filename;
 }
 
@@ -327,6 +341,18 @@ void MainWindow::Decrease()
 void MainWindow::ResetZoom()
 {
   ui->label->ResetZoom();
+}
+
+void MainWindow::ChangeFillOpacity()
+{
+  bool ok = false;
+  const int percent = QInputDialog::getInt(this, "Fill Opacity", "Polygon fill opacity (%):",
+                                           qRound(ui->label->GetFillOpacity() * 100.0), 0, 100,
+                                           5, &ok);
+  if (!ok) return;
+  ui->label->SetFillOpacity(percent / 100.0);
+  QSettings("PolySeg", "PolySeg").setValue("View/fillOpacity", ui->label->GetFillOpacity());
+  if (!ui->actionFillPolygons->isChecked()) ui->actionFillPolygons->setChecked(true);
 }
 
 void MainWindow::OnClassSelected(int index)
@@ -1777,9 +1803,16 @@ void MainWindow::ShowKeyboardShortcuts()
 
 <h3>View</h3>
 <table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>+</b></td><td>Zoom In</td></tr>
-<tr><td><b>-</b></td><td>Zoom Out</td></tr>
+<tr><td width='30%'><b>Ctrl+Wheel</b></td><td>Zoom to cursor</td></tr>
+<tr><td><b>Ctrl+=</b></td><td>Zoom In</td></tr>
+<tr><td><b>Ctrl+-</b></td><td>Zoom Out</td></tr>
 <tr><td><b>Ctrl+0</b></td><td>Reset Zoom</td></tr>
+<tr><td><b>F</b></td><td>Fit to Window</td></tr>
+<tr><td><b>Space+Drag / Middle Drag</b></td><td>Pan</td></tr>
+<tr><td><b>H</b></td><td>Hide/show all polygons</td></tr>
+<tr><td><b>Shift+F</b></td><td>Fill polygons (opacity in View menu)</td></tr>
+<tr><td><b>O</b></td><td>Outlines only (hide vertices of unselected polygons)</td></tr>
+<tr><td><b>C</b></td><td>Show current class only</td></tr>
 </table>
 
 <h3>Edge Assist (thermal images)</h3>
@@ -1918,6 +1951,11 @@ void MainWindow::ApplyShortcuts()
   action_map["Zoom In"] = ui->actionZoomIn;
   action_map["Zoom Out"] = ui->actionZoomOut;
   action_map["Reset Zoom"] = ui->actionResetZoom;
+  action_map["Fit to Window"] = ui->actionFitToWindow;
+  action_map["Hide Polygons"] = ui->actionHidePolygons;
+  action_map["Fill Polygons"] = ui->actionFillPolygons;
+  action_map["Outlines Only"] = ui->actionOutlinesOnly;
+  action_map["Current Class Only"] = ui->actionCurrentClassOnly;
   action_map["Next Class"] = ui->actionNextClass;
   action_map["Previous Class"] = ui->actionPreviousClass;
   action_map["Next Image"] = ui->actionNextImage;
@@ -2300,8 +2338,7 @@ void MainWindow::ImportDataAsImage()
     current_artifact_id_ = project_core_.AddArtifact(std::move(art));
     project_core_.SetCurrentArtifact(current_artifact_id_);
     const auto* stored_art = project_core_.GetArtifact(current_artifact_id_);
-    ui->label->LoadArtifact(*stored_art);
-    ui->label->setFixedSize(QSize(stored_art->width(), stored_art->height()));
+    ui->label->LoadArtifact(*stored_art);  // the canvas sizes itself for the current zoom
     ui->label->SetAnnotationSet(&project_core_.GetAnnotations(current_artifact_id_));
     ui->label->SetClassColors(BuildClassColorTable());
     current_image_path_ = temp_path;
