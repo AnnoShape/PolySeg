@@ -152,7 +152,7 @@ class PolygonCanvas : public QLabel
   // re-render the overlay on every step.
   static float QuantizedOverlayScale(float scale);
 
-  static constexpr int POINT_SELECT_TOLERANCE = 5;
+  static constexpr int POINT_SELECT_TOLERANCE = 8;
   // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.
   // Kept below the platform drag distance so small vertex adjustments remain possible.
   static constexpr int DRAG_START_DISTANCE = 3;
