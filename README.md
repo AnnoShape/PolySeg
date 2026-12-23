@@ -502,6 +502,12 @@ python3 ./plugins/model_plugin.py detect \
 - `x = pixel_x / image_width`
 - `y = pixel_y / image_height`
 
+Positions use the pixel-edge convention described in [Annotation Format](#annotation-format)
+(the right image edge is `1.0`, the centre of pixel `i` is `(i + 0.5) / image_width`). Values are
+used as floats; PolySeg does not round them to whole pixels. Values outside `[0, 1]` are clamped
+to the image edge, non-finite points are dropped, and a detection with a coordinate beyond
+`2^20` pixels is skipped as a whole.
+
 **Error:**
 ```json
 {
@@ -941,7 +947,23 @@ Exported `.txt` files (in `labels/` folder):
 class_id x1 y1 x2 y2 x3 y3 ...
 ```
 
-All coordinates normalized to `[0.0, 1.0]` range.
+All coordinates normalized to `[0.0, 1.0]` range, written with 6 decimals.
+
+**Coordinate convention (pixel edges, continuous):** pixel `(i, j)` covers the square
+`[i, i+1) x [j, j+1)`, so its top-left corner is `(i, j)` and its centre is `(i+0.5, j+0.5)`.
+An image of width `w` and height `h` spans `x` in `[0, w]` and `y` in `[0, h]`, and
+normalized coordinates are `x / w` and `y / h`:
+
+| Image position | Normalized |
+|----------------|------------|
+| left / top image edge (`x = 0`) | `0.0` |
+| centre of the first pixel (`x = 0.5`) | `0.5 / w` |
+| centre of the last pixel (`x = w - 0.5`) | `1 - 0.5 / w` |
+| right / bottom image edge (`x = w`) | `1.0` |
+
+Coordinates are not rounded to whole pixels: a click at zoom > 1 and plugin results keep their
+sub-pixel position. Loading a label file and saving it again reproduces it exactly (6 decimals),
+including files written by earlier PolySeg versions.
 
 **Example:**
 ```
