@@ -5,6 +5,7 @@
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
+#include <QSize>
 #include <QString>
 #include <QVector>
 
@@ -86,6 +87,9 @@ class EdgeAssist
   // Isotherms of the image region `roi` rendered at `scale` (not cached); the result is
   // roi.size() * scale pixels with roi.topLeft() at (0, 0).
   QImage RenderIsotherms(const QRect& roi, float scale);
+  // Scale at which the isotherm overlay of an image is rendered for display zoom `zoom`: the
+  // zoom itself, capped so that the overlay's long side stays within `max_long_side` pixels.
+  static float OverlayRenderScale(const QSize& image_size, float zoom, int max_long_side);
 
   // Effective (scaled) pixel parameters for the current image. The smoothing
   // sigma is capped at MAX_EFFECTIVE_SIGMA so a large image cannot make the blur
