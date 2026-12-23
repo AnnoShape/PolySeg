@@ -74,6 +74,7 @@ add_executable(edgefit_tests
 )
 
 target_link_libraries(edgefit_tests PRIVATE gtest_main edgefit segcore)
+target_compile_options(edgefit_tests PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 
 target_include_directories(edgefit_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include

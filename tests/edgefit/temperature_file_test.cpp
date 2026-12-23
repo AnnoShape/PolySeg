@@ -330,7 +330,8 @@ INSTANTIATE_TEST_SUITE_P(
                       ShapeCase{"Irregular", "1 2 3 4\n5 6\n", 3, 2, 3, 2},
                       // A file that is exactly H x W keeps its own shape (rows x cols as written).
                       ShapeCase{"ExactTranspose", "1 2\n3 4\n5 6\n", 3, 2, 2, 3}),
-    [](const ::testing::TestParamInfo<ShapeCase>& info) { return std::string(info.param.name); });
+    [](const ::testing::TestParamInfo<ShapeCase>& case_info)
+    { return std::string(case_info.param.name); });
 
 TEST(TemperatureFileTest, NoDataFilledFromNearestValidCell)
 {

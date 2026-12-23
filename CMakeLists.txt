@@ -326,6 +326,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         -Woverloaded-virtual
         -Wnull-dereference
         -Wdouble-promotion
+        -Wfloat-conversion
         -Wformat=2
         -Wimplicit-fallthrough
     )
