@@ -1,11 +1,13 @@
 #include "projectsettingstab.h"
 
 #include <QColorDialog>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
@@ -13,7 +15,9 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalBlocker>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "classguidelines.h"
@@ -23,20 +27,13 @@
 namespace
 {
 
-constexpr int kTooltipImageWidth = 160;
 constexpr int kThumbnailSize = 96;
 
-// Rich text tooltip with the guideline of `pc`.
-QString GuidelineTooltip(const QString& project_dir, const ProjectClass& pc)
+// Configured key of the guideline window (Shortcuts settings, default F2).
+QString GuidelineShortcutText()
 {
-  QStringList images;
-  for (const QString& relative : pc.example_images)
-  {
-    const QString path = classguidelines::ResolveExampleImage(project_dir, relative);
-    if (!path.isEmpty())
-      images.append(path);
-  }
-  return classguidelines::BuildGuidelineHtml(pc.name, pc.description, images, kTooltipImageWidth);
+  QSettings settings("PolySeg", "PolySeg");
+  return settings.value("Shortcuts/Class Guideline", "F2").toString();
 }
 
 }  // namespace
@@ -95,10 +92,8 @@ void ProjectSettingsTab::LoadFromConfig(const ProjectConfig& config)
     index_item->setTextAlignment(Qt::AlignCenter);
     ui_->classes_table_->setItem(i, 0, index_item);
 
-    // Name column (tooltip: the class guideline)
-    QTableWidgetItem* name_item = new QTableWidgetItem(pc.name);
-    name_item->setToolTip(GuidelineTooltip(project_dir_, pc));
-    ui_->classes_table_->setItem(i, 1, name_item);
+    // Name column
+    ui_->classes_table_->setItem(i, 1, new QTableWidgetItem(pc.name));
 
     // Color column
     QTableWidgetItem* color_item = new QTableWidgetItem("");
@@ -257,11 +252,14 @@ void ProjectSettingsTab::SetupGuidelineGroup()
 
   auto* info = new QLabel(
       QString("Describe what counts as the selected class and where its boundary is. Up to %1 "
-              "example images are copied into the project's %2/ folder. Press F2 while "
-              "annotating to show the guideline of the current class.")
+              "example images are copied into the project's %2/ folder. Press %3 while "
+              "annotating to show the guideline of the current class; hover a class name "
+              "above to preview it.")
           .arg(classguidelines::kMaxExampleImages)
-          .arg(classguidelines::kGuidelinesFolder),
+          .arg(classguidelines::kGuidelinesFolder)
+          .arg(GuidelineShortcutText()),
       guideline_group_);
+  info->setTextFormat(Qt::PlainText);
   info->setStyleSheet("color: gray; font-size: 10px;");
   info->setWordWrap(true);
   layout->addWidget(info);
@@ -285,6 +283,8 @@ void ProjectSettingsTab::SetupGuidelineGroup()
   buttons->addStretch();
   add_example_button_ = new QPushButton("Add Images...", guideline_group_);
   remove_example_button_ = new QPushButton("Remove Image", guideline_group_);
+  add_example_button_->setObjectName("guideline_add_button_");
+  remove_example_button_->setObjectName("guideline_remove_button_");
   buttons->addWidget(add_example_button_);
   buttons->addWidget(remove_example_button_);
   layout->addLayout(buttons);
@@ -292,6 +292,8 @@ void ProjectSettingsTab::SetupGuidelineGroup()
   ui_->content_layout_->insertWidget(ui_->content_layout_->indexOf(ui_->classes_group_) + 1,
                                      guideline_group_);
 
+  // Class name tooltips are built on hover: they decode the example images.
+  ui_->classes_table_->viewport()->installEventFilter(this);
   connect(ui_->classes_table_, &QTableWidget::itemSelectionChanged, this,
           &ProjectSettingsTab::OnClassRowChanged);
   connect(description_edit_, &QPlainTextEdit::textChanged, this,
@@ -308,6 +310,34 @@ void ProjectSettingsTab::SetupGuidelineGroup()
           });
 
   RefreshGuideline();
+}
+
+QString ProjectSettingsTab::ClassTooltip(int row) const
+{
+  const auto& classes = config_.GetClasses();
+  if (row < 0 || row >= classes.size())
+    return {};
+  const ProjectClass& pc = classes[row];
+  return classguidelines::BuildGuidelineHtml(
+      pc.name, pc.description,
+      classguidelines::ResolveExampleImages(project_dir_, pc.example_images),
+      classguidelines::kTooltipImageWidth);
+}
+
+bool ProjectSettingsTab::eventFilter(QObject* obj, QEvent* event)
+{
+  if (event->type() == QEvent::ToolTip && obj == ui_->classes_table_->viewport())
+  {
+    auto* help = static_cast<QHelpEvent*>(event);
+    const QModelIndex index = ui_->classes_table_->indexAt(help->pos());
+    if (index.isValid() && index.column() == 1)
+    {
+      QToolTip::showText(help->globalPos(), ClassTooltip(index.row()),
+                         ui_->classes_table_->viewport(), ui_->classes_table_->visualRect(index));
+      return true;
+    }
+  }
+  return BaseSettingsTab::eventFilter(obj, event);
 }
 
 ProjectClass* ProjectSettingsTab::SelectedClass()
@@ -353,7 +383,9 @@ void ProjectSettingsTab::RefreshGuideline()
     {
       const QString path = classguidelines::ResolveExampleImage(project_dir_, relative);
       auto* item = new QListWidgetItem(QFileInfo(relative).fileName(), example_list_);
-      item->setToolTip(path.isEmpty() ? relative + " (missing or outside the project)" : relative);
+      // Rich text with the path escaped: a hand-edited entry must not inject markup.
+      item->setToolTip("<p>" + relative.toHtmlEscaped() +
+                       (path.isEmpty() ? " (missing or outside the project)" : "") + "</p>");
       QPixmap pixmap(path);
       if (!pixmap.isNull())
       {
@@ -375,13 +407,6 @@ void ProjectSettingsTab::SetGuidelineDescription(const QString& description)
   if (pc == nullptr || pc->description == description)
     return;
   pc->description = description;
-  // Keep the class tooltip in sync without rebuilding the table (that would
-  // reset the cursor in the description editor).
-  const int row = ui_->classes_table_->currentRow();
-  if (QTableWidgetItem* item = ui_->classes_table_->item(row, 1))
-  {
-    item->setToolTip(GuidelineTooltip(project_dir_, *pc));
-  }
 }
 
 QStringList ProjectSettingsTab::AddExampleImages(const QStringList& paths)
@@ -414,9 +439,9 @@ QStringList ProjectSettingsTab::AddExampleImages(const QStringList& paths)
       pc->example_images.append(relative);
   }
 
-  const int row = ui_->classes_table_->currentRow();
-  LoadFromConfig(config_);  // Refresh table tooltips and the guideline widgets
-  SelectClassRow(row);
+  // Only the guideline widgets: LoadFromConfig would reset unsaved edits in
+  // the other fields of this tab.
+  RefreshGuideline();
   return errors;
 }
 
@@ -429,10 +454,7 @@ void ProjectSettingsTab::RemoveExampleImage(int index)
   // the dialog can still be cancelled, and the image may be a project image
   // that was referenced in place.
   pc->example_images.removeAt(index);
-
-  const int row = ui_->classes_table_->currentRow();
-  LoadFromConfig(config_);
-  SelectClassRow(row);
+  RefreshGuideline();
 }
 
 void ProjectSettingsTab::OnAddExampleImages()
@@ -446,7 +468,11 @@ void ProjectSettingsTab::OnAddExampleImages()
   const QStringList errors = AddExampleImages(paths);
   if (!errors.isEmpty())
   {
-    QMessageBox::warning(this, "Add Example Images", errors.join("\n"));
+    // Plain text: the messages contain file names.
+    QMessageBox box(QMessageBox::Warning, "Add Example Images", errors.join("\n"), QMessageBox::Ok,
+                    this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
   }
 }
 

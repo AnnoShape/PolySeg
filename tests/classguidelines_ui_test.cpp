@@ -7,13 +7,17 @@
 #include <QColor>
 #include <QFile>
 #include <QFileInfo>
+#include <QHelpEvent>
 #include <QImage>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTextDocument>
+#include <QToolTip>
 #include <QUrl>
 
 #include "classguidelines.h"
@@ -46,10 +50,9 @@ class ProjectSettingsTabGuidelineTest : public ::testing::Test
     return path;
   }
 
-  QString NameTooltip(ProjectSettingsTab& tab, int row) const
+  static QString NameTooltip(const ProjectSettingsTab& tab, int row)
   {
-    auto* table = tab.findChild<QTableWidget*>("classes_table_");
-    return table && table->item(row, 1) ? table->item(row, 1)->toolTip() : QString();
+    return tab.ClassTooltip(row);
   }
 
   QTemporaryDir project_;
@@ -230,6 +233,88 @@ TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowDecodesImagesAtDisplaySiz
   window.ShowClass(config_, project_.path(), leg->id);
   EXPECT_EQ(browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>().size(),
             QSize(1, 1));
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, SamePickTwiceUsesOneSlot)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  const QString image = MakeImage("a.png");
+  EXPECT_TRUE(tab.AddExampleImages({image}).isEmpty());
+  EXPECT_TRUE(tab.AddExampleImages({image}).isEmpty());
+  EXPECT_EQ(config_.GetClasses()[0].example_images.size(), 1);
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, AddKeepsUnsavedEditsOfOtherFields)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  auto* name_edit = tab.findChild<QLineEdit*>("project_name_edit_");
+  ASSERT_NE(name_edit, nullptr);
+  name_edit->setText("Edited, not saved yet");
+
+  ASSERT_TRUE(tab.AddExampleImages({MakeImage("a.png")}).isEmpty());
+  tab.RemoveExampleImage(0);
+  EXPECT_EQ(name_edit->text(), "Edited, not saved yet");
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, EntriesAreEscapedInTooltips)
+{
+  ProjectClass* leg = config_.GetClass(config_.GetClasses()[0].id);
+  leg->name = "<img src=x>";
+  leg->example_images = {"<img src=\"/etc/x.png\">.png"};
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+
+  auto* list = tab.findChild<QListWidget*>("guideline_example_list_");
+  ASSERT_NE(list, nullptr);
+  ASSERT_EQ(list->count(), 1);
+  const QString tip = list->item(0)->toolTip();
+  EXPECT_TRUE(tip.contains("&lt;img src=&quot;/etc/x.png&quot;&gt;.png")) << tip.toStdString();
+  EXPECT_FALSE(tip.contains("<img"));
+  EXPECT_FALSE(NameTooltip(tab, 0).contains("<img"));
+  EXPECT_TRUE(NameTooltip(tab, 0).contains("&lt;img src=x&gt;"));
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, MoreThanMaxImagesFromProjectFileDisableAdd)
+{
+  // A hand-edited project may list more images than the limit: all are kept
+  // and shown, adding more is disabled.
+  ProjectClass* leg = config_.GetClass(config_.GetClasses()[0].id);
+  for (int i = 0; i < classguidelines::kMaxExampleImages + 2; ++i)
+    leg->example_images.append(QString("%1.png").arg(i));
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+
+  auto* add = tab.findChild<QPushButton*>("guideline_add_button_");
+  ASSERT_NE(add, nullptr);
+  EXPECT_FALSE(add->isEnabled());
+  EXPECT_EQ(tab.findChild<QListWidget*>("guideline_example_list_")->count(),
+            classguidelines::kMaxExampleImages + 2);
+  EXPECT_EQ(tab.AddExampleImages({MakeImage("x.png")}).size(), 1);
+  EXPECT_EQ(leg->example_images.size(), classguidelines::kMaxExampleImages + 2);
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, ClassNameTooltipIsBuiltOnHover)
+{
+  config_.GetClass(config_.GetClasses()[1].id)->description = "Upper limb";
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.resize(800, 900);
+  tab.show();
+  auto* table = tab.findChild<QTableWidget*>("classes_table_");
+  ASSERT_NE(table, nullptr);
+  EXPECT_TRUE(table->item(1, 1)->toolTip().isEmpty());
+
+  const QPoint pos = table->visualItemRect(table->item(1, 1)).center();
+  QHelpEvent event(QEvent::ToolTip, pos, table->viewport()->mapToGlobal(pos));
+  QApplication::sendEvent(table->viewport(), &event);
+  EXPECT_TRUE(QToolTip::text().contains("Upper limb")) << QToolTip::text().toStdString();
+  QToolTip::hideText();
 }
 
 int main(int argc, char** argv)

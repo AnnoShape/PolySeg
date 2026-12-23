@@ -295,5 +295,6 @@ target_include_directories(classguidelines_ui_tests PRIVATE
 add_test(NAME classguidelines_ui_unit_tests COMMAND classguidelines_ui_tests)
 
 set_tests_properties(classguidelines_ui_unit_tests PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
+    TIMEOUT 60
 )

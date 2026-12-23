@@ -45,6 +45,11 @@ class ProjectSettingsTab : public BaseSettingsTab
   QStringList AddExampleImages(const QStringList& paths);
   void RemoveExampleImage(int index);
   void SetGuidelineDescription(const QString& description);
+  // Rich text guideline shown when hovering the class name in table row `row`.
+  QString ClassTooltip(int row) const;
+
+ protected:
+  bool eventFilter(QObject* obj, QEvent* event) override;
 
  signals:
   void classesChanged();
