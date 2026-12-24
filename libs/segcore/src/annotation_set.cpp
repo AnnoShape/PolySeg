@@ -203,6 +203,13 @@ void AnnotationSet::ReplacePoints(const std::vector<PointsUpdate>& updates)
     {
       continue;
     }
+    // Same invariant as RemovePoint: a committed polygon keeps at least kMinPolygonPoints
+    // vertices, otherwise the serializer would drop it silently.
+    const bool committed = !(has_in_progress_ && in_progress_.id == u.id);
+    if (committed && static_cast<int>(u.points.size()) < kMinPolygonPoints)
+    {
+      continue;
+    }
     before.push_back({u.id, seg->points});
     after.push_back(u);
   }

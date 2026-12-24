@@ -140,6 +140,73 @@ TEST_F(AnnotationSetTest, LoadSegmentsIsNotUndoable)
   EXPECT_FALSE(set_.CanUndo());
 }
 
+TEST_F(AnnotationSetTest, LoadSegmentsReplacesStateAndClearsHistory)
+{
+  SegmentId old_id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(old_id);
+  SegmentId drawing = set_.BeginSegment(1);
+  set_.AddPoint(drawing, {1, 1});
+  ASSERT_TRUE(set_.CanUndo());
+
+  Segment loaded;
+  loaded.class_id = 4;
+  loaded.points = {{20, 20}, {30, 20}, {25, 30}};
+  set_.LoadSegments({loaded});
+
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 4);
+  EXPECT_EQ(set_.GetSegment(old_id), nullptr);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+  EXPECT_FALSE(set_.GetSegments()[0].selected);
+  EXPECT_FALSE(set_.CanUndo());
+  EXPECT_FALSE(set_.CanRedo());
+}
+
+TEST_F(AnnotationSetTest, ReplacePointsUndoesAndRedoesAsOneStep)
+{
+  SegmentId a = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  SegmentId drawing = set_.BeginSegment(0);
+  set_.AddPoint(drawing, {1, 1});
+
+  set_.ReplacePoints({{a, {{0, 0}, {20, 0}, {10, 20}, {0, 20}}}, {drawing, {{2, 2}, {3, 3}}}});
+  ASSERT_EQ(set_.GetSegment(a)->points.size(), 4u);
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 2u);
+
+  set_.Undo();
+  EXPECT_EQ(set_.GetSegment(a)->points.size(), 3u);
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 1u);
+  EXPECT_EQ(set_.GetInProgress()->points[0].x, 1);
+
+  set_.Redo();
+  EXPECT_EQ(set_.GetSegment(a)->points.size(), 4u);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 2u);
+}
+
+TEST_F(AnnotationSetTest, ReplacePointsSkipsNoOpUnknownAndDegenerateUpdates)
+{
+  SegmentId a = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});  // the only undo step
+
+  set_.ReplacePoints({{a, {{0, 0}, {10, 0}, {5, 10}}}});        // identical
+  set_.ReplacePoints({{a + 100, {{0, 0}, {1, 0}, {0, 1}}}});    // unknown id
+  set_.ReplacePoints({{a, {{0, 0}, {10, 0}}}});                 // would leave 2 points
+  EXPECT_EQ(set_.GetSegment(a)->points.size(), 3u);
+
+  set_.Undo();  // undoes the AddSegment, not a ReplacePoints
+  EXPECT_EQ(set_.GetSegment(a), nullptr);
+}
+
+TEST_F(AnnotationSetTest, RedoKeepsSelectionConsistent)
+{
+  SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  set_.DeleteSegment(id);
+  set_.Undo();
+  set_.Redo();
+  EXPECT_EQ(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+}
+
 TEST_F(AnnotationSetTest, AddSegmentKeepsInProgressAndUndoesInOneStep)
 {
   SegmentId drawing = set_.BeginSegment(0);

@@ -26,7 +26,8 @@ class IAnnotationSet
   virtual void MovePoint(SegmentId id, int index, Point2D new_pos) = 0;
   virtual void RemovePoint(SegmentId id, int index) = 0;
   // Replaces the point lists of one or more segments (committed or in progress)
-  // as a single undoable step.
+  // as a single undoable step. Updates that would leave a committed segment with
+  // fewer than kMinPolygonPoints vertices, and updates for unknown ids, are skipped.
   virtual void ReplacePoints(const std::vector<PointsUpdate>& updates) = 0;
   virtual bool CommitSegment(SegmentId id) = 0;
   // Adds a complete polygon as a single undoable step without touching the
