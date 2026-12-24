@@ -916,7 +916,7 @@ QPoint PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
   {
     return drag_target_ * scalar_;
   }
-  return qt_adapter::ToQPoint(seg.points[static_cast<size_t>(index)]) * scalar_;
+  return DisplayPoint(seg, index);
 }
 
 void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
@@ -955,8 +955,7 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     if (snap_highlight_segment_id_ == seg.id && snap_highlight_point_index_ >= 0
         && snap_highlight_point_index_ < static_cast<int>(seg.points.size()))
     {
-      QPoint sp = qt_adapter::ToQPoint(
-          seg.points[static_cast<size_t>(snap_highlight_point_index_)]) * scalar_;
+      QPoint sp = DisplayPoint(seg, snap_highlight_point_index_);
       painter.setPen(QPen(Qt::yellow, 2));
       painter.setBrush(Qt::NoBrush);
       painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -965,8 +964,7 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     if (ctrl_delete_segment_id_ == seg.id && ctrl_delete_point_index_ >= 0
         && ctrl_delete_point_index_ < static_cast<int>(seg.points.size()))
     {
-      QPoint sp = qt_adapter::ToQPoint(
-          seg.points[static_cast<size_t>(ctrl_delete_point_index_)]) * scalar_;
+      QPoint sp = DisplayPoint(seg, ctrl_delete_point_index_);
       painter.setPen(QPen(Qt::red, 2));
       painter.setBrush(Qt::NoBrush);
       painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -979,10 +977,8 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     {
       painter.setPen(QPen(QColor(0, 200, 0), 2));
       painter.setBrush(Qt::NoBrush);
-      QPoint pa = qt_adapter::ToQPoint(
-          seg.points[static_cast<size_t>(ctrl_insert_point_a_)]) * scalar_;
-      QPoint pb = qt_adapter::ToQPoint(
-          seg.points[static_cast<size_t>(ctrl_insert_point_b_)]) * scalar_;
+      QPoint pa = DisplayPoint(seg, ctrl_insert_point_a_);
+      QPoint pb = DisplayPoint(seg, ctrl_insert_point_b_);
       painter.drawEllipse(pa, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
       painter.drawEllipse(pb, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
     }
@@ -1019,8 +1015,7 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
   if (snap_highlight_segment_id_ == ip->id && snap_highlight_point_index_ >= 0
       && snap_highlight_point_index_ < static_cast<int>(ip->points.size()))
   {
-    QPoint sp = qt_adapter::ToQPoint(
-        ip->points[static_cast<size_t>(snap_highlight_point_index_)]) * scalar_;
+    QPoint sp = DisplayPoint(*ip, snap_highlight_point_index_);
     painter.setPen(QPen(Qt::yellow, 2));
     painter.setBrush(Qt::NoBrush);
     painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
@@ -1029,8 +1024,7 @@ void PolygonCanvas::DrawInProgressSegment(QPainter& painter)
   if (ctrl_delete_segment_id_ == ip->id && ctrl_delete_point_index_ >= 0
       && ctrl_delete_point_index_ < static_cast<int>(ip->points.size()))
   {
-    QPoint sp = qt_adapter::ToQPoint(
-        ip->points[static_cast<size_t>(ctrl_delete_point_index_)]) * scalar_;
+    QPoint sp = DisplayPoint(*ip, ctrl_delete_point_index_);
     painter.setPen(QPen(Qt::red, 2));
     painter.setBrush(Qt::NoBrush);
     painter.drawEllipse(sp, POINT_DRAW_SIZE + 3, POINT_DRAW_SIZE + 3);
