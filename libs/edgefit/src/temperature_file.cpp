@@ -13,6 +13,9 @@ namespace edgefit
 namespace
 {
 
+// Largest accepted value in a "width height" header row.
+constexpr float kMaxHeaderDimension = 1.0e6f;
+
 enum class TokenStatus
 {
   kOk,
@@ -42,7 +45,12 @@ TokenStatus ParseValue(const std::string& token, float* out)
   const char* begin = token.data();
   const char* end = token.data() + token.size();
   if (*begin == '+')
+  {
+    // from_chars rejects a leading '+'; skip one, but not in front of another sign ("+-5").
     ++begin;
+    if (begin == end || *begin == '+' || *begin == '-')
+      return TokenStatus::kInvalid;
+  }
   double v = 0.0;
   auto [ptr, ec] = std::from_chars(begin, end, v);
   if (ptr != end)
@@ -178,6 +186,28 @@ LineKind ParseNumericLine(std::string line, bool comma_decimal, std::vector<floa
   return non_finite ? LineKind::kNonFinite : LineKind::kNumeric;
 }
 
+// A "width height" header value: a whole number in [1, kMaxHeaderDimension]. Checked
+// before any cast to int, so huge values (1e30) cannot overflow.
+bool IsHeaderDimension(float v)
+{
+  return v >= 1.0f && v <= kMaxHeaderDimension && v == std::floor(v);
+}
+
+// The first column holds the row index 0..H-1 or 1..H and the rest is `width` wide.
+bool HasRowIndexColumn(const std::vector<std::vector<float>>& rows, int width)
+{
+  if (width <= 0 || rows.empty())
+    return false;
+  const size_t cols = static_cast<size_t>(width) + 1;
+  const float first = rows.front().empty() ? -1.0f : rows.front().front();
+  if (first != 0.0f && first != 1.0f)
+    return false;
+  for (size_t i = 0; i < rows.size(); ++i)
+    if (rows[i].size() != cols || rows[i].front() != first + static_cast<float>(i))
+      return false;
+  return true;
+}
+
 // Replaces NODATA cells by the lowest valid value and records how many there were.
 bool FillMissing(TemperatureMatrix* m, std::string* error)
 {
@@ -219,9 +249,13 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
     return TemperatureMatrix{};
   };
 
+  // A UTF-8 byte order mark would otherwise turn the first data row into text.
+  static const std::string kUtf8Bom = "\xEF\xBB\xBF";
+  const bool has_bom = text.compare(0, kUtf8Bom.size(), kUtf8Bom) == 0;
+
   std::vector<std::string> lines;
   {
-    std::istringstream is(text);
+    std::istringstream is(has_bom ? text.substr(kUtf8Bom.size()) : text);
     std::string line;
     while (std::getline(is, line))
     {
@@ -270,12 +304,14 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
                                [&](const auto& l, const auto& r) { return total(l) < total(r); });
   std::vector<std::vector<float>> rows = *best;
 
-  // Optional "width height" header row.
-  if (rows.size() > 1 && rows.front().size() == 2 && rows[1].size() > 2)
+  // Optional "width height" header row, followed by rows of any width other than two
+  // (two-column rows would make a data row indistinguishable from the header).
+  if (rows.size() > 1 && rows.front().size() == 2 && rows[1].size() != 2 &&
+      IsHeaderDimension(rows.front()[0]) && IsHeaderDimension(rows.front()[1]))
   {
     const int hw = static_cast<int>(rows.front()[0]);
     const int hh = static_cast<int>(rows.front()[1]);
-    if (hw > 0 && hh > 0 && static_cast<size_t>(hw) * hh == total(rows) - 2)
+    if (static_cast<size_t>(hw) * static_cast<size_t>(hh) == total(rows) - 2)
     {
       if (expected_width <= 0)
         expected_width = hw;
@@ -284,44 +320,42 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
       rows.erase(rows.begin());
     }
   }
-
   if (rows.empty())
     return fail("no numeric data found");
+
+  // Leading row-index column: only dropped when it really counts 0..H-1 or 1..H.
+  if (HasRowIndexColumn(rows, expected_width))
+    for (auto& r : rows)
+      r.erase(r.begin());
+
   const size_t cols = rows.front().size();
   const bool uniform =
       std::all_of(rows.begin(), rows.end(), [cols](const auto& r) { return r.size() == cols; });
-
-  if (uniform && cols > 1)
-  {
-    size_t skip = 0;
-    // Leading row-index column (W+1 values per row, first column = 0..H-1 or 1..H).
-    if (expected_width > 0 && cols == static_cast<size_t>(expected_width) + 1)
-      skip = 1;
-    result.width = static_cast<int>(cols - skip);
-    result.height = static_cast<int>(rows.size());
-    result.values.reserve(static_cast<size_t>(result.width) * result.height);
-    for (const auto& r : rows)
-      result.values.insert(result.values.end(), r.begin() + static_cast<std::ptrdiff_t>(skip),
-                           r.end());
-    if (!FillMissing(&result, error))
-      return TemperatureMatrix{};
-    return result;
-  }
-
   const size_t n = total(rows);
+
   if (expected_width > 0 && expected_height > 0 &&
-      n == static_cast<size_t>(expected_width) * expected_height)
+      n == static_cast<size_t>(expected_width) * static_cast<size_t>(expected_height))
   {
+    // Exact grid, flat list or rows wrapped at another width: reshape to the expected size.
     result.width = expected_width;
     result.height = expected_height;
-    for (const auto& r : rows)
-      result.values.insert(result.values.end(), r.begin(), r.end());
-    if (!FillMissing(&result, error))
-      return TemperatureMatrix{};
-    return result;
   }
-  return fail("numeric block has irregular rows (" + std::to_string(rows.size()) + " rows, " +
-              std::to_string(n) + " values)");
+  else if (uniform && cols > 1)
+  {
+    result.width = static_cast<int>(cols);
+    result.height = static_cast<int>(rows.size());
+  }
+  else
+  {
+    return fail("numeric block has irregular rows (" + std::to_string(rows.size()) + " rows, " +
+                std::to_string(n) + " values)");
+  }
+  result.values.reserve(n);
+  for (const auto& r : rows)
+    result.values.insert(result.values.end(), r.begin(), r.end());
+  if (!FillMissing(&result, error))
+    return TemperatureMatrix{};
+  return result;
 }
 
 TemperatureMatrix LoadTemperatureFile(const std::string& path, int expected_width,

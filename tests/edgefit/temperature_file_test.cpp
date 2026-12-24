@@ -203,6 +203,76 @@ TEST(TemperatureFileTest, AllNoDataRejected)
   EXPECT_FALSE(err.empty());
 }
 
+TEST(TemperatureFileTest, WrappedRowsReshapedToExpectedSize)
+{
+  // 6x2 matrix written four values per line.
+  std::string err;
+  auto m = ParseTemperatureText("1 2 3 4\n5 6 7 8\n9 10 11 12\n", 6, 2, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 6);
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[6], 7.0f);
+  EXPECT_FLOAT_EQ(m.values[11], 12.0f);
+}
+
+TEST(TemperatureFileTest, WidthHeightHeaderWithOneValuePerLine)
+{
+  std::string err;
+  auto m = ParseTemperatureText("2 3\n1\n2\n3\n4\n5\n6\n", 0, 0, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 2);
+  EXPECT_EQ(m.height, 3);
+  EXPECT_FLOAT_EQ(m.values[0], 1.0f);
+  EXPECT_FLOAT_EQ(m.values[5], 6.0f);
+}
+
+TEST(TemperatureFileTest, Utf8BomDoesNotDropFirstRow)
+{
+  std::string err;
+  auto m = ParseTemperatureText(
+      "\xEF\xBB\xBF"
+      "1 2\n3 4\n",
+      0, 0, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[0], 1.0f);
+}
+
+TEST(TemperatureFileTest, OneBasedRowIndexColumnIsDropped)
+{
+  auto m = ParseTemperatureText("1 20.0 21.0\n2 22.0 23.0\n", 2, 2);
+  ASSERT_TRUE(m.IsValid());
+  EXPECT_EQ(m.width, 2);
+  EXPECT_FLOAT_EQ(m.values[0], 20.0f);
+}
+
+TEST(TemperatureFileTest, FirstColumnThatIsNotAnIndexIsKept)
+{
+  // Width W+1 alone is not enough: the first column must count 0..H-1 or 1..H.
+  auto m = ParseTemperatureText("5 20.0 21.0\n9 22.0 23.0\n", 2, 2);
+  ASSERT_TRUE(m.IsValid());
+  EXPECT_EQ(m.width, 3);
+  EXPECT_FLOAT_EQ(m.values[0], 5.0f);
+}
+
+TEST(TemperatureFileTest, HugeHeaderValuesAreNotCast)
+{
+  std::string err;
+  EXPECT_FALSE(ParseTemperatureText("1e30 1e30\n1 2 3\n4 5\n", 0, 0, &err).IsValid());
+  EXPECT_FALSE(ParseTemperatureText("2.5 2\n1 2 3\n4 5\n", 0, 0, &err).IsValid());
+}
+
+TEST(TemperatureFileTest, DoubleSignRejected)
+{
+  std::string err;
+  EXPECT_FALSE(ParseTemperatureText("+-5\n", 1, 1, &err).IsValid());
+  EXPECT_FALSE(ParseTemperatureText("++5\n", 1, 1, &err).IsValid());
+  auto m = ParseTemperatureText("+5 -6\n", 2, 1);
+  ASSERT_TRUE(m.IsValid());
+  EXPECT_FLOAT_EQ(m.values[0], 5.0f);
+  EXPECT_FLOAT_EQ(m.values[1], -6.0f);
+}
+
 TEST(TemperatureFileTest, GrayMappingMatchesExport)
 {
   auto t = GrayToTemperature({0, 255, 51}, 10.0f, 35.0f);

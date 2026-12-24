@@ -29,15 +29,17 @@ struct TemperatureMatrix
 };
 
 // Parses a plain-text temperature matrix (camera TXT / ASC exports).
-// Tolerated: free-text header lines (e.g. "[Settings]" blocks), an optional
-// "width height" header row, separators space / tab / ';' / ',', decimal comma,
-// and a leading row-index column. Whether ',' is a decimal separator is decided once
-// for the whole file: a '.' anywhere makes ',' a separator; otherwise a ';' or tab,
-// or commas that only ever appear inside single numbers (e.g. one value per line),
-// make it decimal. Non-finite values (nan, inf) and values outside the float range
-// reject the file. The largest block of consecutive numeric rows
-// is used. If expected_width/height are given (> 0) and the block is a flat list
-// of exactly width*height numbers, it is reshaped accordingly.
+// Tolerated: a UTF-8 byte order mark, free-text header lines (e.g. "[Settings]"
+// blocks), an optional "width height" header row (whole numbers up to 1e6), separators
+// space / tab / ';' / ',', decimal comma, and a leading row-index column (dropped only
+// when it counts 0..H-1 or 1..H and the remaining width equals expected_width).
+// Whether ',' is a decimal separator is decided once for the whole file: a '.'
+// anywhere makes ',' a separator; otherwise a ';' or tab, or commas that only ever
+// appear inside single numbers (e.g. one value per line), make it decimal. Non-finite
+// values (nan, inf) and values outside the float range reject the file. The largest
+// block of consecutive numeric rows is used. If expected_width/height are given (> 0)
+// and the block holds exactly width*height numbers (one row per line, a flat list, or
+// rows wrapped at any other width), it is reshaped accordingly.
 TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_width = 0,
                                        int expected_height = 0, std::string* error = nullptr);
 
