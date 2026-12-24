@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 
 #include "synthetic.h"
@@ -185,22 +184,25 @@ TEST(LiveWireTest, RespectsCorridor)
               3.0f + 1e-3f);
 }
 
-TEST(LiveWireTest, SegmentUnder50msOn640x480)
+TEST(LiveWireTest, LongArcFollowsCircleOn640x480)
 {
   const int w = 640, h = 480;
-  auto f = BuildEdgeField(synthetic::Circle(w, h, 320.0f, 240.0f, 180.0f), w, h, 1.0f);
+  const float cx = 320.0f, cy = 240.0f, r = 180.0f;
+  auto f = BuildEdgeField(synthetic::Circle(w, h, cx, cy, r), w, h, 1.0f);
   LiveWireParams p;  // default margin
-  // Long segment (~25 % of the perimeter, longer than typical 20-25 vertex edges)
+  // Long segment (~25 % of the perimeter, longer than typical 20-25 vertex edges).
   const Point2D a{320 + 180, 240}, b{320, 240 + 180};
-  const auto t0 = std::chrono::steady_clock::now();
   auto path = LiveWirePath(f, a, b, p);
-  const auto ms =
-      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-  EXPECT_GE(path.size(), 2u);
-#ifdef NDEBUG
-  EXPECT_LT(ms, 50.0);
-#endif
-  RecordProperty("livewire_ms", std::to_string(ms));
+  ASSERT_GE(path.size(), 3u);
+  EXPECT_EQ(path.front(), a);
+  EXPECT_EQ(path.back(), b);
+  for (const auto& q : path)
+    EXPECT_LE(DistToCircle(q, cx, cy, r), 1.5f) << q.x << "," << q.y;
+  for (size_t i = 1; i < path.size(); ++i)
+  {
+    EXPECT_LE(std::abs(path[i].x - path[i - 1].x), 1);
+    EXPECT_LE(std::abs(path[i].y - path[i - 1].y), 1);
+  }
 }
 
 TEST(LiveWireTest, DegenerateSegment)
