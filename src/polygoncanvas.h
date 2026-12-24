@@ -84,7 +84,6 @@ class PolygonCanvas : public QLabel
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
-  bool IsLiveWireEnabled() const { return livewire_enabled_; }
 
  signals:
   void PolygonsChanged();
