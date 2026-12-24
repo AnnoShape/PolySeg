@@ -50,6 +50,7 @@
 #include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "settingsdialog.h"
+#include "navigationkeys.h"
 #include "unlabeledsearch.h"
 #include "ui_mainwindow.h"
 
@@ -276,22 +277,6 @@ QAction* MainWindow::NavigationActionFor(const QKeyEvent* key) const
   return nullptr;
 }
 
-bool MainWindow::IsNavigationKeyTarget(QObject* obj) const
-{
-  auto* widget = qobject_cast<QWidget*>(obj);
-  if (widget == nullptr || widget->window() != this) return false;
-  if (QApplication::activePopupWidget() != nullptr) return false;
-
-  // Leave keys to widgets that use arrows for text/value editing or menu navigation
-  return qobject_cast<QMenuBar*>(widget) == nullptr &&
-         qobject_cast<QLineEdit*>(widget) == nullptr &&
-         qobject_cast<QAbstractSpinBox*>(widget) == nullptr &&
-         qobject_cast<QTextEdit*>(widget) == nullptr &&
-         qobject_cast<QPlainTextEdit*>(widget) == nullptr &&
-         qobject_cast<QComboBox*>(widget) == nullptr &&
-         qobject_cast<QAbstractItemView*>(widget) == nullptr;
-}
-
 bool MainWindow::eventFilter(QObject* obj, QEvent* event)
 {
   // Qt first sends ShortcutOverride to the focus widget; accepting it here suppresses the
@@ -301,10 +286,22 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
   {
     auto* key = static_cast<QKeyEvent*>(event);
     QAction* action = NavigationActionFor(key);
-    if (action != nullptr && IsNavigationKeyTarget(obj))
+    const NavigationKeyRoute route =
+        action != nullptr ? RouteNavigationKey(obj, this) : NavigationKeyRoute::kIgnore;
+    if (route == NavigationKeyRoute::kWidget && event->type() == QEvent::ShortcutOverride)
+    {
+      // Accepting the override hands the key to the widget (text field, list, combo box)
+      // and keeps the QAction shortcut from switching images behind it
+      event->accept();
+      return false;
+    }
+    if (route == NavigationKeyRoute::kNavigate)
     {
       event->accept();
-      if (event->type() == QEvent::KeyPress)
+      // Holding Ctrl+L would rescan the label folder for every auto-repeat
+      const bool unlabeled_search =
+          action == ui->actionNextUnlabeled || action == ui->actionPreviousUnlabeled;
+      if (event->type() == QEvent::KeyPress && !(unlabeled_search && key->isAutoRepeat()))
       {
         action->trigger();
       }
