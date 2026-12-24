@@ -30,6 +30,11 @@ class IAnnotationSet
   // fewer than kMinPolygonPoints vertices, and updates for unknown ids, are skipped.
   virtual void ReplacePoints(const std::vector<PointsUpdate>& updates) = 0;
   virtual bool CommitSegment(SegmentId id) = 0;
+  // Commits the segment being drawn with final_points as its outline (e.g. a
+  // traced closing edge) in one undoable step: undo returns the in-progress
+  // segment with its points before the call. Returns false like CommitSegment,
+  // or if final_points has fewer than kMinPolygonPoints vertices.
+  virtual bool CommitSegmentWithPoints(SegmentId id, const std::vector<Point2D>& final_points) = 0;
   // Adds a complete polygon as a single undoable step without touching the
   // segment being drawn. Returns kInvalidSegmentId if points has fewer than
   // kMinPolygonPoints vertices.

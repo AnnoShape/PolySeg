@@ -124,7 +124,12 @@ class PolygonCanvas : public QLabel
   std::optional<QPointF> DrawingNormal(const QPoint& raw_pos) const;
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
   void AddDrawingPoint(const QPoint& pos, Qt::KeyboardModifiers modifiers);
-  void CloseLiveWireLoop();
+  // Commits the polygon being drawn (traced closing edge included in livewire
+  // mode) as one undo step and selects it. Returns false if it has < 3 points.
+  bool CommitInProgress();
+  // Points of ip with the livewire path from its last to its first vertex
+  // appended, or ip.points if livewire does not apply.
+  std::vector<segcore::Point2D> ClosedLiveWirePoints(const segcore::Segment& ip);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);

@@ -25,6 +25,8 @@ class MockAnnotationSet : public segcore::IAnnotationSet
   MOCK_METHOD(void, RemovePoint, (segcore::SegmentId, int), (override));
   MOCK_METHOD(void, ReplacePoints, (const std::vector<segcore::PointsUpdate>&), (override));
   MOCK_METHOD(bool, CommitSegment, (segcore::SegmentId), (override));
+  MOCK_METHOD(bool, CommitSegmentWithPoints,
+              (segcore::SegmentId, const std::vector<segcore::Point2D>&), (override));
   MOCK_METHOD(segcore::SegmentId, AddSegment, (int, const std::vector<segcore::Point2D>&),
               (override));
   MOCK_METHOD(void, LoadSegments, (const std::vector<segcore::Segment>&), (override));
@@ -475,4 +477,20 @@ TEST_F(PolygonCanvasGradientSnapTest, ToggleReportsStateInStatus)
   for (const auto& args : messages) texts << args.at(0).toString();
   EXPECT_TRUE(texts.filter("thermal edge: on").size() == 1) << texts.join('|').toStdString();
   EXPECT_TRUE(texts.filter("thermal edge: off").size() == 1) << texts.join('|').toStdString();
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewireCloseCommitsInOneStep)
+{
+  canvas_->SetLiveWireEnabled(true);
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{5, 5}, {35, 5}, {35, 15}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  // The closing edge is traced and committed with the polygon, not applied separately
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegmentWithPoints(segcore::SegmentId{1}, testing::_))
+      .WillOnce(testing::Return(true));
+  canvas_->FinishCurrentPolygon();
 }

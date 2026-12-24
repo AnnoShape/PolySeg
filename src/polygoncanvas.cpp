@@ -167,18 +167,8 @@ void PolygonCanvas::StartNewPolygon(int class_id, QColor color)
 void PolygonCanvas::FinishCurrentPolygon()
 {
   if (annotation_set_ == nullptr) return;
-  const segcore::Segment* ip = annotation_set_->GetInProgress();
-  if (ip != nullptr && static_cast<int>(ip->points.size()) >= 3)
+  if (CommitInProgress())
   {
-    CloseLiveWireLoop();
-    segcore::SegmentId committed_id = ip->id;
-    annotation_set_->CommitSegment(committed_id);
-    annotation_set_->SelectSegment(committed_id);
-    drawing_class_id_ = -1;
-    livewire_preview_.clear();
-    emit CurrentClassChanged(-1);
-    emit PolygonsChanged();
-    repaint();
     spdlog::info("Polygon finished and saved.");
   }
   else
@@ -329,19 +319,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   // Right click: commit in-progress if >= 3 points
   if (ev->button() == Qt::RightButton)
   {
-    const segcore::Segment* ip = annotation_set_->GetInProgress();
-    if (ip != nullptr && static_cast<int>(ip->points.size()) >= 3)
-    {
-      CloseLiveWireLoop();
-      segcore::SegmentId committed_id = ip->id;
-      annotation_set_->CommitSegment(committed_id);
-      annotation_set_->SelectSegment(committed_id);
-      drawing_class_id_ = -1;
-      livewire_preview_.clear();
-      emit CurrentClassChanged(-1);
-      emit PolygonsChanged();
-      repaint();
-    }
+    CommitInProgress();
     return;
   }
 
@@ -613,6 +591,8 @@ void PolygonCanvas::Undo()
   if (annotation_set_ == nullptr || !annotation_set_->CanUndo()) return;
   annotation_set_->Undo();
   emit PolygonsChanged();
+  // The in-progress polygon may have changed under the preview
+  UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
   repaint();
 }
 
@@ -621,6 +601,7 @@ void PolygonCanvas::Redo()
   if (annotation_set_ == nullptr || !annotation_set_->CanRedo()) return;
   annotation_set_->Redo();
   emit PolygonsChanged();
+  UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
   repaint();
 }
 
@@ -978,19 +959,37 @@ void PolygonCanvas::AddDrawingPoint(const QPoint& raw_pos, Qt::KeyboardModifiers
   }
 }
 
-void PolygonCanvas::CloseLiveWireLoop()
+std::vector<segcore::Point2D> PolygonCanvas::ClosedLiveWirePoints(const segcore::Segment& ip)
 {
-  if (!livewire_enabled_ || annotation_set_ == nullptr || !edge_assist_.HasImage()) return;
-  const segcore::Segment* ip = annotation_set_->GetInProgress();
-  if (ip == nullptr || ip->points.size() < 3) return;
-  const QPoint last = qt_adapter::ToQPoint(ip->points.back());
-  const QPoint first = qt_adapter::ToQPoint(ip->points.front());
-  if (last == first) return;
+  std::vector<segcore::Point2D> pts = ip.points;
+  if (!livewire_enabled_ || !edge_assist_.HasImage() || pts.size() < 3) return pts;
+  const QPoint last = qt_adapter::ToQPoint(pts.back());
+  const QPoint first = qt_adapter::ToQPoint(pts.front());
+  if (last == first) return pts;
   const QVector<QPoint> path = edge_assist_.LiveWire(last, first);
-  if (path.size() <= 2) return;
-  std::vector<segcore::Point2D> pts = ip->points;
   for (int i = 1; i + 1 < path.size(); ++i) pts.push_back(qt_adapter::FromQPoint(path[i]));
-  annotation_set_->ReplacePoints({{ip->id, pts}});
+  return pts;
+}
+
+bool PolygonCanvas::CommitInProgress()
+{
+  if (annotation_set_ == nullptr) return false;
+  const segcore::Segment* ip = annotation_set_->GetInProgress();
+  if (ip == nullptr || static_cast<int>(ip->points.size()) < 3) return false;
+  const segcore::SegmentId committed_id = ip->id;
+  // One undo step: Ctrl+Z after closing returns the polygon as it was before the close
+  const std::vector<segcore::Point2D> pts = ClosedLiveWirePoints(*ip);
+  const bool committed = pts.size() != ip->points.size()
+                             ? annotation_set_->CommitSegmentWithPoints(committed_id, pts)
+                             : annotation_set_->CommitSegment(committed_id);
+  if (!committed) return false;
+  annotation_set_->SelectSegment(committed_id);
+  drawing_class_id_ = -1;
+  livewire_preview_.clear();
+  emit CurrentClassChanged(-1);
+  emit PolygonsChanged();
+  repaint();
+  return true;
 }
 
 void PolygonCanvas::UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers)
