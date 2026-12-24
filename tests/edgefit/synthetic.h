@@ -8,7 +8,7 @@ namespace synthetic
 {
 
 constexpr float kBackground = 22.0f;  // degrees C
-constexpr float kLimb = 32.0f;
+constexpr float kWarmRegion = 32.0f;
 
 // Hot disc on a cold background, with a sharp temperature step at the boundary.
 // The boundary between the hot and the cold pixel lies at distance `radius`.
@@ -20,7 +20,7 @@ inline std::vector<float> Circle(int w, int h, float cx, float cy, float radius)
     {
       const float d = std::hypot(static_cast<float>(x) - cx, static_cast<float>(y) - cy);
       if (d < radius)
-        t[static_cast<size_t>(y) * w + x] = kLimb;
+        t[static_cast<size_t>(y) * w + x] = kWarmRegion;
     }
   return t;
 }
@@ -31,7 +31,7 @@ inline std::vector<float> Rectangle(int w, int h, int x0, int y0, int x1, int y1
   std::vector<float> t(static_cast<size_t>(w) * h, kBackground);
   for (int y = y0; y <= y1; ++y)
     for (int x = x0; x <= x1; ++x)
-      t[static_cast<size_t>(y) * w + x] = kLimb;
+      t[static_cast<size_t>(y) * w + x] = kWarmRegion;
   return t;
 }
 
