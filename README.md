@@ -803,7 +803,7 @@ The status bar shows which source is used.
 | Fit All Polygons to Edges... | - | Same for all polygons of the current image. |
 | Edge Assist Settings... | - | All parameters below. |
 
-Edges along the image border (limb cut by the frame) and edges with no thermal
+Edges along the image border (an object cut by the frame) and edges with no thermal
 gradient along them are kept straight.
 
 Note: PolySeg auto-saves labels when annotations change. The fit command
@@ -823,7 +823,7 @@ therefore writes the label file only after you confirm with Apply in the preview
 | Livewire corridor | 10 px | while drawing |
 | Simplify tolerance | 0.5 px | Douglas-Peucker |
 | Fit max offset | 6 px | |
-| Scale pixel parameters with image width | on, reference 320 px | values apply as given to 320x240 (camera A) and are doubled for 640x480 (camera B); the dialog shows the effective values |
+| Scale pixel parameters with image width | on, reference 320 px | values apply as given to 320x240 images and are doubled for 640x480 images; the dialog shows the effective values |
 
 Settings are stored per user (QSettings, group `EdgeAssist`), not in the project.
 
