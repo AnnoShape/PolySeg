@@ -292,6 +292,46 @@ TEST(TemperatureFileTest, TransposedUniformRowsKeepOwnShape)
   EXPECT_FLOAT_EQ(m.values[3], 4.0f);
 }
 
+struct ShapeCase
+{
+  const char* name;
+  const char* text;
+  int expected_width;
+  int expected_height;
+  int width;
+  int height;
+};
+
+class TemperatureFileShapeTest : public ::testing::TestWithParam<ShapeCase>
+{
+};
+
+// Every input holds the values 1..N in row-major order.
+TEST_P(TemperatureFileShapeTest, ShapeAndOrder)
+{
+  const ShapeCase& c = GetParam();
+  std::string err;
+  auto m = ParseTemperatureText(c.text, c.expected_width, c.expected_height, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, c.width);
+  EXPECT_EQ(m.height, c.height);
+  ASSERT_EQ(m.values.size(), static_cast<size_t>(c.width * c.height));
+  for (size_t i = 0; i < m.values.size(); ++i)
+    EXPECT_FLOAT_EQ(m.values[i], static_cast<float>(i + 1)) << i;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Shapes, TemperatureFileShapeTest,
+    ::testing::Values(ShapeCase{"ExactGrid", "1 2 3\n4 5 6\n", 3, 2, 3, 2},
+                      ShapeCase{"FlatListOneLine", "1 2 3 4 5 6\n", 3, 2, 3, 2},
+                      ShapeCase{"OneValuePerLine", "1\n2\n3\n4\n5\n6\n", 3, 2, 3, 2},
+                      ShapeCase{"WrappedNarrower", "1 2\n3 4\n5 6\n7 8\n9 10\n11 12\n", 4, 3, 4, 3},
+                      ShapeCase{"WrappedWider", "1 2 3 4 5 6\n7 8 9 10 11 12\n", 4, 3, 4, 3},
+                      ShapeCase{"Irregular", "1 2 3 4\n5 6\n", 3, 2, 3, 2},
+                      // A file that is exactly H x W keeps its own shape (rows x cols as written).
+                      ShapeCase{"ExactTranspose", "1 2\n3 4\n5 6\n", 3, 2, 2, 3}),
+    [](const ::testing::TestParamInfo<ShapeCase>& info) { return std::string(info.param.name); });
+
 TEST(TemperatureFileTest, NoDataFilledFromNearestValidCell)
 {
   // The hole at (3, 1) borders the warm region; the global minimum (10) is far away.

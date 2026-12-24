@@ -364,17 +364,17 @@ TemperatureMatrix ParseLines(const std::vector<std::string>& lines, bool comma_d
       std::all_of(rows.begin(), rows.end(), [cols](const auto& r) { return r.size() == cols; });
   const size_t n = total(rows);
 
-  // Uniform rows keep their own shape (a transposed file must not be scrambled), unless
-  // they are a flat list or rows wrapped at a width below the expected one.
-  const bool wrapped = uniform && expected_width > 0 &&
-                       cols < static_cast<size_t>(expected_width) &&
-                       !(cols == static_cast<size_t>(expected_height) &&
-                         rows.size() == static_cast<size_t>(expected_width));
-  if (expected_width > 0 && expected_height > 0 &&
-      n == static_cast<size_t>(expected_width) * static_cast<size_t>(expected_height) &&
-      (!uniform || cols == 1 || wrapped))
+  // With W*H values the data is reshaped to the expected size (flat list, one value per
+  // line, rows wrapped at any other width), except when the rows already are W x H or are
+  // the exact transpose H x W: a transposed file keeps its own shape instead of being
+  // scrambled.
+  const bool has_expected = expected_width > 0 && expected_height > 0;
+  const auto w = static_cast<size_t>(std::max(expected_width, 0));
+  const auto h = static_cast<size_t>(std::max(expected_height, 0));
+  const bool transposed = uniform && cols == h && rows.size() == w;
+  if (has_expected && n == w * h && !transposed)
   {
-    // Irregular rows, flat list or wrapped rows: reshape to the expected size.
+    // Irregular rows, flat list, one value per line or wrapped rows.
     result.width = expected_width;
     result.height = expected_height;
   }
