@@ -20,8 +20,16 @@ class EdgeAssistSettingsDialog : public QDialog
                            QWidget* parent = nullptr);
   EdgeAssistSettings GetSettings() const;
 
+ signals:
+  // Apply pressed: the owner previews the settings; it restores its own copy if
+  // the dialog is cancelled afterwards.
+  void Applied(const EdgeAssistSettings& settings);
+
  private:
   void UpdateEffectiveLabel();
+  void UpdateFolderWarning();
+  // Smallest gap kept between the grey 0 and grey 255 temperatures
+  static constexpr double MIN_GRAY_SPAN = 0.5;
 
   int image_width_;
   QDoubleSpinBox* isotherm_step_;
@@ -31,6 +39,7 @@ class EdgeAssistSettingsDialog : public QDialog
   QDoubleSpinBox* gray_t_min_;
   QDoubleSpinBox* gray_t_max_;
   QLineEdit* temperature_dir_;
+  QLabel* folder_warning_;
   QDoubleSpinBox* snap_radius_;
   QDoubleSpinBox* lw_epsilon_;
   QDoubleSpinBox* lw_length_;

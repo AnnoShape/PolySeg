@@ -132,6 +132,7 @@ MainWindow::MainWindow(QWidget* parent)
           &PolygonCanvas::SetIsothermsVisible);
   connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
           &MainWindow::ShowEdgeAssistSettings);
+  ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
   connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
           [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
   // Cursor temperature goes to a permanent label, so it never overwrites status messages
@@ -1239,9 +1240,21 @@ void MainWindow::ShowProjectSettings()
 void MainWindow::ShowEdgeAssistSettings()
 {
   PolygonCanvas* canvas = ui->label;
-  EdgeAssistSettingsDialog dialog(canvas->GetEdgeAssist().Settings(),
-                                  canvas->GetOriginalImageSize().width(), this);
-  if (dialog.exec() != QDialog::Accepted) return;
+  const EdgeAssistSettings original = canvas->GetEdgeAssist().Settings();
+  EdgeAssistSettingsDialog dialog(original, canvas->GetOriginalImageSize().width(), this);
+  bool applied = false;
+  connect(&dialog, &EdgeAssistSettingsDialog::Applied, this,
+          [canvas, &applied](const EdgeAssistSettings& preview)
+          {
+            canvas->SetEdgeAssistSettings(preview);
+            applied = true;
+          });
+  if (dialog.exec() != QDialog::Accepted)
+  {
+    // Cancel undoes any preview made with Apply
+    if (applied) canvas->SetEdgeAssistSettings(original);
+    return;
+  }
   const EdgeAssistSettings settings = dialog.GetSettings();
   settings.Save();
   canvas->SetEdgeAssistSettings(settings);
