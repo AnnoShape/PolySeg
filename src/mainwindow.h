@@ -97,6 +97,8 @@ class MainWindow : public QMainWindow
   bool eventFilter(QObject* obj, QEvent* event) override;
 
  private:
+  // Loads the nearest image without a label file after (step > 0) or before the current one
+  void GoToUnlabeledImage(int step);
   void SaveProjectConfig();
   void UpdateWindowTitle();
   void ScanProjectImages();

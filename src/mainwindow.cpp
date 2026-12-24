@@ -46,6 +46,7 @@
 #include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "settingsdialog.h"
+#include "unlabeledsearch.h"
 #include "ui_mainwindow.h"
 
 static std::string ReadFileAsString(const QString& path)
@@ -757,33 +758,15 @@ void MainWindow::PreviousImage()
 
 void MainWindow::NextUnlabeledImage()
 {
-  if (image_list_.isEmpty())
-  {
-    QMessageBox::warning(this, "No Project", "Please open a project first.");
-    return;
-  }
-
-  QDir labels_dir(project_directory_ + "/labels");
-  int start_index = current_image_index_ + 1;
-
-  for (int i = 0; i < image_list_.size(); ++i)
-  {
-    int idx = (start_index + i) % image_list_.size();
-    QString label_file = QFileInfo(image_list_[idx]).completeBaseName() + ".txt";
-    if (!labels_dir.exists(label_file))
-    {
-      ui->label->FinishCurrentPolygon();
-      LoadImageAtIndex(idx);
-      statusBar()->showMessage(
-          QString("Unlabeled image %1/%2").arg(idx + 1).arg(image_list_.size()), 3000);
-      return;
-    }
-  }
-
-  QMessageBox::information(this, "All Labeled", "All images in the project have annotations.");
+  GoToUnlabeledImage(1);
 }
 
 void MainWindow::PreviousUnlabeledImage()
+{
+  GoToUnlabeledImage(-1);
+}
+
+void MainWindow::GoToUnlabeledImage(int step)
 {
   if (image_list_.isEmpty())
   {
@@ -791,24 +774,19 @@ void MainWindow::PreviousUnlabeledImage()
     return;
   }
 
-  QDir labels_dir(project_directory_ + "/labels");
-  int start_index = current_image_index_ - 1;
-
-  for (int i = 0; i < image_list_.size(); ++i)
+  ui->label->FinishCurrentPolygon();
+  const int idx = FindUnlabeledImage(image_list_, project_directory_ + "/labels",
+                                     current_image_index_, step);
+  if (idx < 0)
   {
-    int idx = (start_index - i + image_list_.size()) % image_list_.size();
-    QString label_file = QFileInfo(image_list_[idx]).completeBaseName() + ".txt";
-    if (!labels_dir.exists(label_file))
-    {
-      ui->label->FinishCurrentPolygon();
-      LoadImageAtIndex(idx);
-      statusBar()->showMessage(
-          QString("Unlabeled image %1/%2").arg(idx + 1).arg(image_list_.size()), 3000);
-      return;
-    }
+    // Status message, not a modal box: Ctrl+L is pressed repeatedly
+    statusBar()->showMessage("All other images in the project have annotations", 4000);
+    return;
   }
-
-  QMessageBox::information(this, "All Labeled", "All images in the project have annotations.");
+  LoadImageAtIndex(idx);
+  if (current_image_index_ == idx)
+    statusBar()->showMessage(
+        QString("Unlabeled image %1/%2").arg(idx + 1).arg(image_list_.size()), 3000);
 }
 
 void MainWindow::FirstImage()
