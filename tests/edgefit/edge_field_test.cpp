@@ -1,6 +1,5 @@
-#include <gtest/gtest.h>
-
 #include <edgefit/edge_field.h>
+#include <gtest/gtest.h>
 
 #include "synthetic.h"
 
@@ -11,7 +10,8 @@ TEST(EdgeFieldTest, BlurKeepsConstantField)
 {
   std::vector<float> data(40 * 30, 25.0f);
   auto out = GaussianBlur(data, 40, 30, 1.5f);
-  for (float v : out) EXPECT_NEAR(v, 25.0f, 1e-4f);
+  for (float v : out)
+    EXPECT_NEAR(v, 25.0f, 1e-4f);
 }
 
 TEST(EdgeFieldTest, ZeroSigmaIsIdentity)
@@ -25,7 +25,8 @@ TEST(EdgeFieldTest, GradientOfLinearRamp)
   const int w = 32, h = 16;
   std::vector<float> data(static_cast<size_t>(w) * h);
   for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x) data[static_cast<size_t>(y) * w + x] = 0.25f * x;
+    for (int x = 0; x < w; ++x)
+      data[static_cast<size_t>(y) * w + x] = 0.25f * x;
   auto f = BuildEdgeField(data, w, h, 1.0f);
   ASSERT_TRUE(f.IsValid());
   // Interior: d/dx = 0.25, d/dy = 0

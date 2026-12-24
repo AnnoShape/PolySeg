@@ -8,7 +8,8 @@ namespace edgefit
 
 float EdgeField::SampleMag(float x, float y) const
 {
-  if (!IsValid()) return 0.0f;
+  if (!IsValid())
+    return 0.0f;
   x = std::clamp(x, 0.0f, static_cast<float>(width - 1));
   y = std::clamp(y, 0.0f, static_cast<float>(height - 1));
   const int x0 = static_cast<int>(std::floor(x));
@@ -22,10 +23,10 @@ float EdgeField::SampleMag(float x, float y) const
   return top * (1.0f - fy) + bottom * fy;
 }
 
-std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height,
-                                float sigma)
+std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height, float sigma)
 {
-  if (sigma <= 0.0f || width <= 0 || height <= 0) return data;
+  if (sigma <= 0.0f || width <= 0 || height <= 0)
+    return data;
 
   const int radius = std::max(1, static_cast<int>(std::ceil(3.0f * sigma)));
   std::vector<float> kernel(static_cast<size_t>(2 * radius + 1));
@@ -36,7 +37,8 @@ std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int h
     kernel[static_cast<size_t>(i + radius)] = w;
     sum += w;
   }
-  for (float& k : kernel) k /= sum;
+  for (float& k : kernel)
+    k /= sum;
 
   std::vector<float> tmp(data.size());
   std::vector<float> out(data.size());
@@ -77,7 +79,8 @@ std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int h
 EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, float sigma)
 {
   EdgeField f;
-  if (width <= 0 || height <= 0 || data.size() != static_cast<size_t>(width) * height) return f;
+  if (width <= 0 || height <= 0 || data.size() != static_cast<size_t>(width) * height)
+    return f;
 
   f.width = width;
   f.height = height;
@@ -111,7 +114,8 @@ EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, 
   const size_t k = std::min(n - 1, static_cast<size_t>(0.99 * static_cast<double>(n)));
   std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(k), sorted.end());
   float ref = sorted[k];
-  if (ref < 1e-6f) ref = *std::max_element(f.mag.begin(), f.mag.end());
+  if (ref < 1e-6f)
+    ref = *std::max_element(f.mag.begin(), f.mag.end());
   f.mag_ref = ref > 1e-6f ? ref : 1.0f;
   return f;
 }

@@ -1,10 +1,9 @@
+#include <edgefit/edge_field.h>
+#include <edgefit/isolines.h>
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <set>
-
-#include <edgefit/edge_field.h>
-#include <edgefit/isolines.h>
 
 #include "synthetic.h"
 
@@ -15,7 +14,8 @@ TEST(IsolinesTest, LinearRampGivesStraightVerticalLines)
   const int w = 21, h = 10;
   std::vector<float> data(static_cast<size_t>(w) * h);
   for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x) data[static_cast<size_t>(y) * w + x] = 20.25f + 0.1f * x;
+    for (int x = 0; x < w; ++x)
+      data[static_cast<size_t>(y) * w + x] = 20.25f + 0.1f * x;
   // T = 20.25 + 0.1 x  ->  levels every 0.5 C at x = 2.5, 7.5, 12.5, 17.5
   auto segs = ComputeIsolines(data, w, h, 0.5f);
   ASSERT_FALSE(segs.empty());
@@ -42,7 +42,8 @@ TEST(IsolinesTest, CircleIsothermsLieOnBlurredBoundary)
   int mid = 0;
   for (const auto& s : segs)
   {
-    if (s.level_index != 54) continue;  // 54 * 0.5 = 27 C
+    if (s.level_index != 54)
+      continue;  // 54 * 0.5 = 27 C
     ++mid;
     const float d = std::hypot(s.x1 - cx, s.y1 - cy);
     EXPECT_NEAR(d, r, 1.0f);

@@ -19,7 +19,8 @@ inline std::vector<float> Circle(int w, int h, float cx, float cy, float radius)
     for (int x = 0; x < w; ++x)
     {
       const float d = std::hypot(static_cast<float>(x) - cx, static_cast<float>(y) - cy);
-      if (d < radius) t[static_cast<size_t>(y) * w + x] = kLimb;
+      if (d < radius)
+        t[static_cast<size_t>(y) * w + x] = kLimb;
     }
   return t;
 }
@@ -29,7 +30,8 @@ inline std::vector<float> Rectangle(int w, int h, int x0, int y0, int x1, int y1
 {
   std::vector<float> t(static_cast<size_t>(w) * h, kBackground);
   for (int y = y0; y <= y1; ++y)
-    for (int x = x0; x <= x1; ++x) t[static_cast<size_t>(y) * w + x] = kLimb;
+    for (int x = x0; x <= x1; ++x)
+      t[static_cast<size_t>(y) * w + x] = kLimb;
   return t;
 }
 

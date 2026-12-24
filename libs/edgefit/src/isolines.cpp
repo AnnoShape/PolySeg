@@ -22,7 +22,8 @@ Pt EdgePoint(int edge, int x, int y, const float v[4], float level)
   auto lerp = [level](float a, float b)
   {
     const float d = b - a;
-    if (std::abs(d) < 1e-12f) return 0.5f;
+    if (std::abs(d) < 1e-12f)
+      return 0.5f;
     return std::clamp((level - a) / d, 0.0f, 1.0f);
   };
   const float fx = static_cast<float>(x);
@@ -46,15 +47,17 @@ std::vector<IsoSegment> ComputeIsolines(const std::vector<float>& data, int widt
                                         float step, float origin)
 {
   std::vector<IsoSegment> out;
-  if (step <= 0.0f || width < 2 || height < 2) return out;
-  if (data.size() != static_cast<size_t>(width) * height) return out;
+  if (step <= 0.0f || width < 2 || height < 2)
+    return out;
+  if (data.size() != static_cast<size_t>(width) * height)
+    return out;
 
   // Edge pairs per case; saddles (5, 10) handled separately.
   static const int kTable[16][4] = {
-      {-1, -1, -1, -1}, {3, 0, -1, -1}, {0, 1, -1, -1}, {3, 1, -1, -1},
-      {1, 2, -1, -1},   {-1, -1, -1, -1}, {0, 2, -1, -1}, {3, 2, -1, -1},
-      {2, 3, -1, -1},   {0, 2, -1, -1}, {-1, -1, -1, -1}, {1, 2, -1, -1},
-      {1, 3, -1, -1},   {0, 1, -1, -1}, {3, 0, -1, -1},  {-1, -1, -1, -1}};
+      {-1, -1, -1, -1}, {3, 0, -1, -1},   {0, 1, -1, -1},   {3, 1, -1, -1},
+      {1, 2, -1, -1},   {-1, -1, -1, -1}, {0, 2, -1, -1},   {3, 2, -1, -1},
+      {2, 3, -1, -1},   {0, 2, -1, -1},   {-1, -1, -1, -1}, {1, 2, -1, -1},
+      {1, 3, -1, -1},   {0, 1, -1, -1},   {3, 0, -1, -1},   {-1, -1, -1, -1}};
 
   for (int y = 0; y + 1 < height; ++y)
   {
@@ -73,8 +76,10 @@ std::vector<IsoSegment> ComputeIsolines(const std::vector<float>& data, int widt
         const float level = origin + static_cast<float>(k) * step;
         int code = 0;
         for (int c = 0; c < 4; ++c)
-          if (v[c] >= level) code |= (1 << c);
-        if (code == 0 || code == 15) continue;
+          if (v[c] >= level)
+            code |= (1 << c);
+        if (code == 0 || code == 15)
+          continue;
 
         int pairs[4];
         std::copy(kTable[code], kTable[code] + 4, pairs);
