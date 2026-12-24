@@ -1,17 +1,27 @@
 #ifndef POLYSEG_EDGEFIT_TEMPERATURE_FILE_H
 #define POLYSEG_EDGEFIT_TEMPERATURE_FILE_H
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 namespace edgefit
 {
 
+// NODATA rule: a parsed value v is treated as missing when v == kNoDataValue (the ESRI
+// ASCII grid default) or v <= kNoDataThreshold (e.g. -3.4028235e+38, the float minimum
+// some exporters write). Missing cells are replaced by the lowest valid value of the
+// matrix and counted in TemperatureMatrix::missing_count; a matrix with no valid value
+// is rejected.
+constexpr double kNoDataValue = -9999.0;
+constexpr double kNoDataThreshold = -1.0e30;
+
 struct TemperatureMatrix
 {
   int width = 0;
   int height = 0;
   std::vector<float> values;  // row-major, degrees Celsius
+  size_t missing_count = 0;   // NODATA cells replaced while parsing
   bool IsValid() const
   {
     return width > 0 && height > 0 && values.size() == static_cast<size_t>(width) * height;
@@ -21,7 +31,11 @@ struct TemperatureMatrix
 // Parses a plain-text temperature matrix (camera TXT / ASC exports).
 // Tolerated: free-text header lines (e.g. "[Settings]" blocks), an optional
 // "width height" header row, separators space / tab / ';' / ',', decimal comma,
-// and a leading row-index column. The largest block of consecutive numeric rows
+// and a leading row-index column. Whether ',' is a decimal separator is decided once
+// for the whole file: a '.' anywhere makes ',' a separator; otherwise a ';' or tab,
+// or commas that only ever appear inside single numbers (e.g. one value per line),
+// make it decimal. Non-finite values (nan, inf) and values outside the float range
+// reject the file. The largest block of consecutive numeric rows
 // is used. If expected_width/height are given (> 0) and the block is a flat list
 // of exactly width*height numbers, it is reshaped accordingly.
 TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_width = 0,

@@ -92,6 +92,117 @@ TEST(TemperatureFileTest, NoNumbersRejected)
   EXPECT_FALSE(ParseTemperatureText("hello\nworld\n", 0, 0, &err).IsValid());
 }
 
+TEST(TemperatureFileTest, MixedDecimalCommaWithTabs)
+{
+  std::string err;
+  auto m = ParseTemperatureText("21,5\t22\n30\t31,2", 0, 0, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 2);
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[0], 21.5f);
+  EXPECT_FLOAT_EQ(m.values[1], 22.0f);
+  EXPECT_FLOAT_EQ(m.values[2], 30.0f);
+  EXPECT_FLOAT_EQ(m.values[3], 31.2f);
+}
+
+TEST(TemperatureFileTest, MixedDecimalCommaWithSemicolons)
+{
+  std::string err;
+  auto single = ParseTemperatureText("20,5;21;22,5", 0, 0, &err);
+  ASSERT_TRUE(single.IsValid()) << err;
+  EXPECT_EQ(single.width, 3);
+  EXPECT_EQ(single.height, 1);
+  EXPECT_FLOAT_EQ(single.values[0], 20.5f);
+  EXPECT_FLOAT_EQ(single.values[1], 21.0f);
+  EXPECT_FLOAT_EQ(single.values[2], 22.5f);
+
+  auto m = ParseTemperatureText("20,5;21;22,5\n23;24,5;25\n", 0, 0, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 3);
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[4], 24.5f);
+}
+
+TEST(TemperatureFileTest, MixedDecimalCommaWithSpaces)
+{
+  std::string err;
+  auto m = ParseTemperatureText("21,5 22\n30 31,2\n", 0, 0, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 2);
+  EXPECT_FLOAT_EQ(m.values[0], 21.5f);
+  EXPECT_FLOAT_EQ(m.values[3], 31.2f);
+}
+
+TEST(TemperatureFileTest, SingleValuePerLineDecimalComma)
+{
+  std::string err;
+  auto m = ParseTemperatureText("21,5\n22\n23,5\n24\n", 2, 2, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 2);
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[0], 21.5f);
+  EXPECT_FLOAT_EQ(m.values[1], 22.0f);
+  EXPECT_FLOAT_EQ(m.values[2], 23.5f);
+  EXPECT_FLOAT_EQ(m.values[3], 24.0f);
+}
+
+TEST(TemperatureFileTest, IntegerCsvKeepsCommaSeparator)
+{
+  auto m = ParseTemperatureText("1,2,3\n4,5,6\n");
+  ASSERT_TRUE(m.IsValid());
+  EXPECT_EQ(m.width, 3);
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[5], 6.0f);
+}
+
+TEST(TemperatureFileTest, TwoColumnIntegerCsvMatchingExpectedGrid)
+{
+  auto m = ParseTemperatureText("1,2\n3,4\n5,6\n", 2, 3);
+  ASSERT_TRUE(m.IsValid());
+  EXPECT_EQ(m.width, 2);
+  EXPECT_EQ(m.height, 3);
+  EXPECT_FLOAT_EQ(m.values[1], 2.0f);
+  EXPECT_FLOAT_EQ(m.values[5], 6.0f);
+}
+
+TEST(TemperatureFileTest, NonFiniteValuesRejected)
+{
+  for (const char* bad : {"nan", "NaN", "inf", "-inf", "INF", "infinity", "1e39"})
+  {
+    std::string err;
+    const std::string text = std::string("20 21\n22 ") + bad + "\n";
+    EXPECT_FALSE(ParseTemperatureText(text, 2, 2, &err).IsValid()) << bad;
+    EXPECT_NE(err.find("non-finite"), std::string::npos) << bad << ": " << err;
+  }
+}
+
+TEST(TemperatureFileTest, NoDataMinus9999IsMissing)
+{
+  std::string err;
+  auto m = ParseTemperatureText("20 -9999\n22 23\n", 2, 2, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.missing_count, 1u);
+  EXPECT_FLOAT_EQ(m.values[1], 20.0f);
+  EXPECT_FLOAT_EQ(m.values[3], 23.0f);
+}
+
+TEST(TemperatureFileTest, NoDataFloatLowestIsMissing)
+{
+  std::string err;
+  auto m = ParseTemperatureText("-3.4028235e+38 21\n22 -1e31\n", 2, 2, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.missing_count, 2u);
+  EXPECT_FLOAT_EQ(m.values[0], 21.0f);
+  EXPECT_FLOAT_EQ(m.values[3], 21.0f);
+}
+
+TEST(TemperatureFileTest, AllNoDataRejected)
+{
+  std::string err;
+  EXPECT_FALSE(ParseTemperatureText("-9999 -9999\n-9999 -9999\n", 2, 2, &err).IsValid());
+  EXPECT_FALSE(err.empty());
+}
+
 TEST(TemperatureFileTest, GrayMappingMatchesExport)
 {
   auto t = GrayToTemperature({0, 255, 51}, 10.0f, 35.0f);
