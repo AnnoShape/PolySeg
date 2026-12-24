@@ -11,3 +11,5 @@ set_target_properties(edgefit PROPERTIES
     AUTOUIC OFF
     AUTORCC OFF
 )
+
+target_compile_options(edgefit PRIVATE ${POLYSEG_COMPILE_OPTIONS})

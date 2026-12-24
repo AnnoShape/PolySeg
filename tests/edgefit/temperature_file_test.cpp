@@ -1,6 +1,5 @@
-#include <gtest/gtest.h>
-
 #include <edgefit/temperature_file.h>
+#include <gtest/gtest.h>
 
 using edgefit::GrayToTemperature;
 using edgefit::ParseTemperatureText;
