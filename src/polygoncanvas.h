@@ -156,6 +156,8 @@ class PolygonCanvas : public QLabel
   static float QuantizedOverlayScale(float scale);
 
   static constexpr int POINT_SELECT_TOLERANCE = 8;
+  // Screen pixels: Ctrl+Shift+click moves the nearest vertex only if it is this close
+  static constexpr int MAX_VERTEX_MOVE_DISTANCE = 4 * POINT_SELECT_TOLERANCE;
   // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.
   // Kept below the platform drag distance so small vertex adjustments remain possible.
   static constexpr int DRAG_START_DISTANCE = 3;
@@ -170,6 +172,8 @@ class PolygonCanvas : public QLabel
   segcore::SegmentId drag_segment_id_ = segcore::kInvalidSegmentId;
   int drag_point_index_ = -1;
   bool drag_active_ = false;
+  // The left press was fully handled (Ctrl+Shift vertex move); its release does nothing
+  bool press_consumed_ = false;
   QPoint drag_press_pos_;  // widget coordinates of the press
   QPoint drag_target_;     // image coordinates where the dragged vertex will land (after snaps)
   QVector<QColor> class_colors_;

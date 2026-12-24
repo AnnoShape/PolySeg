@@ -274,9 +274,18 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
       }
     }
 
+    press_consumed_ = true;
     if (seg != nullptr && !seg->points.empty())
     {
-      int idx = FindNearestPointIndex(*seg, pos);
+      const int idx = FindNearestPointIndex(*seg, pos);
+      // A mis-aimed click must not drag a far vertex across the image (and auto-save it)
+      const QPoint nearest = qt_adapter::ToQPoint(seg->points[static_cast<size_t>(idx)]);
+      const float max_distance = static_cast<float>(MAX_VERTEX_MOVE_DISTANCE) / scalar_;
+      if (!IsPointNearPosition(nearest, pos, max_distance))
+      {
+        emit EdgeAssistMessage("Ctrl+Shift+click: no vertex close enough to move");
+        return;
+      }
       annotation_set_->MovePoint(seg_id, idx, qt_adapter::FromQPoint(pos));
       emit PolygonsChanged();
       repaint();
@@ -388,10 +397,14 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     return;
   }
 
-  bool ctrl = QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
-  bool shift = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
-
-  // Ctrl+Shift+Click is fully handled on press (move nearest point)
+  // Ctrl+Shift+click is fully handled on press, whatever keys are still held now
+  if (press_consumed_ && ev->button() == Qt::LeftButton)
+  {
+    press_consumed_ = false;
+    return;
+  }
+  const bool ctrl = ev->modifiers().testFlag(Qt::ControlModifier);
+  const bool shift = ev->modifiers().testFlag(Qt::ShiftModifier);
   if (ctrl && shift) return;
 
   // Ctrl+Click on selected segment: insert point on nearest edge
@@ -893,6 +906,7 @@ void PolygonCanvas::ResetDrag()
   drag_segment_id_ = segcore::kInvalidSegmentId;
   drag_point_index_ = -1;
   drag_active_ = false;
+  press_consumed_ = false;
 }
 
 QPoint PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
