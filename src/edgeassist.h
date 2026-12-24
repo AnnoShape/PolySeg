@@ -16,7 +16,8 @@
 #include <vector>
 
 // User-tunable parameters of the edge-assist tools (isotherms, gradient snap,
-// livewire, polygon fitting). Persisted in QSettings group "EdgeAssist".
+// livewire, polygon fitting). Persisted in QSettings group "EdgeAssist"; the owner
+// loads them and passes them in, so EdgeAssist itself never touches QSettings.
 struct EdgeAssistSettings
 {
   // Isotherm overlay
@@ -44,6 +45,10 @@ struct EdgeAssistSettings
   static EdgeAssistSettings Load();
   void Save() const;
 
+  // Copy with every value forced into its valid range (stored settings may be
+  // hand-edited or come from an older version). gray_t_min < gray_t_max holds.
+  EdgeAssistSettings Clamped() const;
+
   // Factor applied to pixel-valued parameters for an image of the given width.
   double PixelScale(int image_width) const;
 };
@@ -60,7 +65,6 @@ class EdgeAssist
   // matrix of a different size is rejected instead of being cut at (0, 0).
   void SetImage(const QImage& image, const QString& source_path,
                 std::optional<QPoint> crop_offset = std::nullopt);
-  void Clear();
 
   bool HasImage() const { return !gray_.isNull(); }
   // Builds the smoothed field lazily; returns false if no image is loaded.
@@ -79,10 +83,15 @@ class EdgeAssist
   // per computation, empty otherwise.
   QString TakeIsothermWarning();
 
-  // Effective (scaled) pixel parameters for the current image.
+  // Effective (scaled) pixel parameters for the current image. The smoothing
+  // sigma is capped at MAX_EFFECTIVE_SIGMA so a large image cannot make the blur
+  // run for seconds on the GUI thread.
   float SmoothingSigma() const;
+  static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
 
   // Candidate temperature files for an image path (first existing one is used).
+  // Files next to the image and in ../thermal, ../temperature win over extra_dir,
+  // so a shared extra directory cannot shadow the project's own matrix.
   static QStringList TemperatureFileCandidates(const QString& image_path,
                                                const QString& extra_dir);
 
@@ -91,7 +100,7 @@ class EdgeAssist
   bool EnsureIsolines();
   QImage DrawIsolines(const QRect& roi, float scale) const;
 
-  EdgeAssistSettings settings_ = EdgeAssistSettings::Load();
+  EdgeAssistSettings settings_;
   QImage gray_;
   QString source_path_;
   std::optional<QPoint> crop_offset_;

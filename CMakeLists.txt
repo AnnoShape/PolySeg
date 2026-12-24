@@ -119,6 +119,7 @@ set(POLYSEG_HEADERS
     src/pluginwizard.h
     src/edgedetector.h
     src/edgeassist.h
+    src/importedimagename.h
     src/metadataimporter.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h

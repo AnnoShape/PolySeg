@@ -41,6 +41,7 @@
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
 #include "pluginwizard.h"
+#include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "settingsdialog.h"
 #include "ui_mainwindow.h"
@@ -1993,10 +1994,7 @@ void MainWindow::ImportDataAsImage()
   // Generate output filename
   QFileInfo file_info(filepath);
   QString base_name = file_info.baseName();
-  QString temp_filename = QString("metadata_%1_%2x%3.png")
-                         .arg(base_name)
-                         .arg(image.width())
-                         .arg(image.height());
+  QString temp_filename = ImportedImageFileName(base_name, image.width(), image.height());
 
   QString temp_path;
   bool save_to_project = false;

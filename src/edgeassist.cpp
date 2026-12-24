@@ -4,7 +4,6 @@
 #include <QFileInfo>
 #include <QLineF>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QSettings>
 
 #include <algorithm>
@@ -12,6 +11,7 @@
 
 #include <edgefit/temperature_file.h>
 
+#include "importedimagename.h"
 #include "logger.h"
 
 namespace {
@@ -42,6 +42,35 @@ EdgeAssistSettings EdgeAssistSettings::Load()
   s.scale_with_image = q.value("scale_with_image", s.scale_with_image).toBool();
   s.reference_width = q.value("reference_width", s.reference_width).toInt();
   q.endGroup();
+  return s.Clamped();
+}
+
+EdgeAssistSettings EdgeAssistSettings::Clamped() const
+{
+  // Ranges match the settings dialog
+  const EdgeAssistSettings defaults;
+  auto clamp = [](double v, double lo, double hi, double fallback)
+  { return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback; };
+  EdgeAssistSettings s = *this;
+  s.isotherm_step = clamp(isotherm_step, 0.05, 10.0, defaults.isotherm_step);
+  s.bold_every = std::clamp(bold_every, 1, 100);
+  s.opacity = clamp(opacity, 0.0, 1.0, defaults.opacity);
+  s.smoothing_sigma = clamp(smoothing_sigma, 0.0, 10.0, defaults.smoothing_sigma);
+  s.gray_t_min = clamp(gray_t_min, -100.0, 500.0, defaults.gray_t_min);
+  s.gray_t_max = clamp(gray_t_max, -100.0, 500.0, defaults.gray_t_max);
+  if (s.gray_t_min >= s.gray_t_max)
+  {
+    s.gray_t_min = defaults.gray_t_min;
+    s.gray_t_max = defaults.gray_t_max;
+  }
+  s.snap_radius = clamp(snap_radius, 1.0, 50.0, defaults.snap_radius);
+  s.livewire_epsilon = clamp(livewire_epsilon, 0.001, 10.0, defaults.livewire_epsilon);
+  s.livewire_length_penalty =
+      clamp(livewire_length_penalty, 0.0, 10.0, defaults.livewire_length_penalty);
+  s.livewire_margin = clamp(livewire_margin, 2.0, 100.0, defaults.livewire_margin);
+  s.simplify_tolerance = clamp(simplify_tolerance, 0.0, 5.0, defaults.simplify_tolerance);
+  s.fit_max_offset = clamp(fit_max_offset, 1.0, 50.0, defaults.fit_max_offset);
+  s.reference_width = std::clamp(reference_width, 16, 10000);
   return s;
 }
 
@@ -73,8 +102,9 @@ double EdgeAssistSettings::PixelScale(int image_width) const
   return static_cast<double>(image_width) / reference_width;
 }
 
-void EdgeAssist::SetSettings(const EdgeAssistSettings& settings)
+void EdgeAssist::SetSettings(const EdgeAssistSettings& requested)
 {
+  const EdgeAssistSettings settings = requested.Clamped();
   const bool field_changed = settings.smoothing_sigma != settings_.smoothing_sigma ||
                              settings.gray_t_min != settings_.gray_t_min ||
                              settings.gray_t_max != settings_.gray_t_max ||
@@ -117,11 +147,6 @@ void EdgeAssist::SetImage(const QImage& image, const QString& source_path,
   overlay_scale_ = -1.0f;
 }
 
-void EdgeAssist::Clear()
-{
-  SetImage(QImage(), QString());
-}
-
 QStringList EdgeAssist::TemperatureFileCandidates(const QString& image_path,
                                                   const QString& extra_dir)
 {
@@ -129,14 +154,12 @@ QStringList EdgeAssist::TemperatureFileCandidates(const QString& image_path,
   if (image_path.isEmpty()) return out;
   const QFileInfo info(image_path);
   QStringList bases{info.completeBaseName()};
-  // Images created by "Import Data as Image" are named metadata_<base>_<W>x<H>.png
-  static const QRegularExpression kImported("^metadata_(.+)_\\d+x\\d+$");
-  const auto m = kImported.match(info.completeBaseName());
-  if (m.hasMatch()) bases << m.captured(1);
+  const QString source_base = ImportedSourceBaseName(info.completeBaseName());
+  if (!source_base.isEmpty()) bases << source_base;
 
   QStringList dirs{info.absolutePath(), info.absolutePath() + "/../thermal",
                    info.absolutePath() + "/../temperature"};
-  if (!extra_dir.isEmpty()) dirs.prepend(extra_dir);
+  if (!extra_dir.isEmpty()) dirs.append(extra_dir);
 
   const QStringList exts{"txt", "TXT", "asc", "ASC"};
   for (const auto& dir : dirs)
@@ -157,7 +180,10 @@ void EdgeAssist::LoadTemperature()
   {
     if (!QFileInfo::exists(path)) continue;
     std::string err;
-    auto m = edgefit::LoadTemperatureFile(path.toStdString(), w, h, &err);
+    // With a crop the matrix is larger than the image, so its size cannot be enforced here
+    auto m = crop_offset_.has_value()
+                 ? edgefit::LoadTemperatureFile(path.toStdString(), 0, 0, &err)
+                 : edgefit::LoadTemperatureFile(path.toStdString(), w, h, &err);
     if (!m.IsValid())
     {
       spdlog::warn("[EdgeAssist] {}: cannot parse temperature matrix: {}", path.toStdString(),
@@ -168,17 +194,9 @@ void EdgeAssist::LoadTemperature()
     {
       temperature_ = std::move(m.values);
     }
-    else if (crop_offset_.has_value() && crop_offset_->x() >= 0 && crop_offset_->y() >= 0 &&
-             crop_offset_->x() + w <= m.width && crop_offset_->y() + h <= m.height)
-    {
-      const QPoint offset = *crop_offset_;
-      temperature_.resize(static_cast<size_t>(w) * h);
-      for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-          temperature_[static_cast<size_t>(y) * w + x] =
-              m.values[static_cast<size_t>(y + offset.y()) * m.width + x + offset.x()];
-    }
-    else
+    else if (!crop_offset_.has_value() ||
+             !edgefit::CropTemperature(m, crop_offset_->x(), crop_offset_->y(), w, h,
+                                       &temperature_))
     {
       spdlog::warn("[EdgeAssist] {}: matrix {}x{} does not match image {}x{}",
                    path.toStdString(), m.width, m.height, w, h);
@@ -303,6 +321,6 @@ const QImage& EdgeAssist::IsothermOverlay(float scale)
 float EdgeAssist::SmoothingSigma() const
 {
   if (settings_.smoothing_sigma <= 0.0) return 0.0f;
-  return static_cast<float>(
-      std::max(0.5, settings_.smoothing_sigma * settings_.PixelScale(gray_.width())));
+  return static_cast<float>(std::clamp(
+      settings_.smoothing_sigma * settings_.PixelScale(gray_.width()), 0.5, MAX_EFFECTIVE_SIGMA));
 }
