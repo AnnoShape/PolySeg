@@ -8,8 +8,7 @@ namespace edgefit
 
 float EdgeField::SampleMag(float x, float y) const
 {
-  if (!IsValid())
-    return 0.0f;
+  if (!IsValid()) return 0.0f;
   x = std::clamp(x, 0.0f, static_cast<float>(width - 1));
   y = std::clamp(y, 0.0f, static_cast<float>(height - 1));
   const int x0 = static_cast<int>(std::floor(x));
@@ -23,12 +22,30 @@ float EdgeField::SampleMag(float x, float y) const
   return top * (1.0f - fy) + bottom * fy;
 }
 
-std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height, float sigma)
+namespace
 {
-  if (sigma <= 0.0f || width <= 0 || height <= 0)
-    return data;
 
-  const int radius = std::max(1, static_cast<int>(std::ceil(3.0f * sigma)));
+// Largest blur radius in pixels (sigma about 21). Larger kernels cost seconds on big
+// matrices and blur thermal edges away anyway.
+constexpr int MAX_BLUR_RADIUS = 64;
+// Robust gradient scale: this percentile of |grad| (falls back to the maximum).
+constexpr double MAG_REF_PERCENTILE = 0.99;
+// Gradient magnitudes below this count as zero when choosing mag_ref.
+constexpr float MIN_MAG_REF = 1e-6f;
+
+}  // namespace
+
+std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height,
+                                float sigma)
+{
+  if (sigma <= 0.0f || width <= 0 || height <= 0 ||
+      data.size() != static_cast<size_t>(width) * static_cast<size_t>(height))
+  {
+    return data;
+  }
+
+  const int radius =
+      std::min(MAX_BLUR_RADIUS, std::max(1, static_cast<int>(std::ceil(3.0f * sigma))));
   std::vector<float> kernel(static_cast<size_t>(2 * radius + 1));
   float sum = 0.0f;
   for (int i = -radius; i <= radius; ++i)
@@ -37,40 +54,47 @@ std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int h
     kernel[static_cast<size_t>(i + radius)] = w;
     sum += w;
   }
-  for (float& k : kernel)
-    k /= sum;
+  for (float& k : kernel) k /= sum;
 
   std::vector<float> tmp(data.size());
-  std::vector<float> out(data.size());
+  std::vector<float> out(data.size(), 0.0f);
+  const size_t w = static_cast<size_t>(width);
 
+  // Horizontal pass: clamp only near the borders.
   for (int y = 0; y < height; ++y)
   {
-    const float* row = data.data() + static_cast<size_t>(y) * width;
-    float* dst = tmp.data() + static_cast<size_t>(y) * width;
+    const float* row = data.data() + static_cast<size_t>(y) * w;
+    float* dst = tmp.data() + static_cast<size_t>(y) * w;
     for (int x = 0; x < width; ++x)
     {
       float acc = 0.0f;
-      for (int i = -radius; i <= radius; ++i)
+      if (x >= radius && x + radius < width)
       {
-        const int sx = std::clamp(x + i, 0, width - 1);
-        acc += kernel[static_cast<size_t>(i + radius)] * row[sx];
+        const float* src = row + (x - radius);
+        for (int i = 0; i <= 2 * radius; ++i) acc += kernel[static_cast<size_t>(i)] * src[i];
+      }
+      else
+      {
+        for (int i = -radius; i <= radius; ++i)
+        {
+          const int sx = std::clamp(x + i, 0, width - 1);
+          acc += kernel[static_cast<size_t>(i + radius)] * row[sx];
+        }
       }
       dst[x] = acc;
     }
   }
 
+  // Vertical pass: accumulate whole rows so memory is read sequentially.
   for (int y = 0; y < height; ++y)
   {
-    float* dst = out.data() + static_cast<size_t>(y) * width;
-    for (int x = 0; x < width; ++x)
+    float* dst = out.data() + static_cast<size_t>(y) * w;
+    for (int i = -radius; i <= radius; ++i)
     {
-      float acc = 0.0f;
-      for (int i = -radius; i <= radius; ++i)
-      {
-        const int sy = std::clamp(y + i, 0, height - 1);
-        acc += kernel[static_cast<size_t>(i + radius)] * tmp[static_cast<size_t>(sy) * width + x];
-      }
-      dst[x] = acc;
+      const int sy = std::clamp(y + i, 0, height - 1);
+      const float k = kernel[static_cast<size_t>(i + radius)];
+      const float* src = tmp.data() + static_cast<size_t>(sy) * w;
+      for (size_t x = 0; x < w; ++x) dst[x] += k * src[x];
     }
   }
   return out;
@@ -79,8 +103,7 @@ std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int h
 EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, float sigma)
 {
   EdgeField f;
-  if (width <= 0 || height <= 0 || data.size() != static_cast<size_t>(width) * height)
-    return f;
+  if (width <= 0 || height <= 0 || data.size() != static_cast<size_t>(width) * height) return f;
 
   f.width = width;
   f.height = height;
@@ -109,14 +132,26 @@ EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, 
     }
   }
 
-  // 99th percentile as robust scale; fall back to max for very sparse edges.
-  std::vector<float> sorted = f.mag;
-  const size_t k = std::min(n - 1, static_cast<size_t>(0.99 * static_cast<double>(n)));
-  std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(k), sorted.end());
-  float ref = sorted[k];
-  if (ref < 1e-6f)
-    ref = *std::max_element(f.mag.begin(), f.mag.end());
-  f.mag_ref = ref > 1e-6f ? ref : 1.0f;
+  // High percentile as robust scale; fall back to max for very sparse edges. Non-finite
+  // magnitudes are excluded: NaN breaks the strict weak ordering nth_element needs.
+  std::vector<float> sorted;
+  sorted.reserve(n);
+  for (float m : f.mag)
+  {
+    if (std::isfinite(m)) sorted.push_back(m);
+  }
+  float ref = 0.0f;
+  if (!sorted.empty())
+  {
+    const size_t k = std::min(sorted.size() - 1,
+                              static_cast<size_t>(MAG_REF_PERCENTILE *
+                                                  static_cast<double>(sorted.size())));
+    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(k),
+                     sorted.end());
+    ref = sorted[k];
+    if (ref < MIN_MAG_REF) ref = *std::max_element(sorted.begin(), sorted.end());
+  }
+  f.mag_ref = ref > MIN_MAG_REF ? ref : 1.0f;
   return f;
 }
 

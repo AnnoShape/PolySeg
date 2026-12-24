@@ -28,8 +28,11 @@ struct EdgeField
   float SampleMag(float x, float y) const;
 };
 
-// Separable Gaussian blur with replicated borders. sigma <= 0 returns a copy.
-std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height, float sigma);
+// Separable Gaussian blur with replicated borders. sigma <= 0, or a data size
+// that does not match width x height, returns a copy. The kernel radius is
+// limited to 64 px (sigma about 21).
+std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height,
+                                float sigma);
 
 // Builds the edge field: Gaussian smoothing followed by central-difference gradient.
 EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, float sigma);
