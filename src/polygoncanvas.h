@@ -96,7 +96,9 @@ class PolygonCanvas : public QLabel
   // Does not modify annotations.
   FitProposal ComputeFitProposal(bool selected_only, bool snap_vertices);
   // Applies a proposal as one undoable step.
-  void ApplyFitProposal(const FitProposal& proposal);
+  // Applies the polygons whose points changed as one undo step. Returns how many
+  // changed; 0 leaves the annotations and the undo history untouched.
+  int ApplyFitProposal(const FitProposal& proposal);
 
  signals:
   void PolygonsChanged();

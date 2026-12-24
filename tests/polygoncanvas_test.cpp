@@ -494,3 +494,25 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewireCloseCommitsInOneStep)
       .WillOnce(testing::Return(true));
   canvas_->FinishCurrentPolygon();
 }
+
+TEST_F(PolygonCanvasTest, ApplyFitProposalSkipsUnchangedPolygons)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  PolygonCanvas::FitProposal proposal;
+  proposal.ids = {1, 2};
+  proposal.before = {{{0, 0}, {10, 0}, {10, 10}}, {{20, 20}, {30, 20}, {30, 30}}};
+  proposal.after = {proposal.before[0], {{21, 20}, {30, 20}, {30, 30}}};
+
+  std::vector<segcore::PointsUpdate> applied;
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).WillOnce(testing::SaveArg<0>(&applied));
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 1);
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].id, segcore::SegmentId{2});
+
+  // Nothing changed: no undo step, no change signal
+  proposal.after = proposal.before;
+  QSignalSpy changed(canvas_, &PolygonCanvas::PolygonsChanged);
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
+  EXPECT_EQ(changed.count(), 0);
+}

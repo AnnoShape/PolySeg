@@ -1284,7 +1284,7 @@ void MainWindow::FitPolygonsToEdges(bool selected_only)
       canvas->GetPixmap().toImage(),
       [canvas](const QRect& roi, float scale)
       { return canvas->GetEdgeAssist().RenderIsotherms(roi, scale); },
-      proposal.before,
+      proposal.before, proposal.after,
       [canvas, selected_only](bool snap_vertices)
       { return canvas->ComputeFitProposal(selected_only, snap_vertices).after; },
       label_path, this);
@@ -1297,9 +1297,11 @@ void MainWindow::FitPolygonsToEdges(bool selected_only)
   }
 
   proposal.after = dialog.GetAfter();
-  canvas->ApplyFitProposal(proposal);
+  const int changed = canvas->ApplyFitProposal(proposal);
   statusBar()->showMessage(
-      QString("Fitted %1 polygon(s) to edges (Ctrl+Z to undo)").arg(proposal.ids.size()), 5000);
+      changed > 0 ? QString("Fitted %1 polygon(s) to edges (Ctrl+Z to undo)").arg(changed)
+                  : QString("Fit to edges: no polygon changed"),
+      5000);
 }
 
 void MainWindow::ShowEdgeAssistSettings()

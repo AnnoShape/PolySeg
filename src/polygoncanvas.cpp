@@ -1085,13 +1085,17 @@ PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
   return proposal;
 }
 
-void PolygonCanvas::ApplyFitProposal(const FitProposal& proposal)
+int PolygonCanvas::ApplyFitProposal(const FitProposal& proposal)
 {
-  if (annotation_set_ == nullptr || proposal.IsEmpty()) return;
+  if (annotation_set_ == nullptr || proposal.IsEmpty()) return 0;
   std::vector<segcore::PointsUpdate> updates;
-  for (size_t i = 0; i < proposal.ids.size(); ++i)
-    updates.push_back({proposal.ids[i], proposal.after[i]});
+  const size_t n = std::min({proposal.ids.size(), proposal.before.size(), proposal.after.size()});
+  for (size_t i = 0; i < n; ++i)
+    if (proposal.after[i] != proposal.before[i])
+      updates.push_back({proposal.ids[i], proposal.after[i]});
+  if (updates.empty()) return 0;
   annotation_set_->ReplacePoints(updates);
   emit PolygonsChanged();
   repaint();
+  return static_cast<int>(updates.size());
 }

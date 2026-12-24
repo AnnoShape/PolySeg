@@ -1,5 +1,6 @@
 #include "edgeassistdialogs.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QDialogButtonBox>
@@ -273,7 +274,8 @@ EdgeAssistSettings EdgeAssistSettingsDialog::GetSettings() const
 // ---------------------------------------------------------------------------
 
 EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isotherms,
-                                           const Polygons& before, RecomputeFn recompute,
+                                           const Polygons& before,
+                                           const Polygons& initial_after, RecomputeFn recompute,
                                            const QString& target_file, QWidget* parent)
     : QDialog(parent),
       image_(image),
@@ -350,11 +352,14 @@ EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isoth
   y1 = std::min(image_.height() - 1, y1 + margin);
   if (x1 <= x0 || y1 <= y0) roi_ = image_.rect();
   else roi_ = QRect(QPoint(x0, y0), QPoint(x1, y1));
-  zoom_ = std::max(1, std::min(900 / std::max(1, roi_.width()), 650 / std::max(1, roi_.height())));
-  zoom_ = std::min(zoom_, 8);
+  // Whole-pixel zoom up to 8x for small regions; a fractional one keeps large regions on screen
+  const double fit = std::min(static_cast<double>(MAX_VIEW_WIDTH) / std::max(1, roi_.width()),
+                              static_cast<double>(MAX_VIEW_HEIGHT) / std::max(1, roi_.height()));
+  zoom_ = fit >= 1.0 ? std::min(std::floor(fit), 8.0) : fit;
   if (isotherm_fn_) isotherms_ = isotherm_fn_(roi_, static_cast<float>(zoom_));
 
-  Recompute();
+  after_ = initial_after.size() == before_.size() ? initial_after : before_;
+  UpdateStats();
 }
 
 bool EdgeFitPreviewDialog::SnapVertices() const
@@ -364,8 +369,15 @@ bool EdgeFitPreviewDialog::SnapVertices() const
 
 void EdgeFitPreviewDialog::Recompute()
 {
+  // Refitting every polygon can take a moment on large images
+  QApplication::setOverrideCursor(Qt::WaitCursor);
   after_ = recompute_ ? recompute_(snap_vertices_->isChecked()) : before_;
+  QApplication::restoreOverrideCursor();
+  UpdateStats();
+}
 
+void EdgeFitPreviewDialog::UpdateStats()
+{
   size_t v_before = 0, v_after = 0;
   double mean_shift = 0.0;
   float max_shift = 0.0f;
@@ -402,8 +414,10 @@ void EdgeFitPreviewDialog::Recompute()
 void EdgeFitPreviewDialog::Render()
 {
   QImage base = image_.copy(roi_).convertToFormat(QImage::Format_RGB32);
-  QImage canvas = base.scaled(roi_.width() * zoom_, roi_.height() * zoom_, Qt::IgnoreAspectRatio,
-                              Qt::FastTransformation);
+  QImage canvas =
+      base.scaled(static_cast<int>(std::lround(roi_.width() * zoom_)),
+                  static_cast<int>(std::lround(roi_.height() * zoom_)), Qt::IgnoreAspectRatio,
+                  zoom_ >= 1.0 ? Qt::FastTransformation : Qt::SmoothTransformation);
   QPainter p(&canvas);
   p.setRenderHint(QPainter::Antialiasing, true);
   if (show_isotherms_->isChecked() && !isotherms_.isNull())
