@@ -208,38 +208,86 @@ bool HasRowIndexColumn(const std::vector<std::vector<float>>& rows, int width)
   return true;
 }
 
-// Replaces NODATA cells by the lowest valid value and records how many there were.
+// Replaces each NODATA cell by the value of the nearest valid cell (4-neighbour
+// distance, multi-source BFS) and records how many there were. Sources are seeded in
+// row-major order and neighbours visited up, left, right, down, so ties are resolved
+// deterministically.
 bool FillMissing(TemperatureMatrix* m, std::string* error)
 {
-  size_t missing = 0;
-  float lowest = std::numeric_limits<float>::max();
-  for (float v : m->values)
+  const size_t count = m->values.size();
+  std::vector<size_t> queue;
+  queue.reserve(count);
+  std::vector<bool> known(count, false);
+  for (size_t i = 0; i < count; ++i)
   {
-    if (IsMissingValue(static_cast<double>(v)))
-      ++missing;
-    else
-      lowest = std::min(lowest, v);
+    if (!IsMissingValue(static_cast<double>(m->values[i])))
+    {
+      known[i] = true;
+      queue.push_back(i);
+    }
   }
-  if (missing == m->values.size())
+  if (queue.empty())
   {
     if (error)
       *error = "all values are NODATA";
     return false;
   }
-  if (missing > 0)
-    for (float& v : m->values)
-      if (IsMissingValue(static_cast<double>(v)))
-        v = lowest;
+  const size_t missing = count - queue.size();
+  const size_t width = static_cast<size_t>(m->width);
+  for (size_t head = 0; head < queue.size() && queue.size() < count; ++head)
+  {
+    const size_t i = queue[head];
+    const size_t x = i % width;
+    const size_t neighbours[4] = {i >= width ? i - width : count, x > 0 ? i - 1 : count,
+                                  x + 1 < width ? i + 1 : count,
+                                  i + width < count ? i + width : count};
+    for (size_t n : neighbours)
+    {
+      if (n == count || known[n])
+        continue;
+      known[n] = true;
+      m->values[n] = m->values[i];
+      queue.push_back(n);
+    }
+  }
   m->missing_count = missing;
   if (error)
     error->clear();
   return true;
 }
 
-}  // namespace
+// True when every data line is "<integer>,<integer>": the comma may be a decimal
+// separator (one column) or a value separator (two columns).
+bool IsAmbiguousCommaPairs(const std::vector<std::string>& lines)
+{
+  bool any = false;
+  for (const auto& line : lines)
+  {
+    if (!IsDataLike(line))
+      continue;
+    const auto tokens = SplitWhitespace(line);
+    if (tokens.size() != 1)
+      return false;
+    const std::string& t = tokens.front();
+    const size_t comma = t.find(',');
+    if (comma == std::string::npos || t.find(',', comma + 1) != std::string::npos)
+      return false;
+    auto is_integer = [](const std::string& s)
+    {
+      const size_t start = (!s.empty() && (s[0] == '+' || s[0] == '-')) ? 1 : 0;
+      return s.size() > start &&
+             std::all_of(s.begin() + static_cast<std::ptrdiff_t>(start), s.end(), IsDigit);
+    };
+    if (!is_integer(t.substr(0, comma)) || !is_integer(t.substr(comma + 1)))
+      return false;
+    any = true;
+  }
+  return any;
+}
 
-TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_width,
-                                       int expected_height, std::string* error)
+// Parses the numeric block of `lines` with a fixed comma rule and shapes it.
+TemperatureMatrix ParseLines(const std::vector<std::string>& lines, bool comma_decimal,
+                             int expected_width, int expected_height, std::string* error)
 {
   TemperatureMatrix result;
   auto fail = [&](const std::string& msg)
@@ -248,23 +296,6 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
       *error = msg;
     return TemperatureMatrix{};
   };
-
-  // A UTF-8 byte order mark would otherwise turn the first data row into text.
-  static const std::string kUtf8Bom = "\xEF\xBB\xBF";
-  const bool has_bom = text.compare(0, kUtf8Bom.size(), kUtf8Bom) == 0;
-
-  std::vector<std::string> lines;
-  {
-    std::istringstream is(has_bom ? text.substr(kUtf8Bom.size()) : text);
-    std::string line;
-    while (std::getline(is, line))
-    {
-      if (!line.empty() && line.back() == '\r')
-        line.pop_back();
-      lines.push_back(std::move(line));
-    }
-  }
-  const bool comma_decimal = CommaIsDecimal(lines, expected_width, expected_height);
 
   // Collect blocks of consecutive numeric rows (blank lines do not break a block).
   std::vector<std::vector<std::vector<float>>> blocks;
@@ -333,10 +364,17 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
       std::all_of(rows.begin(), rows.end(), [cols](const auto& r) { return r.size() == cols; });
   const size_t n = total(rows);
 
+  // Uniform rows keep their own shape (a transposed file must not be scrambled), unless
+  // they are a flat list or rows wrapped at a width below the expected one.
+  const bool wrapped = uniform && expected_width > 0 &&
+                       cols < static_cast<size_t>(expected_width) &&
+                       !(cols == static_cast<size_t>(expected_height) &&
+                         rows.size() == static_cast<size_t>(expected_width));
   if (expected_width > 0 && expected_height > 0 &&
-      n == static_cast<size_t>(expected_width) * static_cast<size_t>(expected_height))
+      n == static_cast<size_t>(expected_width) * static_cast<size_t>(expected_height) &&
+      (!uniform || cols == 1 || wrapped))
   {
-    // Exact grid, flat list or rows wrapped at another width: reshape to the expected size.
+    // Irregular rows, flat list or wrapped rows: reshape to the expected size.
     result.width = expected_width;
     result.height = expected_height;
   }
@@ -355,6 +393,48 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
     result.values.insert(result.values.end(), r.begin(), r.end());
   if (!FillMissing(&result, error))
     return TemperatureMatrix{};
+  return result;
+}
+
+}  // namespace
+
+TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_width,
+                                       int expected_height, std::string* error)
+{
+  // A UTF-8 byte order mark would otherwise turn the first data row into text.
+  static const std::string kUtf8Bom = "\xEF\xBB\xBF";
+  const bool has_bom = text.compare(0, kUtf8Bom.size(), kUtf8Bom) == 0;
+
+  std::vector<std::string> lines;
+  {
+    std::istringstream is(has_bom ? text.substr(kUtf8Bom.size()) : text);
+    std::string line;
+    while (std::getline(is, line))
+    {
+      if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+      lines.push_back(std::move(line));
+    }
+  }
+  const bool comma_decimal = CommaIsDecimal(lines, expected_width, expected_height);
+  TemperatureMatrix result =
+      ParseLines(lines, comma_decimal, expected_width, expected_height, error);
+  if (result.IsValid() || !comma_decimal || !IsAmbiguousCommaPairs(lines))
+    return result;
+
+  // "20,21" lines read as one decimal column did not fit; the two-column reading is
+  // only trusted when it matches the expected image size.
+  const TemperatureMatrix pairs =
+      ParseLines(lines, false, expected_width, expected_height, nullptr);
+  if (pairs.IsValid() && pairs.width == 2 && expected_width > 0 && expected_height > 0 &&
+      pairs.width == expected_width && pairs.height == expected_height)
+  {
+    if (error)
+      error->clear();
+    return pairs;
+  }
+  if (pairs.IsValid() && pairs.width == 2 && error)
+    *error = "ambiguous comma: decimal or separator; provide the image size or use ';'/tab";
   return result;
 }
 

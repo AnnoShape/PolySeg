@@ -280,3 +280,41 @@ TEST(TemperatureFileTest, GrayMappingMatchesExport)
   EXPECT_FLOAT_EQ(t[1], 35.0f);
   EXPECT_NEAR(t[2], 15.0f, 1e-4f);
 }
+
+TEST(TemperatureFileTest, TransposedUniformRowsKeepOwnShape)
+{
+  // Expected 2x3, but the file holds 2 uniform rows of 3 values: not reshaped.
+  std::string err;
+  auto m = ParseTemperatureText("1 2 3\n4 5 6\n", 2, 3, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.width, 3);
+  EXPECT_EQ(m.height, 2);
+  EXPECT_FLOAT_EQ(m.values[3], 4.0f);
+}
+
+TEST(TemperatureFileTest, NoDataFilledFromNearestValidCell)
+{
+  // The hole at (3, 1) borders the warm region; the global minimum (10) is far away.
+  std::string err;
+  auto m = ParseTemperatureText("10 11 30 31\n12 13 32 -9999\n14 15 33 34\n", 4, 3, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.missing_count, 1u);
+  EXPECT_FLOAT_EQ(m.values[7], 31.0f);  // up neighbour visited first among distance-1 ties
+}
+
+TEST(TemperatureFileTest, NoDataBlockFilledByDistance)
+{
+  std::string err;
+  auto m = ParseTemperatureText("-9999 -9999 -9999 40\n", 4, 1, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.missing_count, 3u);
+  for (float v : m.values)
+    EXPECT_FLOAT_EQ(v, 40.0f);
+}
+
+TEST(TemperatureFileTest, TwoColumnIntegerCsvWithoutSizeIsAmbiguous)
+{
+  std::string err;
+  EXPECT_FALSE(ParseTemperatureText("20,21\n23,24\n", 0, 0, &err).IsValid());
+  EXPECT_NE(err.find("ambiguous"), std::string::npos) << err;
+}
