@@ -73,7 +73,9 @@ class PolygonCanvas : public QLabel
   void SetSnapToEdges(bool enabled);
   void SetEdgeMapOnly(bool enabled);
   void ComputeEdges();
-  void setPixmap(const QPixmap& pixmap);
+  // source_path lets edge assist find a temperature file for the image; images
+  // shown this way are never cropped, so the crop offset is reset.
+  void setPixmap(const QPixmap& pixmap, const QString& source_path = QString());
 
   // Edge assist for thermal images (all modes off by default)
   void SetIsothermsVisible(bool visible);
@@ -83,6 +85,8 @@ class PolygonCanvas : public QLabel
   void PolygonsChanged();
   void CurrentClassChanged(int class_id);
   void EdgeAssistMessage(const QString& message);
+  // Temperature under the cursor while isotherms are shown; empty when there is none.
+  void CursorTemperatureChanged(const QString& text);
 
  protected:
   void mouseMoveEvent(QMouseEvent* ev) override;
@@ -105,6 +109,10 @@ class PolygonCanvas : public QLabel
   bool AnyEdgeAssistModeOn() const;
   void PrepareEdgeAssist();
   void DrawIsotherms(QPainter& painter);
+  void UpdateCursorTemperature(const QPoint& pixel);
+  // Overlay render scale rounded down to half-octave steps, so zooming does not
+  // re-render the overlay on every step.
+  static float QuantizedOverlayScale(float scale);
 
   static constexpr int POINT_SELECT_TOLERANCE = 5;
   // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.
@@ -136,6 +144,9 @@ class PolygonCanvas : public QLabel
   EdgeAssist edge_assist_;
   std::optional<QPoint> temperature_crop_offset_;
   bool isotherms_visible_ = false;
+  // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change
+  QPoint readout_pixel_{-1, -1};
+  bool readout_shown_ = false;
 };
 
 #endif  // POLYGONCANVAS_H

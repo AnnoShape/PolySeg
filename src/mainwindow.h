@@ -105,6 +105,7 @@ class MainWindow : public QMainWindow
   QVector<QColor> BuildClassColorTable() const;
 
   Ui::MainWindow* ui;
+  QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar
   QString current_image_path_;
   QString project_file_path_;
   QString project_directory_;

@@ -131,6 +131,11 @@ MainWindow::MainWindow(QWidget* parent)
           &PolygonCanvas::SetIsothermsVisible);
   connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
           [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
+  // Cursor temperature goes to a permanent label, so it never overwrites status messages
+  cursor_temperature_label_ = new QLabel(this);
+  statusBar()->addPermanentWidget(cursor_temperature_label_);
+  connect(ui->label, &PolygonCanvas::CursorTemperatureChanged, cursor_temperature_label_,
+          &QLabel::setText);
 
   // Class navigation shortcuts (Ctrl+] and Ctrl+[)
   QShortcut* next_class_shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_BracketRight), this);
@@ -270,7 +275,7 @@ void MainWindow::Load()
   }
 
   auto pixmap = QPixmap(filename);
-  ui->label->setPixmap(pixmap);
+  ui->label->setPixmap(pixmap, filename);
   ui->label->setFixedSize(pixmap.size());
   current_image_path_ = filename;
 }

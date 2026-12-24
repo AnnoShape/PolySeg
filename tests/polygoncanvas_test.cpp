@@ -363,3 +363,53 @@ int main(int argc, char** argv)
   testing::InitGoogleMock(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+class PolygonCanvasIsothermTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    QPixmap pixmap(20, 20);
+    pixmap.fill(Qt::black);
+    canvas_->setPixmap(pixmap);
+  }
+};
+
+TEST_F(PolygonCanvasIsothermTest, ReadoutGoesToItsOwnSignalOncePerPixel)
+{
+  QSignalSpy readout(canvas_, &PolygonCanvas::CursorTemperatureChanged);
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetIsothermsVisible(true);
+  const qsizetype messages_after_toggle = messages.count();
+
+  QTest::mouseMove(canvas_, QPoint(3, 4));
+  ASSERT_GE(readout.count(), 1);
+  const QString text = readout.last().at(0).toString();
+  EXPECT_TRUE(text.startsWith("(3, 4)")) << text.toStdString();
+  // No temperature file: the value is marked as an estimate
+  EXPECT_TRUE(text.contains("~")) << text.toStdString();
+  EXPECT_TRUE(text.contains("grey estimate")) << text.toStdString();
+
+  const qsizetype count = readout.count();
+  QTest::mouseMove(canvas_, QPoint(3, 4));
+  EXPECT_EQ(readout.count(), count);
+  EXPECT_EQ(messages.count(), messages_after_toggle);
+}
+
+TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
+{
+  // Qt drops a move to the cursor's current position, so use a point other tests do not use
+  canvas_->SetIsothermsVisible(true);
+  QTest::mouseMove(canvas_, QPoint(7, 8));
+  QSignalSpy readout(canvas_, &PolygonCanvas::CursorTemperatureChanged);
+  canvas_->SetIsothermsVisible(false);
+  ASSERT_EQ(readout.count(), 1);
+  EXPECT_TRUE(readout.last().at(0).toString().isEmpty());
+
+  // Showing them again restores the readout for the same pixel without a mouse move
+  canvas_->SetIsothermsVisible(true);
+  ASSERT_EQ(readout.count(), 2);
+  EXPECT_TRUE(readout.last().at(0).toString().startsWith("(7, 8)"));
+}

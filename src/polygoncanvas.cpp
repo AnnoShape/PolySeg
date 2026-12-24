@@ -6,8 +6,11 @@
 #include <QMouseEvent>
 #include <QPainter>
 
+#include <QtMath>
+
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "edgedetector.h"
 #include "logger.h"
@@ -32,11 +35,13 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
   setMouseTracking(true);
 }
 
-void PolygonCanvas::setPixmap(const QPixmap& pm)
+void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
 {
   QLabel::setPixmap(pm);
   ResetDrag();
-  edge_assist_.SetImage(pm.toImage(), QString(), temperature_crop_offset_);
+  temperature_crop_offset_.reset();
+  edge_assist_.SetImage(pm.toImage(), source_path, temperature_crop_offset_);
+  UpdateCursorTemperature(QPoint(-1, -1));
   if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   edges_ = EdgeDetector::Result{};
   spdlog::debug("[EdgeSnap] setPixmap called, size={}x{}, snap={}", pm.width(), pm.height(),
@@ -63,6 +68,7 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
     source_path = QString::fromStdString(fa->source_path);
   edge_assist_.SetImage(qt_adapter::FrameToQImage(display_frame_), source_path,
                         temperature_crop_offset_);
+  UpdateCursorTemperature(QPoint(-1, -1));
   if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   edges_ = EdgeDetector::Result{};
   if (snap_to_edges_) ComputeEdges();
@@ -198,22 +204,12 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   }
   if (drag_active_) drag_target_ = DragTarget(cursor_pos_);
 
-  if (isotherms_visible_)
-  {
-    if (auto t = edge_assist_.TemperatureAt(cursor_pos_))
-    {
-      // The cursor readout replaces the one-shot warning, so keep a short hint in it.
-      const auto& stats = edge_assist_.IsolineStatistics();
-      const bool incomplete = stats.truncated || stats.skipped_cells > 0;
-      emit EdgeAssistMessage(QString("(%1, %2)  T = %3 C%4")
-                                 .arg(cursor_pos_.x())
-                                 .arg(cursor_pos_.y())
-                                 .arg(static_cast<double>(*t), 0, 'f', 2)
-                                 .arg(incomplete ? "  (isotherms incomplete)" : ""));
-    }
-  }
+  // The readout uses the pixel under the cursor (floor), not the rounded vertex position
+  const qreal scale = static_cast<qreal>(scalar_);
+  UpdateCursorTemperature(
+      QPoint(qFloor(ev->position().x() / scale), qFloor(ev->position().y() / scale)));
 
-  repaint();
+  update();
 }
 
 void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
@@ -797,7 +793,41 @@ void PolygonCanvas::SetIsothermsVisible(bool visible)
 {
   isotherms_visible_ = visible;
   if (visible) PrepareEdgeAssist();
+  UpdateCursorTemperature(readout_pixel_);
   repaint();
+}
+
+void PolygonCanvas::UpdateCursorTemperature(const QPoint& pixel)
+{
+  if (pixel == readout_pixel_ && isotherms_visible_ == readout_shown_) return;
+  readout_pixel_ = pixel;
+  readout_shown_ = isotherms_visible_;
+  std::optional<float> t;
+  if (isotherms_visible_ && pixel.x() >= 0) t = edge_assist_.TemperatureAt(pixel);
+  if (!t.has_value())
+  {
+    emit CursorTemperatureChanged(QString());
+    return;
+  }
+  // Without a temperature file the value is a linear mapping of grey levels, not a measurement
+  const QString value = QString::number(static_cast<double>(*t), 'f', 2);
+  const auto& stats = edge_assist_.IsolineStatistics();
+  const bool incomplete = stats.truncated || stats.skipped_cells > 0;
+  emit CursorTemperatureChanged(
+      QString("(%1, %2)  T %3 %4 C%5%6")
+          .arg(pixel.x())
+          .arg(pixel.y())
+          .arg(edge_assist_.UsesTemperatureFile() ? "=" : "~")
+          .arg(value)
+          .arg(edge_assist_.UsesTemperatureFile() ? "" : " (grey estimate)")
+          .arg(incomplete ? "  (isotherms incomplete)" : ""));
+}
+
+float PolygonCanvas::QuantizedOverlayScale(float scale)
+{
+  if (scale <= 0.0f) return scale;
+  const double half_octaves = std::floor(2.0 * std::log2(static_cast<double>(scale)));
+  return static_cast<float>(std::pow(2.0, half_octaves / 2.0));
 }
 
 void PolygonCanvas::SetTemperatureCropOffset(std::optional<QPoint> offset)
@@ -812,9 +842,9 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
   if (image_size.isEmpty()) return;
   // The overlay is rendered at most MAX_OVERLAY_SIZE px on its long side and scaled up by the
   // painter: rendering it at full zoom costs hundreds of MB for large images at high zoom.
-  const float render_scale = std::min(
+  const float render_scale = QuantizedOverlayScale(std::min(
       scalar_, static_cast<float>(MAX_OVERLAY_SIZE) /
-                   static_cast<float>(std::max(image_size.width(), image_size.height())));
+                   static_cast<float>(std::max(image_size.width(), image_size.height()))));
   const QImage& overlay = edge_assist_.IsothermOverlay(render_scale);
   // Reported once per isoline computation (the overlay above computes them lazily).
   const QString warning = edge_assist_.TakeIsothermWarning();
