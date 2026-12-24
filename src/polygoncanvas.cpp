@@ -197,8 +197,9 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   if (!pix.isNull()) pos = ClampToImageBounds(pos, pix.size());
 
   if (annotation_set_ == nullptr) return;
-  ResetDrag();
+  // Only the left button starts a drag; other presses must not cancel one in progress
   if (ev->button() != Qt::LeftButton) return;
+  ResetDrag();
 
   float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
 
@@ -246,6 +247,9 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   if (!pix.isNull()) pos = ClampToImageBounds(pos, pix.size());
 
   if (annotation_set_ == nullptr) return;
+  if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
+  // Releasing another button while a vertex press is pending leaves the drag untouched
+  if (drag_segment_id_ != segcore::kInvalidSegmentId && ev->button() != Qt::LeftButton) return;
 
   // Release of a press that hit a vertex
   if (drag_segment_id_ != segcore::kInvalidSegmentId && ev->button() == Qt::LeftButton)
@@ -256,7 +260,8 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     const QPoint target = moved ? DragTarget(pos) : QPoint();
     ResetDrag();
 
-    if (ev->modifiers().testFlag(Qt::ControlModifier))
+    // Ctrl+click deletes; Ctrl pressed only after a drag started still moves the vertex
+    if (!moved && ev->modifiers().testFlag(Qt::ControlModifier))
     {
       auto point_count = [this, seg_id]() -> size_t
       {
@@ -352,6 +357,22 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
 void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
 {
+  if (drag_segment_id_ != segcore::kInvalidSegmentId)
+  {
+    // Escape cancels only the drag. Edits change point indices, so the pending drag is dropped
+    // before them and the later release does not move a stale vertex.
+    if (ev->key() == Qt::Key_Escape)
+    {
+      ResetDrag();
+      repaint();
+      return;
+    }
+    const bool edits = ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter ||
+                       ev->key() == Qt::Key_Delete || ev->matches(QKeySequence::Undo) ||
+                       ev->matches(QKeySequence::Redo) || ev->matches(QKeySequence::Paste);
+    if (edits) ResetDrag();
+  }
+
   if (ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter)
   {
     FinishCurrentPolygon();

@@ -168,6 +168,97 @@ TEST_F(PolygonCanvasTest, CtrlClickOnInProgressVertexRemovesPoint)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(50, 20));
 }
 
+class PolygonCanvasDragTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    canvas_->setFocus();
+    ip_.id = 1;
+    ip_.points = {{10, 20}, {50, 20}, {30, 50}};
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+  }
+
+  // Presses the left button on vertex 0 and moves the mouse to `to`
+  void StartDrag(const QPoint& to)
+  {
+    QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(10, 20));
+    QTest::mouseMove(canvas_, to);
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasDragTest, MoveBelowThresholdDoesNotMoveVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  StartDrag(QPoint(12, 20));  // 2 px < DRAG_START_DISTANCE
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(12, 20));
+}
+
+TEST_F(PolygonCanvasDragTest, MoveAtThresholdMovesVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{13, 20}));
+  StartDrag(QPoint(13, 20));  // 3 px == DRAG_START_DISTANCE
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(13, 20));
+}
+
+TEST_F(PolygonCanvasDragTest, CtrlPressedDuringDragMovesInsteadOfDeleting)
+{
+  EXPECT_CALL(mock_, RemovePoint(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{20, 30}));
+  StartDrag(QPoint(20, 30));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(20, 30));
+}
+
+TEST_F(PolygonCanvasDragTest, EscapeCancelsOnlyTheDrag)
+{
+  EXPECT_CALL(mock_, CancelInProgress()).Times(0);
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  StartDrag(QPoint(20, 30));
+  QTest::keyClick(canvas_, Qt::Key_Escape);
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(20, 30));
+}
+
+TEST_F(PolygonCanvasDragTest, UndoDuringDragDropsPendingMove)
+{
+  ON_CALL(mock_, CanUndo()).WillByDefault(testing::Return(true));
+  EXPECT_CALL(mock_, Undo());
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  StartDrag(QPoint(20, 30));
+  QTest::keyClick(canvas_, Qt::Key_Z, Qt::ControlModifier);
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(20, 30));
+}
+
+TEST_F(PolygonCanvasDragTest, RightButtonDuringDragKeepsTheDrag)
+{
+  EXPECT_CALL(mock_, CommitSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{20, 30}));
+  StartDrag(QPoint(20, 30));
+  QTest::mousePress(canvas_, Qt::RightButton, Qt::NoModifier, QPoint(20, 30));
+  QTest::mouseRelease(canvas_, Qt::RightButton, Qt::NoModifier, QPoint(20, 30));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(20, 30));
+}
+
+TEST_F(PolygonCanvasDragTest, CtrlClickEmitsChangeOnlyWhenPointIsRemoved)
+{
+  QSignalSpy spy(canvas_, &PolygonCanvas::PolygonsChanged);
+
+  // Removal refused (e.g. polygon at its minimum size): no signal
+  EXPECT_CALL(mock_, RemovePoint(segcore::SegmentId{1}, 1)).WillOnce(testing::Return());
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(50, 20));
+  EXPECT_EQ(spy.count(), 0);
+
+  // Removal done: one signal
+  EXPECT_CALL(mock_, RemovePoint(segcore::SegmentId{1}, 1))
+      .WillOnce([this](segcore::SegmentId, int index)
+                { ip_.points.erase(ip_.points.begin() + index); });
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(50, 20));
+  EXPECT_EQ(spy.count(), 1);
+}
+
 TEST_F(PolygonCanvasTest, KeyPressCtrlZCallsUndo)
 {
   canvas_->SetAnnotationSet(&mock_);
