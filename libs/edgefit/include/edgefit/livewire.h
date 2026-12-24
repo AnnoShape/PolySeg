@@ -60,6 +60,9 @@ std::vector<segcore::Point2D> SimplifyDouglasPeucker(const std::vector<segcore::
 
 struct FitParams
 {
+  // Cost parameters for each edge trace. FitPolygonToEdges overrides
+  // livewire.max_offset and livewire.margin from max_offset below; setting them
+  // here has no effect.
   LiveWireParams livewire;
   float simplify_tolerance = 0.5f;
   float max_offset = 6.0f;     // corridor half-width around each original edge

@@ -349,3 +349,71 @@ TEST(LiveWireTest, NoEdgeKeepsStraightSegment)
   auto path = LiveWirePath(f, {60, 60}, {140, 90}, p);
   EXPECT_EQ(path, (std::vector<Point2D>{{60, 60}, {140, 90}}));
 }
+
+TEST(LiveWireTest, EndpointsOutsideImageAreClamped)
+{
+  const int w = 40, h = 30;
+  auto f = BuildEdgeField(synthetic::Rectangle(w, h, 10, 10, 30, 20), w, h, 1.0f);
+  auto path = LiveWirePath(f, {-5, -5}, {w + 5, h + 5}, LiveWireParams{});
+  ASSERT_GE(path.size(), 2u);
+  for (const auto& p : path)
+  {
+    EXPECT_GE(p.x, 0);
+    EXPECT_GE(p.y, 0);
+    EXPECT_LT(p.x, w);
+    EXPECT_LT(p.y, h);
+  }
+}
+
+TEST(LiveWireTest, InvalidFieldReturnsInputUnchanged)
+{
+  const edgefit::EdgeField empty;
+  const Point2D a{1, 2}, b{5, 6};
+  auto path = LiveWirePath(empty, a, b, LiveWireParams{});
+  ASSERT_EQ(path.size(), 2u);
+  EXPECT_EQ(path[0], a);
+  EXPECT_EQ(path[1], b);
+  EXPECT_EQ(SnapToGradientMaximum(empty, a, SnapParams{}), a);
+  const std::vector<Point2D> poly{{0, 0}, {10, 0}, {5, 10}};
+  EXPECT_EQ(FitPolygonToEdges(empty, poly, FitParams{}), poly);
+}
+
+TEST(DouglasPeuckerTest, ShortInputsAreReturnedUnchanged)
+{
+  EXPECT_TRUE(SimplifyDouglasPeucker({}, 1.0f).empty());
+  const std::vector<Point2D> one{{3, 4}};
+  EXPECT_EQ(SimplifyDouglasPeucker(one, 1.0f), one);
+  const std::vector<Point2D> two{{0, 0}, {9, 9}};
+  EXPECT_EQ(SimplifyDouglasPeucker(two, 1.0f), two);
+}
+
+TEST(DouglasPeuckerTest, ZeroToleranceKeepsNonCollinearVertices)
+{
+  const std::vector<Point2D> zigzag{{0, 0}, {1, 1}, {2, 0}, {3, 1}, {4, 0}};
+  EXPECT_EQ(SimplifyDouglasPeucker(zigzag, 0.0f), zigzag);
+}
+
+TEST(LiveWireTest, EveryImageBorderSegmentStaysStraight)
+{
+  const int w = 40, h = 30;
+  auto f = BuildEdgeField(synthetic::Rectangle(w, h, 10, 10, 30, 20), w, h, 1.0f);
+  const LiveWireParams p;
+  const std::vector<std::pair<Point2D, Point2D>> borders{
+      {{3, 0}, {35, 0}}, {{3, h - 1}, {35, h - 1}}, {{0, 3}, {0, 25}}, {{w - 1, 3}, {w - 1, 25}}};
+  for (const auto& [a, b] : borders)
+  {
+    auto path = LiveWirePath(f, a, b, p);
+    ASSERT_EQ(path.size(), 2u);
+    EXPECT_EQ(path[0], a);
+    EXPECT_EQ(path[1], b);
+  }
+}
+
+TEST(LiveWireTest, EndpointsOnDifferentBordersAreTraced)
+{
+  // Hot block touching the top-left corner: its edge runs from the top to the left border.
+  const int w = 40, h = 30;
+  auto f = BuildEdgeField(synthetic::Rectangle(w, h, 0, 0, 15, 12), w, h, 1.0f);
+  auto path = LiveWirePath(f, {15, 0}, {0, 12}, LiveWireParams{});
+  EXPECT_GT(path.size(), 2u);  // not kept straight: the rule applies to one border only
+}
