@@ -319,6 +319,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     // Plain click on a vertex of the selected polygon: regular click handling below
   }
 
+  const QPoint raw_pos = pos;
   pos = ApplySnap(pos);
 
   // Right click: commit in-progress if >= 3 points
@@ -361,7 +362,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   // Drawing mode: add point to in-progress
   if (drawing_class_id_ >= 0)
   {
-    AddDrawingPoint(pos, ev->modifiers());
+    AddDrawingPoint(raw_pos, ev->modifiers());
     repaint();
     return;
   }
@@ -372,6 +373,16 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
 void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
 {
+  if (ev->key() == Qt::Key_Shift || ev->key() == Qt::Key_Control)
+  {
+    // The snap preview depends on Shift/Ctrl; refresh it without waiting for a mouse move
+    Qt::KeyboardModifiers modifiers = ev->modifiers();
+    modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
+                      true);
+    UpdateEdgeAssistPreview(modifiers);
+    update();
+    return;
+  }
   if (drag_segment_id_ != segcore::kInvalidSegmentId)
   {
     // Escape cancels only the drag. Edits change point indices, so the pending drag is dropped
@@ -427,6 +438,27 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
   {
     QLabel::keyPressEvent(ev);
   }
+}
+
+void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
+{
+  if (ev->key() == Qt::Key_Shift || ev->key() == Qt::Key_Control)
+  {
+    // Modifier state reported with the event may still include the released key
+    Qt::KeyboardModifiers modifiers = ev->modifiers();
+    modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
+                      false);
+    UpdateEdgeAssistPreview(modifiers);
+    update();
+  }
+  QLabel::keyReleaseEvent(ev);
+}
+
+void PolygonCanvas::leaveEvent(QEvent* ev)
+{
+  snap_preview_.reset();
+  update();
+  QLabel::leaveEvent(ev);
 }
 
 void PolygonCanvas::paintEvent(QPaintEvent*)
@@ -679,8 +711,7 @@ void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
 
 QPoint PolygonCanvas::DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers)
 {
-  return ApplyGradientSnap(ApplySnap(pos), VertexNormal(drag_segment_id_, drag_point_index_),
-                           modifiers);
+  return ResolveSnap(pos, VertexNormal(drag_segment_id_, drag_point_index_), modifiers);
 }
 
 void PolygonCanvas::ResetDrag()
@@ -829,7 +860,9 @@ void PolygonCanvas::SetGradientSnapEnabled(bool enabled)
 {
   gradient_snap_enabled_ = enabled;
   if (enabled) PrepareEdgeAssist();
-  snap_preview_.reset();
+  emit EdgeAssistMessage(enabled ? "Snap to thermal edge: on (Shift+click places a free point)"
+                                 : "Snap to thermal edge: off (Shift+click snaps one point)");
+  UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
   repaint();
 }
 
@@ -858,11 +891,24 @@ bool PolygonCanvas::GradientSnapActive(Qt::KeyboardModifiers modifiers) const
   return gradient_snap_enabled_ != shift_only;
 }
 
-QPoint PolygonCanvas::ApplyGradientSnap(const QPoint& pos, std::optional<QPointF> normal,
-                                        Qt::KeyboardModifiers modifiers)
+QPoint PolygonCanvas::ResolveSnap(const QPoint& raw_pos, std::optional<QPointF> normal,
+                                  Qt::KeyboardModifiers modifiers)
 {
-  if (!GradientSnapActive(modifiers) || !edge_assist_.HasImage()) return pos;
-  return edge_assist_.Snap(pos, normal);
+  // Both snaps searching in turn disagree on thermal images, so only one of them runs
+  if (GradientSnapActive(modifiers) && edge_assist_.HasImage())
+    return edge_assist_.Snap(raw_pos, normal);
+  return ApplySnap(raw_pos);
+}
+
+std::optional<QPointF> PolygonCanvas::DrawingNormal(const QPoint& raw_pos) const
+{
+  if (annotation_set_ == nullptr) return std::nullopt;
+  const segcore::Segment* ip = annotation_set_->GetInProgress();
+  if (ip == nullptr || ip->points.empty()) return std::nullopt;
+  const QPoint last = qt_adapter::ToQPoint(ip->points.back());
+  const QPointF dir(raw_pos.x() - last.x(), raw_pos.y() - last.y());
+  if (dir.isNull()) return std::nullopt;
+  return QPointF(-dir.y(), dir.x());
 }
 
 std::optional<QPointF> PolygonCanvas::VertexNormal(segcore::SegmentId id, int index) const
@@ -878,7 +924,8 @@ std::optional<QPointF> PolygonCanvas::VertexNormal(segcore::SegmentId id, int in
   const int n = static_cast<int>(seg->points.size());
   if (n < 2 || index < 0 || index >= n) return std::nullopt;
 
-  // Open polyline ends (in-progress) use the single neighbour.
+  // The canvas draws an in-progress polygon closed once it has 3 points, so its ends use the
+  // closing neighbour too; only a 2-point polyline uses the single neighbour at each end.
   const bool closed = (seg != ip) || n >= 3;
   segcore::Point2D prev = seg->points[static_cast<size_t>(index)];
   segcore::Point2D next = prev;
@@ -892,21 +939,10 @@ std::optional<QPointF> PolygonCanvas::VertexNormal(segcore::SegmentId id, int in
 void PolygonCanvas::AddDrawingPoint(const QPoint& raw_pos, Qt::KeyboardModifiers modifiers)
 {
   const segcore::Segment* ip = annotation_set_->GetInProgress();
-  if (ip == nullptr || ip->points.empty())
-  {
-    const segcore::SegmentId id =
-        (ip == nullptr) ? annotation_set_->BeginSegment(drawing_class_id_) : ip->id;
-    annotation_set_->AddPoint(id, qt_adapter::FromQPoint(ApplyGradientSnap(raw_pos, std::nullopt,
-                                                                          modifiers)));
-    return;
-  }
-
-  const QPoint last = qt_adapter::ToQPoint(ip->points.back());
-  const QPointF dir(raw_pos.x() - last.x(), raw_pos.y() - last.y());
-  std::optional<QPointF> normal;
-  if (!dir.isNull()) normal = QPointF(-dir.y(), dir.x());
-  const QPoint pos = ApplyGradientSnap(raw_pos, normal, modifiers);
-  annotation_set_->AddPoint(ip->id, qt_adapter::FromQPoint(pos));
+  const QPoint pos = ResolveSnap(raw_pos, DrawingNormal(raw_pos), modifiers);
+  const segcore::SegmentId id =
+      (ip == nullptr) ? annotation_set_->BeginSegment(drawing_class_id_) : ip->id;
+  annotation_set_->AddPoint(id, qt_adapter::FromQPoint(pos));
 }
 
 void PolygonCanvas::UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers)
@@ -916,24 +952,9 @@ void PolygonCanvas::UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers)
   if (drag_segment_id_ != segcore::kInvalidSegmentId) return;
   if (modifiers.testFlag(Qt::ControlModifier)) return;
 
-  const bool snap = GradientSnapActive(modifiers);
-  const auto* ip = annotation_set_->GetInProgress();
-  const bool drawing = drawing_class_id_ >= 0;
-  if (!drawing || !snap) return;
-
-  QPoint target = cursor_pos_;
-  std::optional<QPointF> normal;
-  if (ip != nullptr && !ip->points.empty())
-  {
-    const QPoint last = qt_adapter::ToQPoint(ip->points.back());
-    const QPointF dir(target.x() - last.x(), target.y() - last.y());
-    if (!dir.isNull()) normal = QPointF(-dir.y(), dir.x());
-  }
-  if (snap)
-  {
-    target = edge_assist_.Snap(cursor_pos_, normal);
-    snap_preview_ = target;
-  }
+  if (drawing_class_id_ < 0 || !GradientSnapActive(modifiers)) return;
+  // Same function as the click, so the cross shows exactly where the point will land
+  snap_preview_ = ResolveSnap(cursor_pos_, DrawingNormal(cursor_pos_), modifiers);
 }
 
 void PolygonCanvas::DrawIsotherms(QPainter& painter)
@@ -965,12 +986,16 @@ void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
   if (snap_preview_.has_value())
   {
     painter.save();
-    painter.setPen(QPen(QColor(0, 255, 0), 1));
     painter.setBrush(Qt::NoBrush);
     const QPoint c = *snap_preview_ * scalar_;
-    painter.drawEllipse(c, 4, 4);
-    painter.drawLine(c - QPoint(6, 0), c + QPoint(6, 0));
-    painter.drawLine(c - QPoint(0, 6), c + QPoint(0, 6));
+    // Dark underlay keeps the cross visible on bright (hot) regions
+    for (const QPen& pen : {QPen(QColor(0, 0, 0, 200), 3), QPen(QColor(0, 255, 0), 1)})
+    {
+      painter.setPen(pen);
+      painter.drawEllipse(c, 4, 4);
+      painter.drawLine(c - QPoint(6, 0), c + QPoint(6, 0));
+      painter.drawLine(c - QPoint(0, 6), c + QPoint(0, 6));
+    }
     painter.restore();
   }
 }

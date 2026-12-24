@@ -413,3 +413,66 @@ TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
   ASSERT_EQ(readout.count(), 2);
   EXPECT_TRUE(readout.last().at(0).toString().startsWith("(7, 8)"));
 }
+
+class PolygonCanvasGradientSnapTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    // Vertical step edge between x = 19 and x = 20
+    QImage image(40, 20, QImage::Format_Grayscale8);
+    for (int y = 0; y < image.height(); ++y)
+      for (int x = 0; x < image.width(); ++x) image.scanLine(y)[x] = x < 20 ? 0 : 255;
+    canvas_->setPixmap(QPixmap::fromImage(image));
+    EdgeAssistSettings settings;
+    settings.scale_with_image = false;
+    settings.snap_radius = 6.0;
+    canvas_->SetEdgeAssistSettings(settings);
+    canvas_->SetDrawingMode(0);
+  }
+
+  // Clicks at (15, 10) and returns the point passed to AddPoint
+  segcore::Point2D ClickAndCapture(Qt::KeyboardModifiers modifiers)
+  {
+    segcore::Point2D added{-1, -1};
+    EXPECT_CALL(mock_, AddPoint(testing::_, testing::_))
+        .WillOnce(testing::SaveArg<1>(&added));
+    QTest::mouseClick(canvas_, Qt::LeftButton, modifiers, QPoint(15, 10));
+    testing::Mock::VerifyAndClearExpectations(&mock_);
+    return added;
+  }
+};
+
+TEST_F(PolygonCanvasGradientSnapTest, EnabledSnapMovesPointToEdge)
+{
+  canvas_->SetGradientSnapEnabled(true);
+  const segcore::Point2D p = ClickAndCapture(Qt::NoModifier);
+  EXPECT_GE(p.x, 19);
+  EXPECT_LE(p.x, 20);
+  EXPECT_EQ(p.y, 10);
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, ShiftInvertsSnapForOneClick)
+{
+  canvas_->SetGradientSnapEnabled(true);
+  EXPECT_EQ(ClickAndCapture(Qt::ShiftModifier).x, 15);
+
+  canvas_->SetGradientSnapEnabled(false);
+  EXPECT_EQ(ClickAndCapture(Qt::NoModifier).x, 15);
+  const segcore::Point2D p = ClickAndCapture(Qt::ShiftModifier);
+  EXPECT_GE(p.x, 19);
+  EXPECT_LE(p.x, 20);
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, ToggleReportsStateInStatus)
+{
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetGradientSnapEnabled(true);
+  canvas_->SetGradientSnapEnabled(false);
+  QStringList texts;
+  for (const auto& args : messages) texts << args.at(0).toString();
+  EXPECT_TRUE(texts.filter("thermal edge: on").size() == 1) << texts.join('|').toStdString();
+  EXPECT_TRUE(texts.filter("thermal edge: off").size() == 1) << texts.join('|').toStdString();
+}

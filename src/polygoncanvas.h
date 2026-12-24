@@ -97,6 +97,8 @@ class PolygonCanvas : public QLabel
   void mouseReleaseEvent(QMouseEvent* ev) override;
   void paintEvent(QPaintEvent* paint_event) override;
   void keyPressEvent(QKeyEvent* ev) override;
+  void keyReleaseEvent(QKeyEvent* ev) override;
+  void leaveEvent(QEvent* ev) override;
 
  private:
   bool IsPointNearPosition(const QPoint& point, const QPoint& position, float tolerance) const;
@@ -112,8 +114,12 @@ class PolygonCanvas : public QLabel
   bool AnyEdgeAssistModeOn() const;
   void PrepareEdgeAssist();
   bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
-  QPoint ApplyGradientSnap(const QPoint& pos, std::optional<QPointF> normal,
-                           Qt::KeyboardModifiers modifiers);
+  // Final position of a placed or dragged vertex. The thermal edge snap, when active, takes
+  // precedence over the Canny edge snap; the preview cross uses the same function.
+  QPoint ResolveSnap(const QPoint& raw_pos, std::optional<QPointF> normal,
+                     Qt::KeyboardModifiers modifiers);
+  // Normal of the segment from the last in-progress point to raw_pos, if any
+  std::optional<QPointF> DrawingNormal(const QPoint& raw_pos) const;
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
   void AddDrawingPoint(const QPoint& pos, Qt::KeyboardModifiers modifiers);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
