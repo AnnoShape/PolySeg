@@ -111,6 +111,8 @@ void EdgeAssist::SetImage(const QImage& image, const QString& source_path,
   field_ = edgefit::EdgeField{};
   isolines_.clear();
   isolines_valid_ = false;
+  isoline_stats_ = edgefit::IsolineStats{};
+  isotherm_warning_pending_ = false;
   overlay_ = QImage();
   overlay_scale_ = -1.0f;
 }
@@ -234,11 +236,23 @@ bool EdgeAssist::EnsureIsolines()
   if (!isolines_valid_)
   {
     isolines_ = edgefit::ComputeIsolines(field_.value, field_.width, field_.height,
-                                         static_cast<float>(settings_.isotherm_step));
+                                         static_cast<float>(settings_.isotherm_step), 0.0f,
+                                         edgefit::kMaxIsoSegments, &isoline_stats_);
     isolines_valid_ = true;
+    isotherm_warning_pending_ = isoline_stats_.truncated || isoline_stats_.skipped_cells > 0;
+    if (isotherm_warning_pending_)
+      spdlog::warn("[EdgeAssist] isotherms incomplete: truncated={}, skipped cells={}",
+                   isoline_stats_.truncated, isoline_stats_.skipped_cells);
     overlay_scale_ = -1.0f;
   }
   return true;
+}
+
+QString EdgeAssist::TakeIsothermWarning()
+{
+  if (!isotherm_warning_pending_) return QString();
+  isotherm_warning_pending_ = false;
+  return "Isotherms incomplete: increase the isotherm step";
 }
 
 QImage EdgeAssist::DrawIsolines(const QRect& roi, float scale) const

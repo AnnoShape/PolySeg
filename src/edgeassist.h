@@ -73,6 +73,11 @@ class EdgeAssist
 
   // Isotherm overlay rendered for the given display scale (cached).
   const QImage& IsothermOverlay(float scale);
+  // What the last isoline computation left out (truncated output, skipped cells).
+  const edgefit::IsolineStats& IsolineStatistics() const { return isoline_stats_; }
+  // A user-facing warning when the last computation was incomplete; returned once
+  // per computation, empty otherwise.
+  QString TakeIsothermWarning();
 
   // Effective (scaled) pixel parameters for the current image.
   float SmoothingSigma() const;
@@ -100,6 +105,8 @@ class EdgeAssist
 
   std::vector<edgefit::IsoSegment> isolines_;
   bool isolines_valid_ = false;
+  edgefit::IsolineStats isoline_stats_;
+  bool isotherm_warning_pending_ = false;
   QImage overlay_;
   float overlay_scale_ = -1.0f;
 };
