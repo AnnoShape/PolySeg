@@ -245,7 +245,7 @@ TEST(FitPolygonTest, ChordsOfCircleAreBentOntoBoundary)
   auto f = BuildEdgeField(synthetic::Circle(w, h, cx, cy, r), w, h, 1.0f);
 
   // 10-vertex polygon with vertices on the boundary: chords cut the arc by
-  // r * (1 - cos(18 deg)) ~ 3.4 px, like a hand-drawn knee contour.
+  // r * (1 - cos(18 deg)) ~ 3.4 px, like a hand-drawn contour.
   std::vector<Point2D> poly;
   for (int k = 0; k < 10; ++k)
   {
