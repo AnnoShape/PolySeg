@@ -201,10 +201,16 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   if (isotherms_visible_)
   {
     if (auto t = edge_assist_.TemperatureAt(cursor_pos_))
-      emit EdgeAssistMessage(QString("(%1, %2)  T = %3 C")
+    {
+      // The cursor readout replaces the one-shot warning, so keep a short hint in it.
+      const auto& stats = edge_assist_.IsolineStatistics();
+      const bool incomplete = stats.truncated || stats.skipped_cells > 0;
+      emit EdgeAssistMessage(QString("(%1, %2)  T = %3 C%4")
                                  .arg(cursor_pos_.x())
                                  .arg(cursor_pos_.y())
-                                 .arg(static_cast<double>(*t), 0, 'f', 2));
+                                 .arg(static_cast<double>(*t), 0, 'f', 2)
+                                 .arg(incomplete ? "  (isotherms incomplete)" : ""));
+    }
   }
 
   repaint();
@@ -810,6 +816,10 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
       scalar_, static_cast<float>(MAX_OVERLAY_SIZE) /
                    static_cast<float>(std::max(image_size.width(), image_size.height())));
   const QImage& overlay = edge_assist_.IsothermOverlay(render_scale);
+  // Reported once per isoline computation (the overlay above computes them lazily).
+  const QString warning = edge_assist_.TakeIsothermWarning();
+  if (!warning.isEmpty())
+    emit EdgeAssistMessage(warning);
   if (overlay.isNull()) return;
   painter.save();
   painter.setOpacity(std::clamp(edge_assist_.Settings().opacity, 0.0, 1.0));
