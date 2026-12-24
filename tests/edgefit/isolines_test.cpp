@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <set>
 
 #include "synthetic.h"
@@ -61,4 +62,99 @@ TEST(IsolinesTest, DegenerateInput)
 {
   EXPECT_TRUE(ComputeIsolines({1.0f}, 1, 1, 0.5f).empty());
   EXPECT_TRUE(ComputeIsolines(std::vector<float>(4, 1.0f), 2, 2, 0.0f).empty());
+}
+
+namespace
+{
+
+// 20x20 field: smooth ramp from 20 to 29.5 C along x.
+std::vector<float> Ramp20x20()
+{
+  std::vector<float> data(20 * 20);
+  for (int y = 0; y < 20; ++y)
+    for (int x = 0; x < 20; ++x)
+      data[static_cast<size_t>(y) * 20 + x] = 20.0f + 0.5f * static_cast<float>(x);
+  return data;
+}
+
+}  // namespace
+
+TEST(IsolinesTest, NonFiniteAndFloatLowestPixelsAreBounded)
+{
+  const size_t clean = ComputeIsolines(Ramp20x20(), 20, 20, 0.5f).size();
+  const float bad_values[] = {-3.4028235e+38f, -std::numeric_limits<float>::infinity(),
+                              std::numeric_limits<float>::infinity(),
+                              std::numeric_limits<float>::quiet_NaN()};
+  for (float bad : bad_values)
+  {
+    std::vector<float> data = Ramp20x20();
+    data[5 * 20 + 5] = bad;
+    bool truncated = true;
+    const auto segs =
+        ComputeIsolines(data, 20, 20, 0.5f, 0.0f, edgefit::kMaxIsoSegments, &truncated);
+    EXPECT_FALSE(truncated) << bad;
+    // Only the 4 cells around the bad pixel (at most 2 segments each here) are dropped.
+    EXPECT_LE(segs.size(), clean) << bad;
+    EXPECT_GE(segs.size() + 4 * 2, clean) << bad;
+  }
+}
+
+TEST(IsolinesTest, FiniteNoDataRowIsBounded)
+{
+  std::vector<float> data = Ramp20x20();
+  for (int x = 0; x < 20; ++x)
+    data[10 * 20 + x] = -9999.0f;
+  // Cells touching row 10 span ~20000 levels and are skipped as discontinuities.
+  const auto segs = ComputeIsolines(data, 20, 20, 0.5f);
+  EXPECT_LE(segs.size(), ComputeIsolines(Ramp20x20(), 20, 20, 0.5f).size());
+}
+
+TEST(IsolinesTest, LevelsPerCellAreCapped)
+{
+  // Two cells: the left one crosses exactly kMaxIsoLevelsPerCell levels (1..n), the
+  // right one crosses n + 1 levels (0..n) and is skipped.
+  const float n = static_cast<float>(edgefit::kMaxIsoLevelsPerCell);
+  const std::vector<float> data = {0.5f, n + 0.5f, -0.5f, 0.5f, n + 0.5f, -0.5f};
+  const auto segs = ComputeIsolines(data, 3, 2, 1.0f);
+  ASSERT_FALSE(segs.empty());
+  for (const auto& s : segs)
+  {
+    EXPECT_LT(s.x1, 1.0f + 1e-4f);
+    EXPECT_LT(s.x2, 1.0f + 1e-4f);
+  }
+  EXPECT_EQ(segs.size(), static_cast<size_t>(edgefit::kMaxIsoLevelsPerCell));
+}
+
+TEST(IsolinesTest, HugeLevelIndicesAreSkipped)
+{
+  // Values near the float maximum: level indices beyond the int range.
+  const std::vector<float> data = {3.0e38f, 3.0e38f, 3.0e38f, 3.1e38f};
+  EXPECT_TRUE(ComputeIsolines(data, 2, 2, 1.0e-3f).empty());
+}
+
+TEST(IsolinesTest, SegmentCountIsCapped)
+{
+  // Checkerboard 0 / 900 C with a 1 C step: every cell is a saddle crossing 900 levels.
+  const int w = 40, h = 40;
+  std::vector<float> data(static_cast<size_t>(w) * h);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+      data[static_cast<size_t>(y) * w + x] = ((x + y) % 2 == 0) ? 0.5f : 900.5f;
+
+  bool truncated = false;
+  const auto small = ComputeIsolines(data, w, h, 1.0f, 0.0f, 5000, &truncated);
+  EXPECT_TRUE(truncated);
+  EXPECT_EQ(small.size(), 5000u);
+
+  const auto full = ComputeIsolines(data, w, h, 1.0f, 0.0f, edgefit::kMaxIsoSegments, &truncated);
+  EXPECT_TRUE(truncated);
+  EXPECT_EQ(full.size(), edgefit::kMaxIsoSegments);
+}
+
+TEST(IsolinesTest, NonFiniteParametersGiveNothing)
+{
+  const std::vector<float> data = Ramp20x20();
+  EXPECT_TRUE(ComputeIsolines(data, 20, 20, std::numeric_limits<float>::infinity()).empty());
+  EXPECT_TRUE(ComputeIsolines(data, 20, 20, std::numeric_limits<float>::quiet_NaN()).empty());
+  EXPECT_TRUE(ComputeIsolines(data, 20, 20, 0.5f, std::numeric_limits<float>::infinity()).empty());
 }

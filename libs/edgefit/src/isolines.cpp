@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace edgefit
 {
@@ -44,13 +45,19 @@ Pt EdgePoint(int edge, int x, int y, const float v[4], float level)
 }  // namespace
 
 std::vector<IsoSegment> ComputeIsolines(const std::vector<float>& data, int width, int height,
-                                        float step, float origin)
+                                        float step, float origin, size_t max_segments,
+                                        bool* truncated)
 {
   std::vector<IsoSegment> out;
-  if (step <= 0.0f || width < 2 || height < 2)
+  if (truncated)
+    *truncated = false;
+  if (!std::isfinite(step) || !std::isfinite(origin) || step <= 0.0f || width < 2 || height < 2)
     return out;
   if (data.size() != static_cast<size_t>(width) * height)
     return out;
+
+  const double origin_d = static_cast<double>(origin);
+  const double step_d = static_cast<double>(step);
 
   // Edge pairs per case; saddles (5, 10) handled separately.
   static const int kTable[16][4] = {
@@ -67,13 +74,23 @@ std::vector<IsoSegment> ComputeIsolines(const std::vector<float>& data, int widt
                           data[static_cast<size_t>(y) * width + x + 1],
                           data[static_cast<size_t>(y + 1) * width + x + 1],
                           data[static_cast<size_t>(y + 1) * width + x]};
+      if (!std::all_of(v, v + 4, [](float c) { return std::isfinite(c); }))
+        continue;
       const float lo = std::min(std::min(v[0], v[1]), std::min(v[2], v[3]));
       const float hi = std::max(std::max(v[0], v[1]), std::max(v[2], v[3]));
-      const int k_begin = static_cast<int>(std::ceil((lo - origin) / step));
-      const int k_end = static_cast<int>(std::floor((hi - origin) / step));
+      // Level range in double: (value - origin) / step may exceed the int range.
+      const double k_lo = std::ceil((static_cast<double>(lo) - origin_d) / step_d);
+      const double k_hi = std::floor((static_cast<double>(hi) - origin_d) / step_d);
+      if (k_hi < k_lo || k_hi - k_lo >= static_cast<double>(kMaxIsoLevelsPerCell))
+        continue;
+      if (k_lo < static_cast<double>(std::numeric_limits<int>::min()) ||
+          k_hi >= static_cast<double>(std::numeric_limits<int>::max()))
+        continue;
+      const int k_begin = static_cast<int>(k_lo);
+      const int k_end = static_cast<int>(k_hi);
       for (int k = k_begin; k <= k_end; ++k)
       {
-        const float level = origin + static_cast<float>(k) * step;
+        const float level = static_cast<float>(origin_d + static_cast<double>(k) * step_d);
         int code = 0;
         for (int c = 0; c < 4; ++c)
           if (v[c] >= level)
@@ -103,6 +120,12 @@ std::vector<IsoSegment> ComputeIsolines(const std::vector<float>& data, int widt
         {
           const Pt a = EdgePoint(pairs[s], x, y, v, level);
           const Pt b = EdgePoint(pairs[s + 1], x, y, v, level);
+          if (out.size() >= max_segments)
+          {
+            if (truncated)
+              *truncated = true;
+            return out;
+          }
           out.push_back({a.x, a.y, b.x, b.y, k});
         }
       }
