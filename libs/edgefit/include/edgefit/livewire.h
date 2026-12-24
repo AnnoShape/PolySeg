@@ -62,8 +62,8 @@ struct FitParams
 {
   LiveWireParams livewire;
   float simplify_tolerance = 0.5f;
-  float max_offset = 6.0f;        // corridor half-width around each original edge
-  bool snap_vertices = false;     // snap original vertices before tracing edges
+  float max_offset = 6.0f;     // corridor half-width around each original edge
+  bool snap_vertices = false;  // snap original vertices before tracing edges
   SnapParams snap;
 };
 

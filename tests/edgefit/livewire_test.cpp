@@ -1,11 +1,10 @@
-#include <gtest/gtest.h>
-
-#include <chrono>
-#include <algorithm>
-#include <cmath>
-
 #include <edgefit/edge_field.h>
 #include <edgefit/livewire.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 
 #include "synthetic.h"
 
@@ -64,8 +63,8 @@ TEST_P(SnapCircleTest, SnapsAlongNormalToBoundary)
 {
   const auto c = GetParam();
   const float cx = c.width / 2.0f, cy = c.height / 2.0f;
-  auto f = BuildEdgeField(synthetic::Circle(c.width, c.height, cx, cy, c.radius), c.width,
-                          c.height, 1.0f);
+  auto f = BuildEdgeField(synthetic::Circle(c.width, c.height, cx, cy, c.radius), c.width, c.height,
+                          1.0f);
   SnapParams sp;
   sp.radius = 4.0f;
   for (int k = 0; k < 16; ++k)
@@ -87,8 +86,8 @@ TEST_P(SnapCircleTest, SnapsInDiskWithoutNormal)
 {
   const auto c = GetParam();
   const float cx = c.width / 2.0f, cy = c.height / 2.0f;
-  auto f = BuildEdgeField(synthetic::Circle(c.width, c.height, cx, cy, c.radius), c.width,
-                          c.height, 1.0f);
+  auto f = BuildEdgeField(synthetic::Circle(c.width, c.height, cx, cy, c.radius), c.width, c.height,
+                          1.0f);
   SnapParams sp;
   sp.radius = 4.0f;
   for (int k = 0; k < 12; ++k)
@@ -144,7 +143,8 @@ TEST(LiveWireTest, FollowsRectangleCorner)
   ASSERT_GE(path.size(), 3u);
   EXPECT_EQ(path.front(), a);
   EXPECT_EQ(path.back(), b);
-  for (const auto& q : path) EXPECT_LE(DistToRectOutline(q, x0, y0, x1, y1), 1.0f);
+  for (const auto& q : path)
+    EXPECT_LE(DistToRectOutline(q, x0, y0, x1, y1), 1.0f);
   // Path is 8-connected
   for (size_t i = 1; i < path.size(); ++i)
   {
@@ -165,7 +165,8 @@ TEST(LiveWireTest, SimplifiedPathKeepsCorner)
   EXPECT_LE(simplified.size(), 6u);
   bool corner = false;
   for (const auto& q : simplified)
-    if (std::abs(q.x - x0) <= 1 && std::abs(q.y - y0) <= 1) corner = true;
+    if (std::abs(q.x - x0) <= 1 && std::abs(q.y - y0) <= 1)
+      corner = true;
   EXPECT_TRUE(corner);
 }
 
@@ -193,8 +194,8 @@ TEST(LiveWireTest, SegmentUnder50msOn640x480)
   const Point2D a{320 + 180, 240}, b{320, 240 + 180};
   const auto t0 = std::chrono::steady_clock::now();
   auto path = LiveWirePath(f, a, b, p);
-  const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0)
-                      .count();
+  const auto ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   EXPECT_GE(path.size(), 2u);
 #ifdef NDEBUG
   EXPECT_LT(ms, 50.0);
@@ -216,7 +217,8 @@ TEST(LiveWireTest, DegenerateSegment)
 TEST(DouglasPeuckerTest, RemovesCollinearPoints)
 {
   std::vector<Point2D> line;
-  for (int i = 0; i <= 10; ++i) line.push_back({i, 2 * i});
+  for (int i = 0; i <= 10; ++i)
+    line.push_back({i, 2 * i});
   auto out = SimplifyDouglasPeucker(line, 0.5f);
   ASSERT_EQ(out.size(), 2u);
   EXPECT_EQ(out.front(), (Point2D{0, 0}));
@@ -276,7 +278,8 @@ TEST(FitPolygonTest, ChordsOfCircleAreBentOntoBoundary)
   EXPECT_LT(sample_max_error(fitted), 1.5f);
 
   // Original vertices are preserved (densification, not replacement).
-  for (const auto& v : poly) EXPECT_NE(std::find(fitted.begin(), fitted.end(), v), fitted.end());
+  for (const auto& v : poly)
+    EXPECT_NE(std::find(fitted.begin(), fitted.end(), v), fitted.end());
 
   // Every new vertex stays within max_offset of the original outline.
   for (const auto& q : fitted)
@@ -286,10 +289,10 @@ TEST(FitPolygonTest, ChordsOfCircleAreBentOntoBoundary)
     {
       const auto& a = poly[i];
       const auto& b = poly[(i + 1) % poly.size()];
-      best = std::min(best, edgefit::DistanceToSegment(
-                                {static_cast<float>(q.x), static_cast<float>(q.y)},
-                                {static_cast<float>(a.x), static_cast<float>(a.y)},
-                                {static_cast<float>(b.x), static_cast<float>(b.y)}));
+      best = std::min(
+          best, edgefit::DistanceToSegment({static_cast<float>(q.x), static_cast<float>(q.y)},
+                                           {static_cast<float>(a.x), static_cast<float>(a.y)},
+                                           {static_cast<float>(b.x), static_cast<float>(b.y)}));
     }
     EXPECT_LE(best, fp.max_offset + 1e-3f);
   }
@@ -310,7 +313,8 @@ TEST(FitPolygonTest, SnapVerticesMovesOffsetVertices)
   FitParams fp;
   fp.snap_vertices = true;
   auto fitted = FitPolygonToEdges(f, poly, fp);
-  for (const auto& q : fitted) EXPECT_LE(DistToCircle(q, cx, cy, r), 1.5f);
+  for (const auto& q : fitted)
+    EXPECT_LE(DistToCircle(q, cx, cy, r), 1.5f);
 }
 
 TEST(FitPolygonTest, TooFewPointsReturnedUnchanged)

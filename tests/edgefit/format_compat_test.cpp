@@ -1,16 +1,15 @@
 // Backward compatibility of the label format: edge fitting only adds vertices,
 // the file stays a plain normalized polygon ("class x1 y1 x2 y2 ...").
 
+#include <edgefit/edge_field.h>
+#include <edgefit/livewire.h>
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
+#include <segcore/normalized_format_serializer.h>
 
 #include <algorithm>
 #include <cmath>
 #include <sstream>
-
-#include <edgefit/edge_field.h>
-#include <edgefit/livewire.h>
-#include <segcore/annotation_set.h>
-#include <segcore/normalized_format_serializer.h>
 
 #include "synthetic.h"
 
@@ -46,7 +45,8 @@ TEST(FormatCompatTest, LegacyFileThroughAnnotationSetIsUnchanged)
   for (const auto& s : NormalizedFormatToSegments(kLegacyLabel, w, h))
   {
     auto id = set.BeginSegment(s.class_id);
-    for (const auto& p : s.points) set.AddPoint(id, p);
+    for (const auto& p : s.points)
+      set.AddPoint(id, p);
     set.CommitSegment(id);
   }
   EXPECT_EQ(SegmentsToNormalizedFormat(set.GetSegments(), w, h), kLegacyLabel);
@@ -80,7 +80,8 @@ TEST(FormatCompatTest, FittedPolygonIsStillOneNormalizedLine)
   EXPECT_EQ(class_id, 0);
   std::vector<double> coords;
   double v = 0.0;
-  while (is >> v) coords.push_back(v);
+  while (is >> v)
+    coords.push_back(v);
   EXPECT_EQ(coords.size() % 2, 0u);
   EXPECT_EQ(coords.size(), 2 * fitted.size());
   EXPECT_GT(fitted.size(), 8u);

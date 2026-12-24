@@ -1,9 +1,10 @@
 #include <edgefit/livewire.h>
 
+#include <queue>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <queue>
 #include <utility>
 
 namespace edgefit
@@ -21,7 +22,8 @@ segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
                                  const SnapParams& params, Vec2 n)
 {
   const float len = std::sqrt(n.x * n.x + n.y * n.y);
-  if (len < 1e-6f) return p;
+  if (len < 1e-6f)
+    return p;
   n.x /= len;
   n.y /= len;
 
@@ -36,28 +38,31 @@ segcore::Point2D SnapAlongNormal(const EdgeField& field, segcore::Point2D p,
   for (int i = 0; i < count; ++i)
   {
     const float t = static_cast<float>(i - half) * kStep;
-    const float v = field.SampleMag(static_cast<float>(p.x) + t * n.x,
-                                    static_cast<float>(p.y) + t * n.y);
+    const float v =
+        field.SampleMag(static_cast<float>(p.x) + t * n.x, static_cast<float>(p.y) + t * n.y);
     profile[static_cast<size_t>(i)] = v;
     max_val = std::max(max_val, v);
   }
-  if (max_val < params.min_absolute_strength * field.mag_ref) return p;
+  if (max_val < params.min_absolute_strength * field.mag_ref)
+    return p;
 
   const float threshold = params.min_relative_strength * max_val;
   int best = -1;
   for (int i = 1; i + 1 < count; ++i)
   {
-    if (std::abs(i - half) > accept) continue;
+    if (std::abs(i - half) > accept)
+      continue;
     const float v = profile[static_cast<size_t>(i)];
-    if (v < threshold) continue;
+    if (v < threshold)
+      continue;
     if (!(v >= profile[static_cast<size_t>(i - 1)] && v > profile[static_cast<size_t>(i + 1)]))
       continue;
     if (best < 0 || std::abs(i - half) < std::abs(best - half) ||
-        (std::abs(i - half) == std::abs(best - half) &&
-         v > profile[static_cast<size_t>(best)]))
+        (std::abs(i - half) == std::abs(best - half) && v > profile[static_cast<size_t>(best)]))
       best = i;
   }
-  if (best < 0) return p;
+  if (best < 0)
+    return p;
   const float t = static_cast<float>(best - half) * kStep;
   return ClampToField(field, static_cast<int>(std::lround(static_cast<float>(p.x) + t * n.x)),
                       static_cast<int>(std::lround(static_cast<float>(p.y) + t * n.y)));
@@ -73,11 +78,14 @@ segcore::Point2D SnapInDisk(const EdgeField& field, segcore::Point2D p, const Sn
     {
       const int x = p.x + dx;
       const int y = p.y + dy;
-      if (x < 0 || y < 0 || x >= field.width || y >= field.height) continue;
-      if (static_cast<float>(dx * dx + dy * dy) > r2) continue;
+      if (x < 0 || y < 0 || x >= field.width || y >= field.height)
+        continue;
+      if (static_cast<float>(dx * dx + dy * dy) > r2)
+        continue;
       max_val = std::max(max_val, field.MagAt(x, y));
     }
-  if (max_val < params.min_absolute_strength * field.mag_ref) return p;
+  if (max_val < params.min_absolute_strength * field.mag_ref)
+    return p;
 
   const float threshold = params.min_relative_strength * max_val;
   segcore::Point2D best = p;
@@ -88,26 +96,32 @@ segcore::Point2D SnapInDisk(const EdgeField& field, segcore::Point2D p, const Sn
     {
       const int x = p.x + dx;
       const int y = p.y + dy;
-      if (x < 0 || y < 0 || x >= field.width || y >= field.height) continue;
+      if (x < 0 || y < 0 || x >= field.width || y >= field.height)
+        continue;
       const int d2 = dx * dx + dy * dy;
-      if (static_cast<float>(d2) > r2) continue;
+      if (static_cast<float>(d2) > r2)
+        continue;
       const float v = field.MagAt(x, y);
-      if (v < threshold) continue;
+      if (v < threshold)
+        continue;
       bool is_max = true;
       for (int ny = -1; ny <= 1 && is_max; ++ny)
         for (int nx = -1; nx <= 1; ++nx)
         {
-          if (nx == 0 && ny == 0) continue;
+          if (nx == 0 && ny == 0)
+            continue;
           const int qx = x + nx;
           const int qy = y + ny;
-          if (qx < 0 || qy < 0 || qx >= field.width || qy >= field.height) continue;
+          if (qx < 0 || qy < 0 || qx >= field.width || qy >= field.height)
+            continue;
           if (field.MagAt(qx, qy) > v)
           {
             is_max = false;
             break;
           }
         }
-      if (!is_max) continue;
+      if (!is_max)
+        continue;
       if (d2 < best_d2 || (d2 == best_d2 && v > best_v))
       {
         best = {x, y};
@@ -126,7 +140,8 @@ float DistanceToSegment(Vec2 p, Vec2 a, Vec2 b)
   const float aby = b.y - a.y;
   const float len2 = abx * abx + aby * aby;
   float t = 0.0f;
-  if (len2 > 1e-12f) t = std::clamp(((p.x - a.x) * abx + (p.y - a.y) * aby) / len2, 0.0f, 1.0f);
+  if (len2 > 1e-12f)
+    t = std::clamp(((p.x - a.x) * abx + (p.y - a.y) * aby) / len2, 0.0f, 1.0f);
   const float dx = p.x - (a.x + t * abx);
   const float dy = p.y - (a.y + t * aby);
   return std::sqrt(dx * dx + dy * dy);
@@ -135,26 +150,31 @@ float DistanceToSegment(Vec2 p, Vec2 a, Vec2 b)
 segcore::Point2D SnapToGradientMaximum(const EdgeField& field, segcore::Point2D p,
                                        const SnapParams& params, std::optional<Vec2> normal)
 {
-  if (!field.IsValid() || params.radius <= 0.0f) return p;
+  if (!field.IsValid() || params.radius <= 0.0f)
+    return p;
   p = ClampToField(field, p.x, p.y);
-  if (normal.has_value()) return SnapAlongNormal(field, p, params, *normal);
+  if (normal.has_value())
+    return SnapAlongNormal(field, p, params, *normal);
   return SnapInDisk(field, p, params);
 }
 
 std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Point2D a,
                                            segcore::Point2D b, const LiveWireParams& params)
 {
-  if (!field.IsValid()) return {a, b};
+  if (!field.IsValid())
+    return {a, b};
   a = ClampToField(field, a.x, a.y);
   b = ClampToField(field, b.x, b.y);
-  if (a == b) return {a};
+  if (a == b)
+    return {a};
 
   if (params.keep_image_border_straight)
   {
     const bool same_border = (a.x == 0 && b.x == 0) || (a.y == 0 && b.y == 0) ||
                              (a.x == field.width - 1 && b.x == field.width - 1) ||
                              (a.y == field.height - 1 && b.y == field.height - 1);
-    if (same_border) return {a, b};
+    if (same_border)
+      return {a, b};
   }
 
   const int margin = std::max(1, params.margin);
@@ -183,7 +203,8 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
               params.max_offset)
       {
         const bool endpoint = (x == a.x && y == a.y) || (x == b.x && y == b.y);
-        if (!endpoint) continue;
+        if (!endpoint)
+          continue;
       }
       const float c = 1.0f / (eps + field.MagAt(x, y) * inv_ref) + params.length_penalty;
       cost[li] = c;
@@ -221,7 +242,8 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
   {
     const size_t cur = open.top().second;
     open.pop();
-    if (closed[cur]) continue;
+    if (closed[cur])
+      continue;
     closed[cur] = 1;
     if (cur == goal)
     {
@@ -234,9 +256,11 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
     {
       const int nx = cx + kDx[k];
       const int ny = cy + kDy[k];
-      if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
+      if (nx < x0 || nx > x1 || ny < y0 || ny > y1)
+        continue;
       const size_t ni = local(nx, ny);
-      if (closed[ni] || !std::isfinite(cost[ni])) continue;
+      if (closed[ni] || !std::isfinite(cost[ni]))
+        continue;
       // Average of both pixel costs keeps the path on the ridge, not beside it.
       const float step = (k < 4) ? 1.0f : kSqrt2;
       const float ng = g[cur] + step * 0.5f * (cost[cur] + cost[ni]);
@@ -249,21 +273,25 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
     }
   }
 
-  if (!found) return {a, b};
+  if (!found)
+    return {a, b};
 
   std::vector<segcore::Point2D> path;
   for (int i = static_cast<int>(goal); i >= 0; i = parent[static_cast<size_t>(i)])
   {
     path.push_back({i % rw + x0, i / rw + y0});
-    if (static_cast<size_t>(i) == start) break;
+    if (static_cast<size_t>(i) == start)
+      break;
   }
   std::reverse(path.begin(), path.end());
 
   if (params.min_mean_strength > 0.0f)
   {
     float sum = 0.0f;
-    for (const auto& p : path) sum += field.MagAt(p.x, p.y) * inv_ref;
-    if (sum / static_cast<float>(path.size()) < params.min_mean_strength) return {a, b};
+    for (const auto& p : path)
+      sum += field.MagAt(p.x, p.y) * inv_ref;
+    if (sum / static_cast<float>(path.size()) < params.min_mean_strength)
+      return {a, b};
   }
   return path;
 }
@@ -271,18 +299,21 @@ std::vector<segcore::Point2D> LiveWirePath(const EdgeField& field, segcore::Poin
 std::vector<segcore::Point2D> SimplifyDouglasPeucker(const std::vector<segcore::Point2D>& pts,
                                                      float tolerance)
 {
-  if (pts.size() <= 2) return pts;
+  if (pts.size() <= 2)
+    return pts;
   std::vector<uint8_t> keep(pts.size(), 0);
   keep.front() = 1;
   keep.back() = 1;
   std::vector<std::pair<size_t, size_t>> stack;
   stack.push_back({0, pts.size() - 1});
-  auto vec = [](segcore::Point2D p) { return Vec2{static_cast<float>(p.x), static_cast<float>(p.y)}; };
+  auto vec = [](segcore::Point2D p)
+  { return Vec2{static_cast<float>(p.x), static_cast<float>(p.y)}; };
   while (!stack.empty())
   {
     const auto [first, last] = stack.back();
     stack.pop_back();
-    if (last <= first + 1) continue;
+    if (last <= first + 1)
+      continue;
     float max_d = -1.0f;
     size_t idx = first;
     for (size_t i = first + 1; i < last; ++i)
@@ -303,7 +334,8 @@ std::vector<segcore::Point2D> SimplifyDouglasPeucker(const std::vector<segcore::
   }
   std::vector<segcore::Point2D> out;
   for (size_t i = 0; i < pts.size(); ++i)
-    if (keep[i]) out.push_back(pts[i]);
+    if (keep[i])
+      out.push_back(pts[i]);
   return out;
 }
 
@@ -311,7 +343,8 @@ std::vector<segcore::Point2D> FitPolygonToEdges(const EdgeField& field,
                                                 const std::vector<segcore::Point2D>& polygon,
                                                 const FitParams& params)
 {
-  if (!field.IsValid() || polygon.size() < 3) return polygon;
+  if (!field.IsValid() || polygon.size() < 3)
+    return polygon;
 
   std::vector<segcore::Point2D> verts = polygon;
   const size_t n = verts.size();
@@ -337,17 +370,21 @@ std::vector<segcore::Point2D> FitPolygonToEdges(const EdgeField& field,
   {
     const auto& a = verts[i];
     const auto& b = verts[(i + 1) % n];
-    if (a == b) continue;
+    if (a == b)
+      continue;
     auto path = SimplifyDouglasPeucker(LiveWirePath(field, a, b, lw), params.simplify_tolerance);
     // Append all but the last point (it starts the next edge).
     for (size_t k = 0; k + 1 < path.size(); ++k)
     {
-      if (!out.empty() && out.back() == path[k]) continue;
+      if (!out.empty() && out.back() == path[k])
+        continue;
       out.push_back(path[k]);
     }
   }
-  if (out.size() > 1 && out.front() == out.back()) out.pop_back();
-  if (out.size() < 3) return polygon;
+  if (out.size() > 1 && out.front() == out.back())
+    out.pop_back();
+  if (out.size() < 3)
+    return polygon;
   return out;
 }
 
