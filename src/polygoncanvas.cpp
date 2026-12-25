@@ -758,15 +758,16 @@ void PolygonCanvas::UpdateCtrlHighlight()
   if (annotation_set_ == nullptr) return;
 
   float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
+  const float drawing_tolerance = static_cast<float>(DRAWING_POINT_TOLERANCE) / scalar_;
 
-  // Check in-progress segment first (matching mousePressEvent drag priority)
+  // Check in-progress segment first (matching mousePressEvent drag priority and tolerance)
   const auto* ip = annotation_set_->GetInProgress();
   if (ip != nullptr)
   {
     for (int i = 0; i < static_cast<int>(ip->points.size()); ++i)
     {
-      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i)]),
-                              cursor_pos_, tolerance))
+      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[static_cast<size_t>(i)]), cursor_pos_,
+                              drawing_tolerance))
       {
         ctrl_delete_segment_id_ = ip->id;
         ctrl_delete_point_index_ = i;
