@@ -124,6 +124,7 @@ class PolygonCanvas : public QLabel
   void keyPressEvent(QKeyEvent* ev) override;
   void keyReleaseEvent(QKeyEvent* ev) override;
   void leaveEvent(QEvent* ev) override;
+  void focusOutEvent(QFocusEvent* ev) override;
 
  private:
   bool IsPointNearPosition(const QPoint& point, const QPoint& position, float tolerance) const;
@@ -135,6 +136,9 @@ class PolygonCanvas : public QLabel
   QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
+  // Rings for Ctrl+Shift (vertex to move) or Ctrl (vertex to delete, edge to insert on) at
+  // the cursor; all cleared for other modifiers.
+  void UpdateVertexHighlights(Qt::KeyboardModifiers modifiers);
   void UpdateSnapHighlight();
   void UpdateCtrlHighlight();
   int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;

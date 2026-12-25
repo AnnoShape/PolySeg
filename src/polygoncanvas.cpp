@@ -199,34 +199,7 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   QPixmap pix = pixmap();
   if (!pix.isNull()) cursor_pos_ = ClampToImageBounds(cursor_pos_, pix.size());
 
-  bool ctrl  = ev->modifiers().testFlag(Qt::ControlModifier);
-  bool shift = ev->modifiers().testFlag(Qt::ShiftModifier);
-
-  snap_point_mode_ = ctrl && shift;
-  if (snap_point_mode_)
-  {
-    UpdateSnapHighlight();
-    ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
-    ctrl_delete_point_index_ = -1;
-    ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
-    ctrl_insert_point_a_ = -1;
-    ctrl_insert_point_b_ = -1;
-  }
-  else
-  {
-    snap_highlight_point_index_ = -1;
-    snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
-    if (ctrl && !shift)
-      UpdateCtrlHighlight();
-    else
-    {
-      ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
-      ctrl_delete_point_index_ = -1;
-      ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
-      ctrl_insert_point_a_ = -1;
-      ctrl_insert_point_b_ = -1;
-    }
-  }
+  UpdateVertexHighlights(ev->modifiers());
 
   if (drag_segment_id_ != segcore::kInvalidSegmentId && !drag_active_ &&
       (ev->pos() - drag_press_pos_).manhattanLength() >= DRAG_START_DISTANCE)
@@ -436,6 +409,7 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
                       true);
     UpdateEdgeAssistPreview(modifiers);
+    UpdateVertexHighlights(modifiers);
     update();
     return;
   }
@@ -505,6 +479,7 @@ void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
     modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
                       false);
     UpdateEdgeAssistPreview(modifiers);
+    UpdateVertexHighlights(modifiers);
     update();
   }
   QLabel::keyReleaseEvent(ev);
@@ -513,8 +488,17 @@ void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
 void PolygonCanvas::leaveEvent(QEvent* ev)
 {
   snap_preview_.reset();
+  UpdateVertexHighlights(Qt::NoModifier);
   update();
   QLabel::leaveEvent(ev);
+}
+
+void PolygonCanvas::focusOutEvent(QFocusEvent* ev)
+{
+  // Key releases go to the new focus widget, so rings for held modifiers would stay
+  UpdateVertexHighlights(Qt::NoModifier);
+  update();
+  QLabel::focusOutEvent(ev);
 }
 
 void PolygonCanvas::paintEvent(QPaintEvent*)
@@ -710,6 +694,24 @@ void PolygonCanvas::PastePolygon()
 bool PolygonCanvas::HasClipboard() const
 {
   return annotation_set_ != nullptr && annotation_set_->HasClipboard();
+}
+
+void PolygonCanvas::UpdateVertexHighlights(Qt::KeyboardModifiers modifiers)
+{
+  const bool ctrl = modifiers.testFlag(Qt::ControlModifier);
+  const bool shift = modifiers.testFlag(Qt::ShiftModifier);
+  snap_point_mode_ = ctrl && shift;
+  snap_highlight_point_index_ = -1;
+  snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
+  ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
+  ctrl_delete_point_index_ = -1;
+  ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
+  ctrl_insert_point_a_ = -1;
+  ctrl_insert_point_b_ = -1;
+  if (snap_point_mode_)
+    UpdateSnapHighlight();
+  else if (ctrl)
+    UpdateCtrlHighlight();
 }
 
 void PolygonCanvas::UpdateSnapHighlight()
