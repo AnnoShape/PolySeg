@@ -297,6 +297,26 @@ TEST_F(MainWindowProjectStateTest, CancelledNewProjectKeepsCurrentWindowState)
   EXPECT_EQ(QDir(root_.path()).entryList(QDir::AllEntries), entries_before);
 }
 
+TEST_F(MainWindowProjectStateTest, UnwritableLocationKeepsCurrentWindowState)
+{
+  // The location is read-only, so the project folder cannot be created.
+  const QString location = root_.path() + "/readonly";
+  ASSERT_TRUE(QDir().mkdir(location));
+  QFile::setPermissions(location, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  const bool permissions_enforced = !QDir().mkdir(location + "/probe");
+  const State before = StateOf(*window_);
+
+  RunNewProject("ProjectB", location, DialogAction::kCreate);
+  QFile::setPermissions(location,
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  if (!permissions_enforced) GTEST_SKIP() << "directory permissions not enforced";
+
+  EXPECT_EQ(message_boxes_, QStringList{"Project Not Created"});
+  EXPECT_EQ(StateOf(*window_), before);
+  EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
+  EXPECT_TRUE(QDir(location).isEmpty());
+}
+
 // Open Recent of a project without images: the new window must not keep the
 // last project's image (it used to run LoadLastProject first).
 TEST_F(MainWindowProjectStateTest, OpenRecentWindowHoldsOnlyThatProject)
@@ -325,6 +345,9 @@ TEST_F(MainWindowProjectStateTest, OpenRecentWindowHoldsOnlyThatProject)
   EXPECT_TRUE(QDir(b.directory + "/labels").isEmpty());
 }
 
+// ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).
+constexpr int kSkipped = 77;
+
 int main(int argc, char** argv)
 {
   // Keep the user's PolySeg settings (last project, recent projects) out of the
@@ -334,7 +357,7 @@ int main(int argc, char** argv)
   if (!settings_dir.isValid())
   {
     std::puts("mainwindow_tests: no temporary settings directory, tests not run");
-    return 0;
+    return kSkipped;
   }
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings_dir.path());
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
@@ -342,7 +365,7 @@ int main(int argc, char** argv)
   if (!QSettings("PolySeg", "PolySeg").fileName().startsWith(settings_dir.path()))
   {
     std::puts("mainwindow_tests: QSettings cannot be redirected here, tests not run");
-    return 0;
+    return kSkipped;
   }
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

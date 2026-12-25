@@ -226,3 +226,22 @@ TEST(ProjectCreatorTest, UnwritableLocationReportsErrorAndLeavesNothing)
   EXPECT_TRUE(created.error.contains("ProjectB")) << created.error.toStdString();
   EXPECT_FALSE(QFileInfo::exists(root.path() + "/ProjectB"));
 }
+
+// The project folder is created, then writing <name>.polyseg fails (the file
+// name exceeds the 255 byte name limit while the folder name does not). The
+// folder this call created is removed, so the same name can be retried.
+TEST(ProjectCreatorTest, FailureAfterFolderCreationRemovesTheFolder)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString name(250, QChar('p'));
+
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(root.path(), name, ProjectConfig());
+  if (created.status == projectcreator::Status::kOk)
+    GTEST_SKIP() << "file system accepts names longer than 255 bytes";
+
+  EXPECT_EQ(created.status, projectcreator::Status::kCreateFailed);
+  EXPECT_FALSE(created.error.isEmpty());
+  EXPECT_TRUE(QDir(root.path()).isEmpty());
+}

@@ -1128,17 +1128,11 @@ void MainWindow::CreateNewProject()
     QMessageBox::warning(this, "Error", created.error);
     return;
   }
-  if (created.status == projectcreator::Status::kCreateFailed)
-  {
-    QMessageBox::critical(this, "Project Not Created",
-                          "The project folder could not be created.\n\n" + created.error);
-    return;
-  }
   if (created.status != projectcreator::Status::kOk)
   {
-    QMessageBox::critical(this, "Save Failed",
-                          "The project file could not be written.\n\n" + created.error);
-    // Do not open (or add to recent projects) a project without a project file.
+    // Nothing is opened (or added to recent projects) without a project file.
+    QMessageBox::critical(this, "Project Not Created",
+                          "The project could not be created.\n\n" + created.error);
     return;
   }
 
