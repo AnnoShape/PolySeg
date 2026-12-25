@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <segcore/normalized_format_serializer.h>
 
+#include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QJsonDocument>
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <string>
 
 #include "edgeassist.h"
@@ -89,6 +91,16 @@ EdgeAssistSettings GreySettings()
   s.stats_ring_gap = 0.0;
   s.stats_ring_width = 4.0;
   return s;
+}
+
+// PolygonStats that must succeed.
+std::vector<edgefit::TemperatureStatsRow> Stats(EdgeAssist& assist,
+                                                const std::vector<segcore::Segment>& segments,
+                                                const QStringList& class_names = {})
+{
+  auto rows = assist.PolygonStats(segments, class_names);
+  EXPECT_TRUE(rows.has_value());
+  return rows.value_or(std::vector<edgefit::TemperatureStatsRow>{});
 }
 
 // Removes the QSettings group written by a test (QStandardPaths test mode is on).
@@ -432,7 +444,7 @@ TEST(EdgeAssistStatsTest, GreyFallbackStatisticsAndReason)
   assist.SetImage(HotImage(40, 30, {QRect(QPoint(10, 8), QPoint(20, 18))}), QString());
 
   const std::vector<segcore::Segment> segments{RectSegment(10, 8, 20, 18, 1, 5)};
-  const auto rows = assist.PolygonStats(segments, {"background", "leg"});
+  const auto rows = Stats(assist, segments, {"background", "leg"});
   ASSERT_EQ(rows.size(), 1u);
   EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kGreyLevels);
   EXPECT_EQ(assist.FallbackReason(), "image has no file path");
@@ -468,12 +480,12 @@ TEST(EdgeAssistStatsTest, NearbyPolygonIsExcludedFromRing)
   assist.SetSettings(GreySettings());
   assist.SetImage(image, QString());
 
-  const auto alone = assist.PolygonStats({RectSegment(10, 8, 20, 18, 0)});
+  const auto alone = Stats(assist, {RectSegment(10, 8, 20, 18, 0)});
   ASSERT_EQ(alone.size(), 1u);
   EXPECT_GT(alone[0].stats.ring.mean, 20.5f);  // ring sees the other hot object
 
   const auto both =
-      assist.PolygonStats({RectSegment(10, 8, 20, 18, 0), RectSegment(23, 8, 33, 18, 0)});
+      Stats(assist, {RectSegment(10, 8, 20, 18, 0), RectSegment(23, 8, 33, 18, 0)});
   ASSERT_EQ(both.size(), 2u);
   EXPECT_FLOAT_EQ(both[0].stats.ring.mean, 20.0f);
   EXPECT_FLOAT_EQ(both[1].stats.ring.mean, 20.0f);
@@ -497,7 +509,7 @@ TEST(EdgeAssistStatsTest, UsesRawTemperatureFile)
   assist.SetSettings(s);
   assist.SetImage(HotImage(4, 3, {}), image_path);
 
-  const auto rows = assist.PolygonStats({RectSegment(1, 1, 2, 2, 0)});
+  const auto rows = Stats(assist, {RectSegment(1, 1, 2, 2, 0)});
   ASSERT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kFile);
   EXPECT_TRUE(assist.FallbackReason().isEmpty());
   ASSERT_EQ(rows.size(), 1u);
@@ -552,7 +564,7 @@ TEST(EdgeAssistStatsTest, IndicesFollowLabelFileLines)
   line.points = {{1, 1}, {5, 5}};
   const std::vector<segcore::Segment> segments{RectSegment(1, 1, 4, 4, 0, 1), line,
                                                RectSegment(10, 10, 14, 14, 2, 3)};
-  const auto rows = assist.PolygonStats(segments);
+  const auto rows = Stats(assist, segments);
   const std::string labels = segcore::SegmentsToNormalizedFormat(segments, 20, 20);
   const auto label_lines = static_cast<size_t>(std::count(labels.begin(), labels.end(), '\n'));
   ASSERT_EQ(rows.size(), label_lines);
@@ -563,11 +575,20 @@ TEST(EdgeAssistStatsTest, IndicesFollowLabelFileLines)
   EXPECT_EQ(EdgeAssist::RowOfSegment(rows, segcore::kInvalidSegmentId), -1);
 }
 
+TEST(EdgeAssistStatsTest, NoPolygonsGivesEmptyRows)
+{
+  EdgeAssist assist;
+  assist.SetImage(HotImage(8, 8, {}), QString());
+  const auto rows = assist.PolygonStats({});
+  ASSERT_TRUE(rows.has_value());
+  EXPECT_TRUE(rows->empty());
+}
+
 TEST(EdgeAssistStatsTest, NoImageGivesNoRows)
 {
   EdgeAssist assist;
   assist.SetImage(QImage(), QString());
-  EXPECT_TRUE(assist.PolygonStats({RectSegment(0, 0, 2, 2, 0)}).empty());
+  EXPECT_FALSE(assist.PolygonStats({RectSegment(0, 0, 2, 2, 0)}).has_value());
   EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kNone);
 }
 
@@ -582,6 +603,78 @@ TEST(StatsCsvLifecycleTest, Decision)
   EXPECT_EQ(DecideStatsCsvAction(true, false, false, false), StatsCsvAction::kRemove);
   EXPECT_EQ(DecideStatsCsvAction(true, true, false, true), StatsCsvAction::kRemove);
   EXPECT_EQ(DecideStatsCsvAction(true, true, true, false), StatsCsvAction::kRemove);
+  // A failed label write never touches the CSV, whatever else holds
+  for (bool export_enabled : {false, true})
+    for (bool real_temperatures : {false, true})
+      EXPECT_EQ(DecideStatsCsvAction(false, false, export_enabled, real_temperatures),
+                StatsCsvAction::kKeep);
+}
+
+TEST(StatsCsvLifecycleTest, ApplyActions)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("a.stats.csv");
+  int computed = 0;
+  const auto make_csv = [&computed]() -> std::optional<QString>
+  {
+    ++computed;
+    return QString("polygon_index\n0\n");
+  };
+
+  ASSERT_TRUE(ApplyStatsCsvAction(path, StatsCsvAction::kWrite, make_csv));
+  EXPECT_EQ(computed, 1);
+  ASSERT_TRUE(QFile::exists(path));
+
+  EXPECT_TRUE(ApplyStatsCsvAction(path, StatsCsvAction::kKeep, make_csv));
+  EXPECT_TRUE(QFile::exists(path));
+  EXPECT_TRUE(ApplyStatsCsvAction(path, StatsCsvAction::kRemove, make_csv));
+  EXPECT_FALSE(QFile::exists(path));
+  EXPECT_TRUE(ApplyStatsCsvAction(path, StatsCsvAction::kRemove, make_csv));  // already gone
+  EXPECT_EQ(computed, 1);  // statistics are computed only to write the file
+
+  // Export off: the file is removed and no statistics are computed
+  ASSERT_TRUE(WriteText(path, "old"));
+  EXPECT_TRUE(ApplyStatsCsvAction(path, DecideStatsCsvAction(true, true, false, true), make_csv));
+  EXPECT_FALSE(QFile::exists(path));
+  EXPECT_EQ(computed, 1);
+}
+
+TEST(StatsCsvLifecycleTest, FailedComputationKeepsTheFile)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("a.stats.csv");
+  ASSERT_TRUE(WriteText(path, "old"));
+  QString error;
+  EXPECT_FALSE(ApplyStatsCsvAction(
+      path, StatsCsvAction::kWrite, []() -> std::optional<QString> { return std::nullopt; },
+      &error));
+  EXPECT_FALSE(error.isEmpty());
+  QFile file(path);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(file.readAll(), QByteArray("old"));
+}
+
+TEST(StatsCsvLifecycleTest, RemoveFailureIsReported)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("a.stats.csv");
+  ASSERT_TRUE(QDir().mkpath(path));  // a directory cannot be removed as a file
+  QString error;
+  EXPECT_FALSE(ApplyStatsCsvAction(
+      path, StatsCsvAction::kRemove, []() -> std::optional<QString> { return QString(); },
+      &error));
+  EXPECT_TRUE(error.contains("a.stats.csv"));
+}
+
+TEST(StatsCsvLifecycleTest, ManualExportNeverUsesTheOwnedName)
+{
+  const QString label = "/p/labels/img_01.txt";
+  EXPECT_EQ(EdgeAssist::ManualStatsCsvPath(label), "/p/labels/img_01.temperature_stats.csv");
+  EXPECT_NE(EdgeAssist::ManualStatsCsvPath(label), EdgeAssist::StatsCsvPathForLabel(label));
+  EXPECT_EQ(EdgeAssist::ManualStatsCsvPath("/data/a.b.png"), "/data/a.b.temperature_stats.csv");
 }
 
 TEST(StatsCsvLifecycleTest, CsvPathFollowsLabelPath)

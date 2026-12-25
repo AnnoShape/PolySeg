@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalSpy>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -112,6 +113,17 @@ TEST(EdgeAssistSettingsDialogTest, RestoreDefaultsKeepsTheFolder)
   EdgeAssistSettings expected;
   expected.temperature_dir = s.temperature_dir;
   EXPECT_EQ(dialog.GetSettings(), expected);
+}
+
+TEST(EdgeAssistSettingsDialogTest, GroupsScrollButtonsDoNot)
+{
+  EdgeAssistSettingsDialog dialog(EdgeAssistSettings{}, 320);
+  auto* scroll = Child<QScrollArea>(dialog, "settings_scroll");
+  auto* buttons = dialog.findChild<QDialogButtonBox*>();
+  auto* sigma = Child<QDoubleSpinBox>(dialog, "sigma");
+  ASSERT_TRUE(scroll && buttons && sigma);
+  EXPECT_TRUE(scroll->widget()->isAncestorOf(sigma));
+  EXPECT_FALSE(scroll->widget()->isAncestorOf(buttons));
 }
 
 TEST(EdgeAssistSettingsDialogTest, StorageNoteAndSaveAsDefaults)

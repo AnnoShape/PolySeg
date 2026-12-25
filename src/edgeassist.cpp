@@ -1,6 +1,7 @@
 #include "edgeassist.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonValue>
 #include <QLineF>
@@ -568,11 +569,15 @@ EdgeAssist::TemperatureSource EdgeAssist::Source()
   return uses_temperature_file_ ? TemperatureSource::kFile : TemperatureSource::kGreyLevels;
 }
 
-std::vector<edgefit::TemperatureStatsRow> EdgeAssist::PolygonStats(
+std::optional<std::vector<edgefit::TemperatureStatsRow>> EdgeAssist::PolygonStats(
     const std::vector<segcore::Segment>& segments, const QStringList& class_names)
 {
+  if (!EnsureTemperature())
+  {
+    spdlog::warn("[EdgeAssist] temperature statistics: no image or no temperature data");
+    return std::nullopt;
+  }
   std::vector<edgefit::TemperatureStatsRow> rows;
-  if (!EnsureTemperature()) return rows;
   // Same polygons, in the same order, as the label file (fewer than 3 points are not written)
   std::vector<const segcore::Segment*> written;
   std::vector<std::vector<segcore::Point2D>> polygons;
@@ -584,7 +589,12 @@ std::vector<edgefit::TemperatureStatsRow> EdgeAssist::PolygonStats(
   }
   const auto stats = edgefit::ComputeTemperatureStats(temperature_, gray_.width(),
                                                       gray_.height(), polygons, StatsRing());
-  if (stats.size() != written.size()) return rows;
+  if (stats.size() != written.size())
+  {
+    spdlog::warn("[EdgeAssist] temperature statistics: {} results for {} polygons", stats.size(),
+                 written.size());
+    return std::nullopt;
+  }
   rows.reserve(written.size());
   for (size_t i = 0; i < written.size(); ++i)
   {
@@ -627,6 +637,12 @@ int EdgeAssist::RowOfSegment(const std::vector<edgefit::TemperatureStatsRow>& ro
   for (size_t i = 0; i < rows.size(); ++i)
     if (rows[i].segment_id == id) return static_cast<int>(i);
   return -1;
+}
+
+QString EdgeAssist::ManualStatsCsvPath(const QString& path)
+{
+  const QFileInfo info(path);
+  return QDir(info.path()).filePath(info.completeBaseName() + ".temperature_stats.csv");
 }
 
 QString EdgeAssist::StatsCsvPathForLabel(const QString& label_path)
@@ -717,4 +733,27 @@ StatsCsvAction DecideStatsCsvAction(bool label_write_ok, bool has_labels, bool e
   if (!label_write_ok) return StatsCsvAction::kKeep;
   if (!has_labels || !export_enabled || !real_temperatures) return StatsCsvAction::kRemove;
   return StatsCsvAction::kWrite;
+}
+
+bool ApplyStatsCsvAction(const QString& path, StatsCsvAction action,
+                         const std::function<std::optional<QString>()>& make_csv, QString* error)
+{
+  switch (action)
+  {
+    case StatsCsvAction::kKeep:
+      return true;
+    case StatsCsvAction::kRemove:
+      if (!QFile::exists(path) || QFile::remove(path)) return true;
+      if (error != nullptr) *error = QString("Cannot remove %1").arg(path);
+      return false;
+    case StatsCsvAction::kWrite:
+      break;
+  }
+  const std::optional<QString> csv = make_csv();
+  if (!csv.has_value())
+  {
+    if (error != nullptr) *error = "Temperature statistics could not be computed";
+    return false;
+  }
+  return EdgeAssist::WriteStatsCsv(path, *csv, error);
 }

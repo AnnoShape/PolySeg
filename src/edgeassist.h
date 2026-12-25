@@ -18,6 +18,7 @@
 #include <segcore/segment.h>
 #include <segcore/types.h>
 
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -139,6 +140,13 @@ enum class StatsCsvAction
 // write it only after a successful label write.
 StatsCsvAction DecideStatsCsvAction(bool label_write_ok, bool has_labels, bool export_enabled,
                                     bool real_temperatures);
+// Carries out `action` on the app-owned CSV at `path`. `make_csv` is called only
+// for kWrite, so no statistics are computed otherwise; std::nullopt from it
+// leaves the file alone. Returns false (and sets *error) when the CSV could not
+// be computed, written or removed.
+bool ApplyStatsCsvAction(const QString& path, StatsCsvAction action,
+                         const std::function<std::optional<QString>()>& make_csv,
+                         QString* error = nullptr);
 
 class EdgeAssist
 {
@@ -211,9 +219,10 @@ class EdgeAssist
   // ring; the other polygons are left out of the ring), computed on the raw
   // (unsmoothed) temperature data. Segments with fewer than 3 points are
   // skipped like in the label file, so polygon_index is the label line index.
-  // Empty if no image is loaded.
+  // Empty without polygons; std::nullopt (logged) when the statistics cannot be
+  // computed: no image loaded, or no temperature data matching the image.
   // class_names[class_id] names the classes (missing entries stay empty).
-  std::vector<edgefit::TemperatureStatsRow> PolygonStats(
+  std::optional<std::vector<edgefit::TemperatureStatsRow>> PolygonStats(
       const std::vector<segcore::Segment>& segments, const QStringList& class_names = {});
   // CSV export of rows from PolygonStats() for the current image.
   QString StatsCsv(const std::vector<edgefit::TemperatureStatsRow>& rows);
@@ -222,8 +231,12 @@ class EdgeAssist
   // Index of the row of segment `id` in `rows`, or -1.
   static int RowOfSegment(const std::vector<edgefit::TemperatureStatsRow>& rows,
                           segcore::SegmentId id);
-  // <dir>/<base>.stats.csv for the label file <dir>/<base>.txt.
+  // <dir>/<base>.stats.csv for the label file <dir>/<base>.txt: the file owned
+  // by the auto-save export, which also deletes it (see DecideStatsCsvAction).
   static QString StatsCsvPathForLabel(const QString& label_path);
+  // <dir>/<base>.temperature_stats.csv: suggested name for a manual export, so
+  // that a file saved by hand is never the one the auto-save export removes.
+  static QString ManualStatsCsvPath(const QString& path);
   // Writes the CSV atomically (atomicfile.h); on failure returns false and sets *error.
   static bool WriteStatsCsv(const QString& path, const QString& csv, QString* error = nullptr);
 

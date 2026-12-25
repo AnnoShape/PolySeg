@@ -5,6 +5,7 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QBrush>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -658,6 +659,7 @@ void MainWindow::Save()
     const bool has_annotations = ui->label->HasAnnotations();
     if (SaveCurrentImageLabels(LabelStore::SaveKind::kExplicit))
     {
+      FlushTemperatureStatsCsv();
       QMessageBox::information(this, "Success",
                                has_annotations
                                    ? "Annotations saved to labels/"
@@ -860,8 +862,10 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
     last_save_error_ = error;
     statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
   }
-  UpdateTemperatureStatsCsv(labels.LabelPath(current_image_path_), label_written,
-                            !anns.GetSegments().empty());
+  // The statistics CSV follows on navigation, explicit save and close
+  // (FlushTemperatureStatsCsv), not on every edit
+  pending_stats_csv_ = PendingStatsCsv{labels.LabelPath(current_image_path_), label_written,
+                                       !anns.GetSegments().empty()};
   return label_written;
 }
 
@@ -879,6 +883,8 @@ QVector<QColor> MainWindow::BuildClassColorTable() const
 
 void MainWindow::LoadImageAtIndex(int index)
 {
+  // Still the previous image: its statistics CSV is written before the switch
+  FlushTemperatureStatsCsv();
   if (project_directory_.isEmpty() || image_list_.isEmpty())
   {
     QMessageBox::warning(this, "No Project", "Please create or open a project first.");
@@ -1689,22 +1695,34 @@ void MainWindow::UpdateTemperatureStatsCsv(const QString& label_path, bool label
   const bool real_temperatures = enabled && label_written && has_labels &&
                                  assist.Source() == EdgeAssist::TemperatureSource::kFile;
   const QString csv_path = EdgeAssist::StatsCsvPathForLabel(label_path);
-  switch (DecideStatsCsvAction(label_written, has_labels, enabled, real_temperatures))
+  const auto make_csv = [this, &assist]() -> std::optional<QString>
   {
-    case StatsCsvAction::kKeep:
-      return;
-    case StatsCsvAction::kRemove:
-      QFile::remove(csv_path);
-      return;
-    case StatsCsvAction::kWrite:
-      break;
-  }
-  if (ui->label->GetAnnotationSet() == nullptr) return;
-  const auto rows = assist.PolygonStats(ui->label->GetAnnotationSet()->GetSegments(),
-                                        project_config_.ClassNamesByIndex());
+    if (ui->label->GetAnnotationSet() == nullptr) return std::nullopt;
+    const auto rows = assist.PolygonStats(ui->label->GetAnnotationSet()->GetSegments(),
+                                          project_config_.ClassNamesByIndex());
+    if (!rows.has_value()) return std::nullopt;
+    return assist.StatsCsv(*rows);
+  };
   QString error;
-  if (!EdgeAssist::WriteStatsCsv(csv_path, assist.StatsCsv(rows), &error))
-    statusBar()->showMessage("Cannot write " + csv_path + ": " + error, 8000);
+  if (!ApplyStatsCsvAction(csv_path,
+                           DecideStatsCsvAction(label_written, has_labels, enabled,
+                                                real_temperatures),
+                           make_csv, &error))
+    statusBar()->showMessage(csv_path + ": " + error, kSaveErrorTimeoutMs);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+  FlushTemperatureStatsCsv();
+  QMainWindow::closeEvent(event);
+}
+
+void MainWindow::FlushTemperatureStatsCsv()
+{
+  if (!pending_stats_csv_.has_value()) return;
+  const PendingStatsCsv pending = *pending_stats_csv_;
+  pending_stats_csv_.reset();
+  UpdateTemperatureStatsCsv(pending.label_path, pending.label_written, pending.has_labels);
 }
 
 void MainWindow::ShowTemperatureStatistics()
@@ -1717,9 +1735,17 @@ void MainWindow::ShowTemperatureStatistics()
     return;
   }
   QApplication::setOverrideCursor(Qt::WaitCursor);
-  const auto rows = assist.PolygonStats(canvas->GetAnnotationSet()->GetSegments(),
-                                        project_config_.ClassNamesByIndex());
+  const auto computed = assist.PolygonStats(canvas->GetAnnotationSet()->GetSegments(),
+                                            project_config_.ClassNamesByIndex());
   QApplication::restoreOverrideCursor();
+  if (!computed.has_value())
+  {
+    QMessageBox::warning(this, "Temperature Statistics",
+                         "The statistics could not be computed: no temperature data matching "
+                         "the image (see the log).");
+    return;
+  }
+  const auto& rows = *computed;
   if (rows.empty())
   {
     QMessageBox::information(this, "Temperature Statistics",
@@ -1735,8 +1761,9 @@ void MainWindow::ShowTemperatureStatistics()
   view.selected_row =
       EdgeAssist::RowOfSegment(rows, canvas->GetAnnotationSet()->GetSelectedSegmentId());
   view.csv = assist.StatsCsv(rows);
-  // Next to the label file in a project, next to the image otherwise
-  view.csv_path = EdgeAssist::StatsCsvPathForLabel(
+  // Next to the label file in a project, next to the image otherwise; never the
+  // auto-save export's own file, which that export may delete
+  view.csv_path = EdgeAssist::ManualStatsCsvPath(
       project_directory_.isEmpty() ? current_image_path_ : Labels().LabelPath(current_image_path_));
   TemperatureStatsDialog dialog(rows, view, this);
   dialog.exec();

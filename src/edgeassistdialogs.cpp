@@ -16,6 +16,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -94,13 +95,16 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
     : QDialog(parent), image_width_(image_width), offer_save_as_defaults_(offer_save_as_defaults)
 {
   setWindowTitle("Edge Assist Settings");
-  auto* layout = new QVBoxLayout(this);
+  // Groups scroll on small screens; the storage note and the buttons stay visible
+  auto* outer = new QVBoxLayout(this);
+  auto* content = new QWidget;
+  auto* layout = new QVBoxLayout(content);
   if (!storage_note.isEmpty())
   {
     auto* note = new QLabel(storage_note);
     note->setWordWrap(true);
     note->setObjectName("storage_note");
-    layout->addWidget(note);
+    outer->addWidget(note);
   }
 
   auto* iso_box = new QGroupBox("Isotherms (display, your settings)");
@@ -207,7 +211,15 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   save_as_defaults_ = new QCheckBox("Also save as my defaults (used for new projects)");
   save_as_defaults_->setObjectName("save_as_defaults");
   save_as_defaults_->setVisible(offer_save_as_defaults);
-  layout->addWidget(save_as_defaults_);
+  layout->addStretch(1);
+  auto* scroll = new QScrollArea;
+  scroll->setObjectName("settings_scroll");
+  scroll->setWidget(content);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setMinimumWidth(content->sizeHint().width() + 24);
+  outer->addWidget(scroll, 1);
+  outer->addWidget(save_as_defaults_);
 
   SetValues(s);
   for (auto* box : {snap_radius_, lw_margin_, fit_offset_, sigma_})
@@ -243,7 +255,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
             d.temperature_dir = temperature_dir_->text();  // a folder, not a tuning parameter
             SetValues(d);
           });
-  layout->addWidget(buttons);
+  outer->addWidget(buttons);
 }
 
 bool EdgeAssistSettingsDialog::SaveAsUserDefaults() const
