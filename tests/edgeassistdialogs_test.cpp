@@ -76,3 +76,22 @@ TEST(EdgeAssistSettingsDialogTest, ApplyEmitsCurrentSettings)
   ASSERT_EQ(applied.count(), 1);
   EXPECT_DOUBLE_EQ(applied.at(0).at(0).value<EdgeAssistSettings>().smoothing_sigma, 2.5);
 }
+
+TEST(EdgeFitPreviewDialogTest, OpeningDoesNotRecomputeTheFit)
+{
+  QImage image(40, 30, QImage::Format_RGB32);
+  image.fill(Qt::black);
+  const EdgeFitPreviewDialog::Polygons before = {{{5, 5}, {20, 5}, {20, 20}}};
+  const EdgeFitPreviewDialog::Polygons after = {{{6, 5}, {20, 5}, {20, 20}}};
+  int recomputes = 0;
+  EdgeFitPreviewDialog dialog(
+      image, nullptr, before, after,
+      [&](bool)
+      {
+        ++recomputes;
+        return after;
+      },
+      QString());
+  EXPECT_EQ(recomputes, 0);
+  EXPECT_EQ(dialog.GetAfter(), after);
+}

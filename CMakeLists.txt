@@ -122,6 +122,8 @@ set(POLYSEG_HEADERS
     src/edgeassist.h
     src/edgeassistdialogs.h
     src/importedimagename.h
+    src/navigationkeys.h
+    src/unlabeledsearch.h
     src/metadataimporter.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h

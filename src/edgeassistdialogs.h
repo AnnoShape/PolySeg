@@ -2,13 +2,19 @@
 #define EDGEASSISTDIALOGS_H
 
 #include <QDialog>
+#include <QImage>
+
+#include <functional>
+#include <vector>
 
 #include "edgeassist.h"
+#include <segcore/types.h>
 
 class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class QRadioButton;
 class QSpinBox;
 
 class EdgeAssistSettingsDialog : public QDialog
@@ -49,6 +55,52 @@ class EdgeAssistSettingsDialog : public QDialog
   QCheckBox* scale_with_image_;
   QSpinBox* reference_width_;
   QLabel* effective_;
+};
+
+// Before/after preview for "Fit polygon to edges". The caller supplies a
+// function that recomputes the proposal (e.g. when "snap vertices" is toggled).
+class EdgeFitPreviewDialog : public QDialog
+{
+  Q_OBJECT
+
+ public:
+  using Polygons = std::vector<std::vector<segcore::Point2D>>;
+  using RecomputeFn = std::function<Polygons(bool snap_vertices)>;
+  // Renders the isotherms of an image region at the given zoom (region top-left at 0, 0).
+  using IsothermFn = std::function<QImage(const QRect& roi, float scale)>;
+
+  // initial_after is the proposal already computed by the caller (snap off), so
+  // opening the dialog does not run the fit a second time.
+  EdgeFitPreviewDialog(const QImage& image, IsothermFn isotherms, const Polygons& before,
+                       const Polygons& initial_after, RecomputeFn recompute,
+                       const QString& target_file, QWidget* parent = nullptr);
+  const Polygons& GetAfter() const { return after_; }
+  bool SnapVertices() const;
+
+ private:
+  void Recompute();
+  void UpdateStats();
+  void Render();
+  // Largest preview size; larger regions are shown scaled down
+  static constexpr int MAX_VIEW_WIDTH = 900;
+  static constexpr int MAX_VIEW_HEIGHT = 650;
+
+  QImage image_;
+  IsothermFn isotherm_fn_;
+  QImage isotherms_;
+  Polygons before_;
+  Polygons after_;
+  RecomputeFn recompute_;
+  QRect roi_;
+  double zoom_ = 1.0;  // integer >= 1 for small regions, below 1 for large ones
+
+  QLabel* view_;
+  QLabel* stats_;
+  QRadioButton* show_before_;
+  QRadioButton* show_after_;
+  QRadioButton* show_both_;
+  QCheckBox* show_isotherms_;
+  QCheckBox* snap_vertices_;
 };
 
 #endif  // EDGEASSISTDIALOGS_H

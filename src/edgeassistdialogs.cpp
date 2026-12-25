@@ -1,5 +1,6 @@
 #include "edgeassistdialogs.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QDialogButtonBox>
@@ -10,11 +11,17 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include <edgefit/livewire.h>
 
 namespace {
 
@@ -31,6 +38,36 @@ QDoubleSpinBox* MakeSpin(double min, double max, double step, int decimals, doub
 }
 
 const QString kDegrees = QStringLiteral(" \u00B0C");
+
+double PolygonArea(const std::vector<segcore::Point2D>& pts)
+{
+  double a = 0.0;
+  const size_t n = pts.size();
+  for (size_t i = 0; i < n; ++i)
+  {
+    const auto& p = pts[i];
+    const auto& q = pts[(i + 1) % n];
+    a += static_cast<double>(p.x) * q.y - static_cast<double>(q.x) * p.y;
+  }
+  return std::abs(a) * 0.5;
+}
+
+// Distance from p to the closed polygon outline.
+float DistanceToOutline(segcore::Point2D p, const std::vector<segcore::Point2D>& poly)
+{
+  float best = std::numeric_limits<float>::max();
+  const size_t n = poly.size();
+  const edgefit::Vec2 fp{static_cast<float>(p.x), static_cast<float>(p.y)};
+  for (size_t i = 0; i < n; ++i)
+  {
+    const auto& a = poly[i];
+    const auto& b = poly[(i + 1) % n];
+    best = std::min(best, edgefit::DistanceToSegment(
+                              fp, {static_cast<float>(a.x), static_cast<float>(a.y)},
+                              {static_cast<float>(b.x), static_cast<float>(b.y)}));
+  }
+  return best;
+}
 
 }  // namespace
 
@@ -232,4 +269,177 @@ EdgeAssistSettings EdgeAssistSettingsDialog::GetSettings() const
   s.scale_with_image = scale_with_image_->isChecked();
   s.reference_width = reference_width_->value();
   return s;
+}
+
+// ---------------------------------------------------------------------------
+
+EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isotherms,
+                                           const Polygons& before,
+                                           const Polygons& initial_after, RecomputeFn recompute,
+                                           const QString& target_file, QWidget* parent)
+    : QDialog(parent),
+      image_(image),
+      isotherm_fn_(std::move(isotherms)),
+      before_(before),
+      recompute_(std::move(recompute))
+{
+  setWindowTitle("Fit Polygon to Edges - Preview");
+  auto* layout = new QVBoxLayout(this);
+
+  view_ = new QLabel;
+  view_->setAlignment(Qt::AlignCenter);
+  layout->addWidget(view_, 1);
+
+  auto* legend = new QLabel(
+      "<span style='color:#ff4040'>&#9632;</span> before &nbsp;&nbsp;"
+      "<span style='color:#30ff30'>&#9632;</span> after");
+  layout->addWidget(legend);
+
+  auto* opts = new QHBoxLayout;
+  show_before_ = new QRadioButton("Before");
+  show_after_ = new QRadioButton("After");
+  show_both_ = new QRadioButton("Both");
+  show_both_->setChecked(true);
+  show_isotherms_ = new QCheckBox("Isotherms");
+  show_isotherms_->setChecked(true);
+  snap_vertices_ = new QCheckBox("Snap original vertices first");
+  snap_vertices_->setToolTip(
+      "Also move the existing vertices to the nearest gradient maximum (along the normal) "
+      "before tracing the edges between them");
+  for (QWidget* w : std::initializer_list<QWidget*>{show_before_, show_after_, show_both_,
+                                                    show_isotherms_, snap_vertices_})
+    opts->addWidget(w);
+  opts->addStretch();
+  layout->addLayout(opts);
+
+  stats_ = new QLabel;
+  stats_->setWordWrap(true);
+  layout->addWidget(stats_);
+
+  auto* note = new QLabel(
+      QString("Apply replaces the polygon vertices as one undoable step (Ctrl+Z). "
+              "The label file %1 is updated by auto-save only after you click Apply.")
+          .arg(target_file.isEmpty() ? QString("(none)") : target_file));
+  note->setWordWrap(true);
+  layout->addWidget(note);
+
+  auto* buttons = new QDialogButtonBox;
+  buttons->addButton("Apply", QDialogButtonBox::AcceptRole);
+  buttons->addButton(QDialogButtonBox::Cancel);
+  connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  layout->addWidget(buttons);
+
+  for (QRadioButton* r : {show_before_, show_after_, show_both_})
+    connect(r, &QRadioButton::toggled, this, [this]() { Render(); });
+  connect(show_isotherms_, &QCheckBox::toggled, this, [this]() { Render(); });
+  connect(snap_vertices_, &QCheckBox::toggled, this, [this]() { Recompute(); });
+
+  // Region of interest: bounding box of all polygons with a margin.
+  int x0 = image_.width(), y0 = image_.height(), x1 = 0, y1 = 0;
+  for (const auto& poly : before_)
+    for (const auto& p : poly)
+    {
+      x0 = std::min(x0, p.x);
+      y0 = std::min(y0, p.y);
+      x1 = std::max(x1, p.x);
+      y1 = std::max(y1, p.y);
+    }
+  const int margin = 12;
+  x0 = std::max(0, x0 - margin);
+  y0 = std::max(0, y0 - margin);
+  x1 = std::min(image_.width() - 1, x1 + margin);
+  y1 = std::min(image_.height() - 1, y1 + margin);
+  if (x1 <= x0 || y1 <= y0) roi_ = image_.rect();
+  else roi_ = QRect(QPoint(x0, y0), QPoint(x1, y1));
+  // Whole-pixel zoom up to 8x for small regions; a fractional one keeps large regions on screen
+  const double fit = std::min(static_cast<double>(MAX_VIEW_WIDTH) / std::max(1, roi_.width()),
+                              static_cast<double>(MAX_VIEW_HEIGHT) / std::max(1, roi_.height()));
+  zoom_ = fit >= 1.0 ? std::min(std::floor(fit), 8.0) : fit;
+  if (isotherm_fn_) isotherms_ = isotherm_fn_(roi_, static_cast<float>(zoom_));
+
+  after_ = initial_after.size() == before_.size() ? initial_after : before_;
+  UpdateStats();
+}
+
+bool EdgeFitPreviewDialog::SnapVertices() const
+{
+  return snap_vertices_->isChecked();
+}
+
+void EdgeFitPreviewDialog::Recompute()
+{
+  // Refitting every polygon can take a moment on large images
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  after_ = recompute_ ? recompute_(snap_vertices_->isChecked()) : before_;
+  QApplication::restoreOverrideCursor();
+  UpdateStats();
+}
+
+void EdgeFitPreviewDialog::UpdateStats()
+{
+  size_t v_before = 0, v_after = 0;
+  double mean_shift = 0.0;
+  float max_shift = 0.0f;
+  size_t shift_count = 0;
+  double area_before = 0.0, area_after = 0.0;
+  for (size_t i = 0; i < before_.size() && i < after_.size(); ++i)
+  {
+    v_before += before_[i].size();
+    v_after += after_[i].size();
+    area_before += PolygonArea(before_[i]);
+    area_after += PolygonArea(after_[i]);
+    for (const auto& p : after_[i])
+    {
+      const float d = DistanceToOutline(p, before_[i]);
+      mean_shift += static_cast<double>(d);
+      max_shift = std::max(max_shift, d);
+      ++shift_count;
+    }
+  }
+  if (shift_count > 0) mean_shift /= static_cast<double>(shift_count);
+  const double area_change =
+      area_before > 0.0 ? 100.0 * (area_after - area_before) / area_before : 0.0;
+  stats_->setText(QString("Polygons: %1 | vertices: %2 -> %3 | offset from original outline: "
+                          "mean %4 px, max %5 px | area change: %6%")
+                      .arg(before_.size())
+                      .arg(v_before)
+                      .arg(v_after)
+                      .arg(mean_shift, 0, 'f', 2)
+                      .arg(static_cast<double>(max_shift), 0, 'f', 2)
+                      .arg(area_change, 0, 'f', 2));
+  Render();
+}
+
+void EdgeFitPreviewDialog::Render()
+{
+  QImage base = image_.copy(roi_).convertToFormat(QImage::Format_RGB32);
+  QImage canvas =
+      base.scaled(static_cast<int>(std::lround(roi_.width() * zoom_)),
+                  static_cast<int>(std::lround(roi_.height() * zoom_)), Qt::IgnoreAspectRatio,
+                  zoom_ >= 1.0 ? Qt::FastTransformation : Qt::SmoothTransformation);
+  QPainter p(&canvas);
+  p.setRenderHint(QPainter::Antialiasing, true);
+  if (show_isotherms_->isChecked() && !isotherms_.isNull())
+  {
+    p.setOpacity(0.5);
+    p.drawImage(QPoint(0, 0), isotherms_);
+    p.setOpacity(1.0);
+  }
+  auto draw = [&](const Polygons& polys, const QColor& color, int width)
+  {
+    p.setPen(QPen(color, width));
+    for (const auto& poly : polys)
+    {
+      QPolygonF qp;
+      for (const auto& pt : poly)
+        qp << QPointF((pt.x - roi_.x()) * zoom_, (pt.y - roi_.y()) * zoom_);
+      p.drawPolygon(qp);
+      for (const auto& v : qp) p.fillRect(QRectF(v.x() - 1.5, v.y() - 1.5, 3, 3), color);
+    }
+  };
+  if (show_before_->isChecked() || show_both_->isChecked()) draw(before_, QColor(255, 64, 64), 1);
+  if (show_after_->isChecked() || show_both_->isChecked()) draw(after_, QColor(48, 255, 48), 1);
+  p.end();
+  view_->setPixmap(QPixmap::fromImage(canvas));
 }
