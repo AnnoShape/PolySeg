@@ -43,6 +43,11 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Zoom In"] = "Ctrl+=";
   default_shortcuts_["Zoom Out"] = "Ctrl+-";
   default_shortcuts_["Reset Zoom"] = "Ctrl+0";
+  default_shortcuts_["Fit to Window"] = "F";
+  default_shortcuts_["Hide Polygons"] = "H";
+  default_shortcuts_["Fill Polygons"] = "Shift+F";
+  default_shortcuts_["Outlines Only"] = "O";
+  default_shortcuts_["Current Class Only"] = "C";
   default_shortcuts_["Next Class"] = "Tab";
   default_shortcuts_["Previous Class"] = "Shift+Tab";
   default_shortcuts_["Next Image"] = "Right";
