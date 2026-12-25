@@ -147,6 +147,9 @@ class PolygonCanvas : public QLabel
   // Points of ip with the livewire path from its last to its first vertex
   // appended, or ip.points if livewire does not apply.
   std::vector<segcore::Point2D> ClosedLiveWirePoints(const segcore::Segment& ip);
+  // Appends the livewire path from pts.back() to `to` (without its first point, which is
+  // pts.back(); `to` itself only if include_end).
+  void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPoint& to, bool include_end);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);

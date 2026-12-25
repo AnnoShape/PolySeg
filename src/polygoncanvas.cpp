@@ -1197,10 +1197,8 @@ void PolygonCanvas::AddDrawingPoint(const QPoint& raw_pos, Qt::KeyboardModifiers
   const QPoint last = qt_adapter::ToQPoint(ip->points.back());
   if (livewire_enabled_ && edge_assist_.HasImage() && pos != last)
   {
-    const QVector<QPoint> path = edge_assist_.LiveWire(last, pos);
     std::vector<segcore::Point2D> pts = ip->points;
-    for (int i = 1; i < path.size(); ++i) pts.push_back(qt_adapter::FromQPoint(path[i]));
-    if (path.isEmpty() || path.back() != pos) pts.push_back(qt_adapter::FromQPoint(pos));
+    AppendLiveWirePath(pts, pos, true);
     annotation_set_->ReplacePoints({{ip->id, pts}});
   }
   else
@@ -1216,9 +1214,22 @@ std::vector<segcore::Point2D> PolygonCanvas::ClosedLiveWirePoints(const segcore:
   const QPoint last = qt_adapter::ToQPoint(pts.back());
   const QPoint first = qt_adapter::ToQPoint(pts.front());
   if (last == first) return pts;
-  const QVector<QPoint> path = edge_assist_.LiveWire(last, first);
-  for (int i = 1; i + 1 < path.size(); ++i) pts.push_back(qt_adapter::FromQPoint(path[i]));
+  AppendLiveWirePath(pts, first, false);
   return pts;
+}
+
+void PolygonCanvas::AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPoint& to,
+                                       bool include_end)
+{
+  const QVector<QPoint> path = edge_assist_.LiveWire(qt_adapter::ToQPoint(pts.back()), to);
+  // path[0] is the last vertex already in pts; the end point is added only on request
+  qsizetype end = path.size();
+  if (!path.isEmpty() && path.back() == to)
+    --end;
+  for (qsizetype i = 1; i < end; ++i)
+    pts.push_back(qt_adapter::FromQPoint(path[i]));
+  if (include_end)
+    pts.push_back(qt_adapter::FromQPoint(to));
 }
 
 bool PolygonCanvas::CommitInProgress()
