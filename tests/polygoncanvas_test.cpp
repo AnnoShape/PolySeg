@@ -182,6 +182,48 @@ TEST_F(PolygonCanvasTest, ClickOnFirstVertexWhileDrawingCommitsPolygon)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(11, 21));
 }
 
+class PolygonCanvasCloseClickTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    canvas_->SetDrawingMode(0);
+    ip_.id = 1;
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+  }
+
+  // Clicks next to a vertex; no point may be added and nothing committed
+  void ExpectClickChangesNothing(const QPoint& pos, Qt::KeyboardModifiers modifiers)
+  {
+    EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+    EXPECT_CALL(mock_, CommitSegment(testing::_)).Times(0);
+    EXPECT_CALL(mock_, CommitSegmentWithPoints(testing::_, testing::_)).Times(0);
+    QTest::mouseClick(canvas_, Qt::LeftButton, modifiers, pos);
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasCloseClickTest, FirstVertexOfTwoPointPolygonDoesNotCommit)
+{
+  ip_.points = {{10, 20}, {50, 20}};
+  ExpectClickChangesNothing(QPoint(11, 21), Qt::NoModifier);
+}
+
+TEST_F(PolygonCanvasCloseClickTest, OtherVertexDoesNotCommit)
+{
+  ip_.points = {{10, 20}, {50, 20}, {30, 50}};
+  ExpectClickChangesNothing(QPoint(51, 21), Qt::NoModifier);
+}
+
+TEST_F(PolygonCanvasCloseClickTest, ShiftClickOnFirstVertexDoesNotCommit)
+{
+  ip_.points = {{10, 20}, {50, 20}, {30, 50}};
+  ExpectClickChangesNothing(QPoint(11, 21), Qt::ShiftModifier);
+}
+
 TEST_F(PolygonCanvasTest, RightClickNearVertexCommitsInsteadOfDragging)
 {
   canvas_->SetAnnotationSet(&mock_);

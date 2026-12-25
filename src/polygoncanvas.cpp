@@ -382,11 +382,13 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     }
 
     // Plain click on a vertex of the polygon being drawn: the first vertex closes it,
-    // any other vertex is ignored (a duplicate point would be added otherwise).
+    // any other vertex is ignored (a duplicate point would be added otherwise). A click
+    // with a modifier (e.g. Shift for snapping) never closes.
     const segcore::Segment* ip = annotation_set_->GetInProgress();
     if (ip != nullptr && ip->id == seg_id)
     {
-      if (index == 0) FinishCurrentPolygon();
+      if (index == 0 && ev->modifiers() == Qt::NoModifier)
+        FinishCurrentPolygon();
       return;
     }
     // Plain click on a vertex of the selected polygon: regular click handling below
