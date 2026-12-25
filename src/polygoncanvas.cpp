@@ -67,6 +67,7 @@ void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 {
   annotation_set_ = set;
   ResetDrag();
+  DeselectIfHidden();
   // The previewed paths, target and pending move belong to the previous set's polygon
   ClearLiveWirePreview();
 }
@@ -203,8 +204,10 @@ void PolygonCanvas::SetZoom(double scale, std::optional<QPointF> anchor)
   const QPoint anchor_viewport =
       area != nullptr ? mapTo(area->viewport(), anchor_canvas.toPoint()) : QPoint();
 
+  // Drag state is kept in image coordinates, so a zoom during a drag (Ctrl+wheel) keeps it
   if (!view_.SetScale(scale)) return;
-  ResetDrag();
+  drag_press_pos_ =
+      ViewTransform::RescaleViewPoint(QPointF(drag_press_pos_), old_scale, view_.Scale()).toPoint();
   UpdateCanvasSize();
 
   if (area != nullptr)
@@ -411,6 +414,15 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
 
 void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
 {
+  // A new press means the release of this button is no longer pending (it went elsewhere)
+  swallowed_buttons_.setFlag(ev->button(), false);
+  if (panning_)
+  {
+    // Other buttons pressed during a pan must not start a drag or edit; drop their release too
+    swallowed_buttons_.setFlag(ev->button(), true);
+    ev->accept();
+    return;
+  }
   if (StartPan(ev)) return;
   QPoint pos = WidgetToImage(ev->pos());
 
@@ -487,17 +499,21 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
 
 void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 {
-  if (panning_)
+  if (panning_ && ev->button() == pan_button_)
   {
-    // Releases of other buttons during a pan are swallowed so they do not edit polygons
-    if (ev->button() == pan_button_)
-    {
-      panning_ = false;
-      pan_button_ = Qt::NoButton;
-      UpdatePanCursor();
-    }
+    panning_ = false;
+    pan_button_ = Qt::NoButton;
+    UpdatePanCursor();
     return;
   }
+  // Releases of buttons pressed during a pan (or of a pan cut short by a focus change) are
+  // swallowed so they do not edit polygons
+  if (swallowed_buttons_.testFlag(ev->button()))
+  {
+    swallowed_buttons_.setFlag(ev->button(), false);
+    return;
+  }
+  if (panning_) return;
   QPoint pos = WidgetToImage(ev->pos());
 
   if (annotation_set_ == nullptr) return;
@@ -719,9 +735,12 @@ void PolygonCanvas::focusOutEvent(QFocusEvent* ev)
 {
   // Key releases go to the new focus widget, so rings for held modifiers would stay
   UpdateVertexHighlights(Qt::NoModifier);
-  // The space release may be delivered elsewhere; never leave the canvas stuck in pan mode
+  // The space release may be delivered elsewhere; never leave the canvas stuck in pan mode.
+  // The pan button may still be held: its release must not act as a click.
   space_held_ = false;
+  if (panning_) swallowed_buttons_.setFlag(pan_button_, true);
   panning_ = false;
+  pan_button_ = Qt::NoButton;
   UpdatePanCursor();
   update();
   QLabel::focusOutEvent(ev);
@@ -796,6 +815,7 @@ void PolygonCanvas::LoadAnnotations(const QString& filepath, const QVector<QColo
   std::string text = file.readAll().toStdString();
   auto segments = segcore::NormalizedFormatToSegments(text, img_size.width(), img_size.height());
   annotation_set_->LoadSegments(segments);
+  DeselectIfHidden();
 
   update();
   spdlog::info("Loaded {} polygons from: {}", segments.size(), filepath.toStdString());
@@ -861,6 +881,7 @@ void PolygonCanvas::DeselectAll()
 void PolygonCanvas::DeleteSelectedPolygon()
 {
   if (annotation_set_ == nullptr) return;
+  DeselectIfHidden();
   auto sel_id = annotation_set_->GetSelectedSegmentId();
   if (sel_id != segcore::kInvalidSegmentId)
   {
@@ -891,6 +912,7 @@ void PolygonCanvas::Undo()
 {
   if (annotation_set_ == nullptr || !annotation_set_->CanUndo()) return;
   annotation_set_->Undo();
+  DeselectIfHidden();
   emit PolygonsChanged();
   // The in-progress polygon may have changed under the preview
   UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
@@ -901,6 +923,7 @@ void PolygonCanvas::Redo()
 {
   if (annotation_set_ == nullptr || !annotation_set_->CanRedo()) return;
   annotation_set_->Redo();
+  DeselectIfHidden();
   emit PolygonsChanged();
   UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
   repaint();
@@ -932,6 +955,7 @@ void PolygonCanvas::PastePolygon()
   segcore::SegmentId pasted_id = annotation_set_->PasteSegment();
   if (pasted_id == segcore::kInvalidSegmentId) return;
   annotation_set_->SelectSegment(pasted_id);
+  DeselectIfHidden();
   emit PolygonsChanged();
   repaint();
 }
@@ -1510,6 +1534,7 @@ bool PolygonCanvas::CommitInProgress()
                              : annotation_set_->CommitSegment(committed_id);
   if (!committed) return false;
   annotation_set_->SelectSegment(committed_id);
+  DeselectIfHidden();
   drawing_class_id_ = -1;
   ClearLiveWirePreview();
   emit CurrentClassChanged(-1);

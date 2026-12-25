@@ -1265,3 +1265,158 @@ TEST_F(PolygonCanvasScrollTest, MiddleDragPans)
   EXPECT_EQ(area_->horizontalScrollBar()->value(), 250);
   QTest::mouseRelease(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(450, 400));
 }
+
+class PolygonCanvasPanTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    in_progress_.id = 1;
+    in_progress_.points = {{20, 20}, {100, 20}, {100, 100}};
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&in_progress_));
+    canvas_->setPixmap(GrayPixmap(200, 200));
+    canvas_->SetAnnotationSet(&mock_);
+    canvas_->SetDrawingMode(0);
+  }
+
+  segcore::Segment in_progress_;
+};
+
+TEST_F(PolygonCanvasPanTest, LeftPressDuringMiddlePanDoesNotEdit)
+{
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+
+  // Left click on a vertex while a middle-button pan is active
+  QTest::mousePress(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(150, 150));
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(100, 20));
+  QTest::mouseMove(canvas_, QPoint(140, 60));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(140, 60));
+  QTest::mouseRelease(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(140, 60));
+  QTest::mouseMove(canvas_, QPoint(60, 150));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  // No stale vertex press: a right click still finishes the polygon
+  EXPECT_CALL(mock_, CommitSegment(segcore::SegmentId{1}));
+  QTest::mouseClick(canvas_, Qt::RightButton, Qt::NoModifier, QPoint(60, 150));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  // ...and the next click adds a point instead of moving the vertex
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{60, 150}));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(60, 150));
+}
+
+TEST_F(PolygonCanvasPanTest, CtrlShiftPressDuringMiddlePanDoesNotMoveVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  QTest::mousePress(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(150, 150));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
+                    QPoint(102, 22));
+  QTest::mouseRelease(canvas_, Qt::MiddleButton, Qt::NoModifier, QPoint(150, 150));
+}
+
+TEST_F(PolygonCanvasPanTest, ReleaseAfterFocusLossDuringPanIsSwallowed)
+{
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+  QTest::keyPress(canvas_, Qt::Key_Space);
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(60, 150));
+  QFocusEvent focus_out(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+  QApplication::sendEvent(canvas_, &focus_out);
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(60, 150));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  // Only that one release is swallowed
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{70, 150}));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(70, 150));
+}
+
+TEST_F(PolygonCanvasPanTest, CtrlWheelDuringDragKeepsTheDrag)
+{
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 1, segcore::Point2D{40, 40}));
+
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(100, 20));
+  QTest::mouseMove(canvas_, QPoint(30, 30));
+  SendWheel(canvas_, QPoint(30, 30), 120, Qt::ControlModifier);
+  ASSERT_DOUBLE_EQ(canvas_->GetZoom(), 1.25);
+  QTest::mouseMove(canvas_, QPoint(50, 50));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(50, 50));
+}
+
+class PolygonCanvasHiddenSelectionTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->setPixmap(GrayPixmap(200, 200));
+    canvas_->SetAnnotationSet(&set_);
+  }
+
+  segcore::SegmentId Selected() const { return set_.GetSelectedSegmentId(); }
+
+  segcore::AnnotationSet set_;
+  const std::vector<segcore::Point2D> points_{{10, 10}, {100, 10}, {100, 100}};
+};
+
+TEST_F(PolygonCanvasHiddenSelectionTest, PasteUndoRedoNeverSelectHiddenPolygon)
+{
+  const segcore::SegmentId id = set_.AddSegment(0, points_);
+  set_.SelectSegment(id);
+  canvas_->CopySelectedPolygon();
+  canvas_->SetPolygonsHidden(true);
+  ASSERT_EQ(Selected(), segcore::kInvalidSegmentId);
+
+  canvas_->PastePolygon();
+  ASSERT_EQ(set_.GetSegments().size(), 2u);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  canvas_->DeleteSelectedPolygon();
+  EXPECT_EQ(set_.GetSegments().size(), 2u);
+
+  canvas_->Undo();
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  canvas_->Redo();
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  canvas_->DeleteSelectedPolygon();
+  EXPECT_EQ(set_.GetSegments().size(), 2u);
+}
+
+TEST_F(PolygonCanvasHiddenSelectionTest, UndoOfDeleteDoesNotSelectHiddenPolygon)
+{
+  const segcore::SegmentId id = set_.AddSegment(0, points_);
+  set_.SelectSegment(id);
+  canvas_->DeleteSelectedPolygon();
+  ASSERT_TRUE(set_.GetSegments().empty());
+  canvas_->SetPolygonsHidden(true);
+
+  canvas_->Undo();
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  canvas_->DeleteSelectedPolygon();
+  EXPECT_EQ(set_.GetSegments().size(), 1u);
+}
+
+TEST_F(PolygonCanvasHiddenSelectionTest, FinishDoesNotSelectHiddenPolygon)
+{
+  canvas_->SetPolygonsHidden(true);
+  const segcore::SegmentId id = set_.BeginSegment(0);
+  for (const auto& p : points_)
+    set_.AddPoint(id, p);
+
+  canvas_->FinishCurrentPolygon();
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  canvas_->DeleteSelectedPolygon();
+  EXPECT_EQ(set_.GetSegments().size(), 1u);
+}
+
+TEST_F(PolygonCanvasHiddenSelectionTest, FinishSelectsVisiblePolygon)
+{
+  const segcore::SegmentId id = set_.BeginSegment(0);
+  for (const auto& p : points_)
+    set_.AddPoint(id, p);
+  canvas_->FinishCurrentPolygon();
+  EXPECT_EQ(Selected(), id);
+}

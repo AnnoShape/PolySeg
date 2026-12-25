@@ -251,6 +251,8 @@ class PolygonCanvas : public QLabel
   bool space_held_ = false;
   bool panning_ = false;
   Qt::MouseButton pan_button_ = Qt::NoButton;
+  // Buttons whose next release is ignored: pressed during a pan, or the pan button after focus loss
+  Qt::MouseButtons swallowed_buttons_;
   QPoint pan_last_global_;
 
   bool polygons_hidden_ = false;
