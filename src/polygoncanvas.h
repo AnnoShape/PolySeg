@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QPoint>
+#include <QTimer>
 #include <QVector>
 
 #include <optional>
@@ -84,6 +85,8 @@ class PolygonCanvas : public QLabel
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
+  // Previewed livewire path: last vertex -> cursor and, with >= 3 points, on to the first vertex
+  const QVector<QPoint>& LiveWirePreview() const { return livewire_preview_; }
 
   struct FitProposal
   {
@@ -151,6 +154,12 @@ class PolygonCanvas : public QLabel
   // pts.back(); `to` itself only if include_end).
   void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPoint& to, bool include_end);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
+  // Sets snap_preview_ and livewire_target_ for the cursor and modifiers
+  void UpdatePreviewTargets(Qt::KeyboardModifiers modifiers);
+  // Recomputes livewire_preview_ now or, within the throttle interval, when the timer fires
+  void ScheduleLiveWirePreview();
+  void RecomputeLiveWirePreview();
+  void ClearLiveWirePreview();
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);
   void UpdateCursorTemperature(const QPoint& pixel);
@@ -167,6 +176,7 @@ class PolygonCanvas : public QLabel
   static constexpr int POINT_DRAW_SIZE = 5;
   static constexpr int MAX_OVERLAY_SIZE = 4096;  // long side of the cached isotherm overlay
   static constexpr int LINE_WIDTH = 1;
+  static constexpr int LIVEWIRE_PREVIEW_INTERVAL_MS = 30;
 
   segcore::IAnnotationSet* annotation_set_ = nullptr;
   polyseg::Frame<segcore::Rgb24> display_frame_;
@@ -208,6 +218,9 @@ class PolygonCanvas : public QLabel
   bool gradient_snap_enabled_ = false;
   bool livewire_enabled_ = false;
   QVector<QPoint> livewire_preview_;
+  std::optional<QPoint> livewire_target_;  // where the previewed path ends (placed point)
+  QTimer livewire_timer_;                  // throttles the livewire preview
+  bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
   std::optional<QPoint> snap_preview_;
 };
 

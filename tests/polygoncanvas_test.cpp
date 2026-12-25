@@ -591,6 +591,38 @@ TEST_F(PolygonCanvasVertexMoveTest, FarClickDoesNotMoveAVertex)
                     QPoint(55, 160));
 }
 
+TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewIncludesClosingEdge)
+{
+  canvas_->SetLiveWireEnabled(true);
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{5, 5}, {35, 5}, {35, 15}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  // The first move is computed at once; only later moves are throttled
+  QTest::mouseMove(canvas_, QPoint(12, 16));
+  const QVector<QPoint>& preview = canvas_->LiveWirePreview();
+  ASSERT_GE(preview.size(), 3);
+  EXPECT_EQ(preview.front(), QPoint(35, 15));
+  EXPECT_TRUE(preview.contains(QPoint(12, 16)));
+  EXPECT_EQ(preview.back(), QPoint(5, 5));
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
+{
+  canvas_->SetLiveWireEnabled(true);
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{5, 5}, {35, 5}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  QTest::mouseMove(canvas_, QPoint(13, 17));
+  const QVector<QPoint>& preview = canvas_->LiveWirePreview();
+  ASSERT_GE(preview.size(), 2);
+  EXPECT_EQ(preview.front(), QPoint(35, 5));
+  EXPECT_EQ(preview.back(), QPoint(13, 17));
+}
+
 TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
 {
   QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
