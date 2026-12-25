@@ -1161,8 +1161,11 @@ void MainWindow::CreateNewProject()
   QString projectDir = location_edit->text().trimmed();
 
   // Build the new project locally: this window keeps its own project (PS-521).
-  const projectcreator::NewProject created = projectcreator::CreateProject(
-      projectDir, projectName, classguidelines::WithoutExampleImages(project_config_));
+  // New projects carry their own edge assist parameters (start from the user's defaults)
+  ProjectConfig base = classguidelines::WithoutExampleImages(project_config_);
+  base.SetEdgeAssistSettings(EdgeAssistSettings::Load().ProjectJson());
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(projectDir, projectName, base);
   if (created.status == projectcreator::Status::kAlreadyExists ||
       created.status == projectcreator::Status::kInvalidInput)
   {
@@ -1182,6 +1185,7 @@ void MainWindow::CreateNewProject()
   newWindow->project_directory_ = created.directory;
   newWindow->project_file_path_ = created.project_file;
   newWindow->project_config_ = created.config;
+  newWindow->ApplyProjectEdgeAssistSettings();
 
   // Add to recent projects
   newWindow->AddToRecentProjects(newWindow->project_file_path_);
@@ -1237,6 +1241,7 @@ void MainWindow::OpenProject()
   if (newWindow->project_config_.LoadFromFile(projectFile))
   {
     newWindow->project_config_.SetProjectDirectory(projectDir);
+    newWindow->ApplyProjectEdgeAssistSettings();
     
     // Add to recent projects
     newWindow->AddToRecentProjects(projectFile);
@@ -1609,7 +1614,21 @@ void MainWindow::ShowEdgeAssistSettings()
 {
   PolygonCanvas* canvas = ui->label;
   const EdgeAssistSettings original = canvas->GetEdgeAssist().Settings();
-  EdgeAssistSettingsDialog dialog(original, canvas->GetOriginalImageSize().width(), this);
+  const bool in_project = !project_directory_.isEmpty() && !project_file_path_.isEmpty();
+  QString note;
+  if (!in_project)
+    note = "No project open: you are editing your defaults (used without a project, for new "
+           "projects and for older projects without their own settings).";
+  else if (project_config_.HasEdgeAssistSettings())
+    note = "Editing this project's settings, stored in the project file: everyone working on "
+           "the project gets the same Fit results. Isotherm display options and the "
+           "temperature folder are always your own settings.";
+  else
+    note = "This project has no edge assist settings yet (older project): showing your "
+           "defaults. OK stores the Fit parameters in the project file; isotherm display "
+           "options and the temperature folder stay your own settings.";
+  EdgeAssistSettingsDialog dialog(original, canvas->GetOriginalImageSize().width(), this, note,
+                                  in_project);
   bool applied = false;
   connect(&dialog, &EdgeAssistSettingsDialog::Applied, this,
           [canvas, &applied](const EdgeAssistSettings& preview)
@@ -1624,8 +1643,27 @@ void MainWindow::ShowEdgeAssistSettings()
     return;
   }
   const EdgeAssistSettings settings = dialog.GetSettings();
-  settings.Save();
+  if (in_project)
+  {
+    project_config_.SetEdgeAssistSettings(
+        settings.MergeIntoProjectBlock(project_config_.GetEdgeAssistSettings()));
+    SaveProjectConfig();
+    if (dialog.SaveAsUserDefaults())
+      settings.Save();
+    else
+      settings.SaveUserLocal();
+  }
+  else
+  {
+    settings.Save();
+  }
   canvas->SetEdgeAssistSettings(settings);
+}
+
+void MainWindow::ApplyProjectEdgeAssistSettings()
+{
+  ui->label->SetEdgeAssistSettings(EdgeAssistSettings::ForProject(
+      project_config_.GetEdgeAssistSettings(), EdgeAssistSettings::Load()));
 }
 
 void MainWindow::ShowProjectStatistics()
@@ -2283,6 +2321,7 @@ void MainWindow::OpenRecentProject()
   if (newWindow->project_config_.LoadFromFile(projectFile))
   {
     newWindow->project_config_.SetProjectDirectory(projectDir);
+    newWindow->ApplyProjectEdgeAssistSettings();
     
     // Add to recent projects
     newWindow->AddToRecentProjects(projectFile);
@@ -2334,6 +2373,7 @@ void MainWindow::LoadLastProject()
   if (project_config_.LoadFromFile(lastProject))
   {
     project_config_.SetProjectDirectory(projectDir);
+    ApplyProjectEdgeAssistSettings();
     
     // Select first class if available
     const auto& classes = project_config_.GetClasses();

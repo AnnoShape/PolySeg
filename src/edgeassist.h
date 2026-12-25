@@ -2,6 +2,7 @@
 #define EDGEASSIST_H
 
 #include <QImage>
+#include <QJsonObject>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -15,22 +16,32 @@
 #include <segcore/types.h>
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 // User-tunable parameters of the edge-assist tools (isotherms, gradient snap,
-// livewire, polygon fitting). Persisted in QSettings group "EdgeAssist"; the owner
-// loads them and passes them in, so EdgeAssist itself never touches QSettings.
+// livewire, polygon fitting). The owner loads them and passes them in, so
+// EdgeAssist itself never touches QSettings or the project file.
+// Two scopes (see the field table in edgeassist.cpp):
+// - project parameters (everything that changes Fit results) are stored in the
+//   project file (ProjectConfig "edge_assist" block, ProjectJson), so every user
+//   of a project gets the same results;
+// - user parameters (display options: isotherm step, bold lines, opacity; and
+//   the machine-specific temperature folder) live only in QSettings.
+// QSettings group "EdgeAssist" (Load / Save) holds the user's values for all
+// parameters: the defaults without a project and for new projects, and the
+// fallback for projects created before the parameters were stored in the project.
 struct EdgeAssistSettings
 {
-  // Isotherm overlay
+  // Isotherm overlay (user)
   double isotherm_step = 0.5;  // degrees C
   int bold_every = 4;          // every N-th isotherm drawn bold
   double opacity = 0.6;        // 0..1
-  // Field
+  // Field (project, except temperature_dir)
   double smoothing_sigma = 1.0;  // px (at reference width)
   double gray_t_min = 10.0;      // grey 0   -> t_min (fallback when no TXT/ASC)
   double gray_t_max = 35.0;      // grey 255 -> t_max
-  QString temperature_dir;       // extra directory searched for <image>.txt / .asc
+  QString temperature_dir;       // extra directory searched for <image>.txt / .asc (user)
   // Snap
   double snap_radius = 4.0;  // px
   // Livewire
@@ -45,14 +56,44 @@ struct EdgeAssistSettings
   int reference_width = 320;  // pixel parameters are given for this image width
 
   static EdgeAssistSettings Load();
-  void Save() const;
+  void Save() const;           // all parameters -> QSettings
+  void SaveUserLocal() const;  // only the user parameters -> QSettings
 
   // Copy with every value forced into its valid range (stored settings may be
   // hand-edited or come from an older version). gray_t_min < gray_t_max holds.
   EdgeAssistSettings Clamped() const;
 
+  // All parameters as JSON (also the QSettings key list and operator==).
+  QJsonObject ToJson() const;
+  // Only the project parameters (the "edge_assist" block of the project file).
+  QJsonObject ProjectJson() const;
+  // Reads the known keys of `json` over `base`; values of the wrong type or
+  // non-finite are ignored, the result is Clamped().
+  static EdgeAssistSettings FromJson(const QJsonObject& json, const EdgeAssistSettings& base);
+  static EdgeAssistSettings FromJson(const QJsonObject& json);
+  // `existing` with the project parameters replaced: unknown keys (written by
+  // newer versions) are kept, user parameters are never stored in the project.
+  QJsonObject MergeIntoProjectBlock(const QJsonObject& existing) const;
+
+  // Effective settings of a project: project parameters from its "edge_assist"
+  // block (defaults for missing keys), user parameters from `user_defaults`;
+  // just `user_defaults` when the project file has no block (older projects).
+  static EdgeAssistSettings ForProject(const QJsonObject& project_block,
+                                       const EdgeAssistSettings& user_defaults);
+
+  static bool IsProjectKey(const QString& key);
+  // [min, max] of a numeric parameter, the range Clamped() enforces (used by the
+  // settings dialog); {0, 0} for unknown keys.
+  static std::pair<double, double> Range(const char* key);
+
+  bool operator==(const EdgeAssistSettings& other) const;
+  bool operator!=(const EdgeAssistSettings& other) const { return !(*this == other); }
+
   // Factor applied to pixel-valued parameters for an image of the given width.
   double PixelScale(int image_width) const;
+
+ private:
+  void SaveKeys(bool user_local_only) const;
 };
 
 class EdgeAssist

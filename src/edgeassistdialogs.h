@@ -22,9 +22,14 @@ class EdgeAssistSettingsDialog : public QDialog
   Q_OBJECT
 
  public:
+  // storage_note: where the settings are stored (shown at the top), may be empty.
+  // offer_save_as_defaults: show "Also save as my defaults" (when a project is open).
   EdgeAssistSettingsDialog(const EdgeAssistSettings& settings, int image_width,
-                           QWidget* parent = nullptr);
+                           QWidget* parent = nullptr, const QString& storage_note = QString(),
+                           bool offer_save_as_defaults = false);
   EdgeAssistSettings GetSettings() const;
+  // True when the user asked to store the settings as their defaults as well.
+  bool SaveAsUserDefaults() const;
 
  signals:
   // Apply pressed: the owner previews the settings; it restores its own copy if
@@ -32,12 +37,15 @@ class EdgeAssistSettingsDialog : public QDialog
   void Applied(const EdgeAssistSettings& settings);
 
  private:
+  void SetValues(const EdgeAssistSettings& s);
+  void OrderGrayRange();
   void UpdateEffectiveLabel();
   void UpdateFolderWarning();
   // Smallest gap kept between the grey 0 and grey 255 temperatures
   static constexpr double MIN_GRAY_SPAN = 0.5;
 
   int image_width_;
+  bool offer_save_as_defaults_;
   QDoubleSpinBox* isotherm_step_;
   QSpinBox* bold_every_;
   QDoubleSpinBox* opacity_;
@@ -54,6 +62,7 @@ class EdgeAssistSettingsDialog : public QDialog
   QDoubleSpinBox* fit_offset_;
   QCheckBox* scale_with_image_;
   QSpinBox* reference_width_;
+  QCheckBox* save_as_defaults_;
   QLabel* effective_;
 };
 

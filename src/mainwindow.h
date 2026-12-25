@@ -137,6 +137,8 @@ class MainWindow : public QMainWindow
   // polygons, which marks the image as reviewed with no objects; kAutoSave
   // follows the auto-save rule in labelstore.h.
   bool SaveCurrentImageLabels(LabelStore::SaveKind kind);
+  // Edge assist parameters of the project (the user's QSettings for older projects) -> canvas
+  void ApplyProjectEdgeAssistSettings();
   void UpdateWindowTitle();
   void ScanProjectImages();
   void UpdateStatusBar();

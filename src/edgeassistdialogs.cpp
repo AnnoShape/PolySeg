@@ -14,6 +14,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -25,14 +26,25 @@
 
 namespace {
 
-QDoubleSpinBox* MakeSpin(double min, double max, double step, int decimals, double value,
+// Spin box with the valid range of parameter `key` (EdgeAssistSettings::Range);
+// the value is set by EdgeAssistSettingsDialog::SetValues.
+QDoubleSpinBox* MakeSpin(const char* key, double step, int decimals,
                          const QString& suffix = QString())
 {
+  const auto [min, max] = EdgeAssistSettings::Range(key);
   auto* box = new QDoubleSpinBox;
   box->setRange(min, max);
   box->setSingleStep(step);
   box->setDecimals(decimals);
-  box->setValue(value);
+  if (!suffix.isEmpty()) box->setSuffix(suffix);
+  return box;
+}
+
+QSpinBox* MakeIntSpin(const char* key, const QString& suffix = QString())
+{
+  const auto [min, max] = EdgeAssistSettings::Range(key);
+  auto* box = new QSpinBox;
+  box->setRange(static_cast<int>(min), static_cast<int>(max));
   if (!suffix.isEmpty()) box->setSuffix(suffix);
   return box;
 }
@@ -74,21 +86,27 @@ float DistanceToOutline(segcore::Point2D p, const std::vector<segcore::Point2D>&
 // ---------------------------------------------------------------------------
 
 EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, int image_width,
-                                                   QWidget* parent)
-    : QDialog(parent), image_width_(image_width)
+                                                   QWidget* parent, const QString& storage_note,
+                                                   bool offer_save_as_defaults)
+    : QDialog(parent), image_width_(image_width), offer_save_as_defaults_(offer_save_as_defaults)
 {
   setWindowTitle("Edge Assist Settings");
   auto* layout = new QVBoxLayout(this);
+  if (!storage_note.isEmpty())
+  {
+    auto* note = new QLabel(storage_note);
+    note->setWordWrap(true);
+    note->setObjectName("storage_note");
+    layout->addWidget(note);
+  }
 
-  auto* iso_box = new QGroupBox("Isotherms");
+  auto* iso_box = new QGroupBox("Isotherms (display, your settings)");
   auto* iso = new QFormLayout(iso_box);
-  isotherm_step_ = MakeSpin(0.05, 10.0, 0.05, 2, s.isotherm_step, kDegrees);
+  isotherm_step_ = MakeSpin("isotherm_step", 0.05, 2, kDegrees);
   isotherm_step_->setToolTip("Temperature difference between neighbouring isotherm lines");
-  bold_every_ = new QSpinBox;
-  bold_every_->setRange(1, 100);
-  bold_every_->setValue(s.bold_every);
+  bold_every_ = MakeIntSpin("bold_every");
   bold_every_->setToolTip("Every N-th isotherm is drawn thicker, as a reference level");
-  opacity_ = MakeSpin(0.0, 1.0, 0.05, 2, s.opacity);
+  opacity_ = MakeSpin("opacity", 0.05, 2);
   opacity_->setToolTip("0 = invisible, 1 = fully opaque isotherm lines");
   iso->addRow("Step:", isotherm_step_);
   iso->addRow("Bold every N-th line:", bold_every_);
@@ -97,24 +115,19 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
 
   auto* field_box = new QGroupBox("Temperature field");
   auto* field = new QFormLayout(field_box);
-  sigma_ = MakeSpin(0.0, 10.0, 0.1, 2, s.smoothing_sigma, " px");
+  sigma_ = MakeSpin("smoothing_sigma", 0.1, 2, " px");
   sigma_->setToolTip("Smoothing before edges are computed. Higher = fewer, smoother edges; "
                      "0 = no smoothing");
-  gray_t_min_ = MakeSpin(-100.0, 500.0, 0.5, 2, s.gray_t_min, kDegrees);
-  gray_t_max_ = MakeSpin(-100.0, 500.0, 0.5, 2, s.gray_t_max, kDegrees);
+  gray_t_min_ = MakeSpin("gray_t_min", 0.5, 2, kDegrees);
+  gray_t_max_ = MakeSpin("gray_t_max", 0.5, 2, kDegrees);
   gray_t_min_->setToolTip("Used only without a temperature file: temperature of black pixels");
   gray_t_max_->setToolTip("Used only without a temperature file: temperature of white pixels");
   // Keep grey 0 below grey 255: each box limits the other
-  auto order_gray_range = [this]()
-  {
-    gray_t_max_->setMinimum(gray_t_min_->value() + MIN_GRAY_SPAN);
-    gray_t_min_->setMaximum(gray_t_max_->value() - MIN_GRAY_SPAN);
-  };
-  connect(gray_t_min_, &QDoubleSpinBox::valueChanged, this, order_gray_range);
-  connect(gray_t_max_, &QDoubleSpinBox::valueChanged, this, order_gray_range);
-  order_gray_range();
-  temperature_dir_ = new QLineEdit(s.temperature_dir);
-  temperature_dir_->setToolTip("Searched after the image folder and ../thermal, ../temperature");
+  connect(gray_t_min_, &QDoubleSpinBox::valueChanged, this, [this]() { OrderGrayRange(); });
+  connect(gray_t_max_, &QDoubleSpinBox::valueChanged, this, [this]() { OrderGrayRange(); });
+  temperature_dir_ = new QLineEdit;
+  temperature_dir_->setToolTip("Searched after the image folder and ../thermal, ../temperature. "
+                               "Machine-specific: stored in your settings, not in the project");
   folder_warning_ = new QLabel("Folder does not exist; grey levels will be used");
   folder_warning_->setStyleSheet("color: #c62828;");
   connect(temperature_dir_, &QLineEdit::textChanged, this, [this]() { UpdateFolderWarning(); });
@@ -133,19 +146,18 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   field->addRow("Gaussian sigma:", sigma_);
   field->addRow("Grey 0 maps to:", gray_t_min_);
   field->addRow("Grey 255 maps to:", gray_t_max_);
-  field->addRow("Temperature folder:", dir_row);
+  field->addRow("Temperature folder (yours):", dir_row);
   field->addRow(QString(), folder_warning_);
-  UpdateFolderWarning();
   layout->addWidget(field_box);
 
   auto* tools_box = new QGroupBox("Snap / livewire / fit");
   auto* tools = new QFormLayout(tools_box);
-  snap_radius_ = MakeSpin(1.0, 50.0, 0.5, 1, s.snap_radius, " px");
-  lw_epsilon_ = MakeSpin(0.001, 10.0, 0.01, 3, s.livewire_epsilon);
-  lw_length_ = MakeSpin(0.0, 10.0, 0.01, 3, s.livewire_length_penalty);
-  lw_margin_ = MakeSpin(2.0, 100.0, 1.0, 1, s.livewire_margin, " px");
-  simplify_tol_ = MakeSpin(0.0, 5.0, 0.1, 2, s.simplify_tolerance, " px");
-  fit_offset_ = MakeSpin(1.0, 50.0, 0.5, 1, s.fit_max_offset, " px");
+  snap_radius_ = MakeSpin("snap_radius", 0.5, 1, " px");
+  lw_epsilon_ = MakeSpin("livewire_epsilon", 0.01, 3);
+  lw_length_ = MakeSpin("livewire_length_penalty", 0.01, 3);
+  lw_margin_ = MakeSpin("livewire_margin", 1.0, 1, " px");
+  simplify_tol_ = MakeSpin("simplify_tolerance", 0.1, 2, " px");
+  fit_offset_ = MakeSpin("fit_max_offset", 0.5, 1, " px");
   snap_radius_->setToolTip("How far a clicked point may move to reach the strongest edge");
   lw_epsilon_->setToolTip("Higher = livewire follows weak edges less eagerly. "
                           "Cost per pixel = 1 / (epsilon + |grad T| / ref) + length penalty");
@@ -165,11 +177,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   auto* scale_box = new QGroupBox("Resolution");
   auto* scale = new QFormLayout(scale_box);
   scale_with_image_ = new QCheckBox("Scale pixel parameters with image width");
-  scale_with_image_->setChecked(s.scale_with_image);
-  reference_width_ = new QSpinBox;
-  reference_width_->setRange(16, 10000);
-  reference_width_->setValue(s.reference_width);
-  reference_width_->setSuffix(" px");
+  reference_width_ = MakeIntSpin("reference_width", " px");
   effective_ = new QLabel;
   effective_->setWordWrap(true);
   scale->addRow(scale_with_image_);
@@ -177,6 +185,12 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   scale->addRow("Effective for current image:", effective_);
   layout->addWidget(scale_box);
 
+  save_as_defaults_ = new QCheckBox("Also save as my defaults (used for new projects)");
+  save_as_defaults_->setObjectName("save_as_defaults");
+  save_as_defaults_->setVisible(offer_save_as_defaults);
+  layout->addWidget(save_as_defaults_);
+
+  SetValues(s);
   for (auto* box : {snap_radius_, lw_margin_, fit_offset_, sigma_})
     connect(box, &QDoubleSpinBox::valueChanged, this, [this]() { UpdateEffectiveLabel(); });
   connect(scale_with_image_, &QCheckBox::toggled, this, [this]() { UpdateEffectiveLabel(); });
@@ -201,23 +215,51 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this,
           [this]()
           {
-            const EdgeAssistSettings d;
-            isotherm_step_->setValue(d.isotherm_step);
-            bold_every_->setValue(d.bold_every);
-            opacity_->setValue(d.opacity);
-            sigma_->setValue(d.smoothing_sigma);
-            gray_t_min_->setValue(d.gray_t_min);
-            gray_t_max_->setValue(d.gray_t_max);
-            snap_radius_->setValue(d.snap_radius);
-            lw_epsilon_->setValue(d.livewire_epsilon);
-            lw_length_->setValue(d.livewire_length_penalty);
-            lw_margin_->setValue(d.livewire_margin);
-            simplify_tol_->setValue(d.simplify_tolerance);
-            fit_offset_->setValue(d.fit_max_offset);
-            scale_with_image_->setChecked(d.scale_with_image);
-            reference_width_->setValue(d.reference_width);
+            EdgeAssistSettings d;
+            d.temperature_dir = temperature_dir_->text();  // a folder, not a tuning parameter
+            SetValues(d);
           });
   layout->addWidget(buttons);
+}
+
+bool EdgeAssistSettingsDialog::SaveAsUserDefaults() const
+{
+  return offer_save_as_defaults_ && save_as_defaults_->isChecked();
+}
+
+void EdgeAssistSettingsDialog::SetValues(const EdgeAssistSettings& s)
+{
+  isotherm_step_->setValue(s.isotherm_step);
+  bold_every_->setValue(s.bold_every);
+  opacity_->setValue(s.opacity);
+  sigma_->setValue(s.smoothing_sigma);
+  {
+    // Lift the mutual grey limits first, so that any ordered pair can be set
+    const QSignalBlocker block_min(gray_t_min_);
+    const QSignalBlocker block_max(gray_t_max_);
+    const auto [lo, hi] = EdgeAssistSettings::Range("gray_t_min");
+    gray_t_min_->setRange(lo, hi);
+    gray_t_max_->setRange(lo, hi);
+    gray_t_min_->setValue(s.gray_t_min);
+    gray_t_max_->setValue(s.gray_t_max);
+  }
+  OrderGrayRange();
+  temperature_dir_->setText(s.temperature_dir);
+  UpdateFolderWarning();
+  snap_radius_->setValue(s.snap_radius);
+  lw_epsilon_->setValue(s.livewire_epsilon);
+  lw_length_->setValue(s.livewire_length_penalty);
+  lw_margin_->setValue(s.livewire_margin);
+  simplify_tol_->setValue(s.simplify_tolerance);
+  fit_offset_->setValue(s.fit_max_offset);
+  scale_with_image_->setChecked(s.scale_with_image);
+  reference_width_->setValue(s.reference_width);
+}
+
+void EdgeAssistSettingsDialog::OrderGrayRange()
+{
+  gray_t_max_->setMinimum(gray_t_min_->value() + MIN_GRAY_SPAN);
+  gray_t_min_->setMaximum(gray_t_max_->value() - MIN_GRAY_SPAN);
 }
 
 void EdgeAssistSettingsDialog::UpdateEffectiveLabel()

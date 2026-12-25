@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -75,6 +76,55 @@ TEST(EdgeAssistSettingsDialogTest, ApplyEmitsCurrentSettings)
   buttons->button(QDialogButtonBox::Apply)->click();
   ASSERT_EQ(applied.count(), 1);
   EXPECT_DOUBLE_EQ(applied.at(0).at(0).value<EdgeAssistSettings>().smoothing_sigma, 2.5);
+}
+
+TEST(EdgeAssistSettingsDialogTest, ShowsAllSettingsGiven)
+{
+  EdgeAssistSettings s;
+  s.gray_t_min = 100.0;  // above the default grey 255 temperature
+  s.gray_t_max = 200.0;
+  s.smoothing_sigma = 2.5;
+  s.temperature_dir = "/data/thermal";
+  s.scale_with_image = false;
+  s.reference_width = 640;
+  EdgeAssistSettingsDialog dialog(s, 320);
+  EXPECT_EQ(dialog.GetSettings(), s);
+}
+
+TEST(EdgeAssistSettingsDialogTest, RestoreDefaultsKeepsTheFolder)
+{
+  EdgeAssistSettings s;
+  s.gray_t_min = 100.0;
+  s.gray_t_max = 200.0;
+  s.snap_radius = 9.0;
+  s.temperature_dir = "/data/thermal";
+  EdgeAssistSettingsDialog dialog(s, 320);
+  auto* buttons = dialog.findChild<QDialogButtonBox*>();
+  ASSERT_NE(buttons, nullptr);
+  buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+
+  EdgeAssistSettings expected;
+  expected.temperature_dir = s.temperature_dir;
+  EXPECT_EQ(dialog.GetSettings(), expected);
+}
+
+TEST(EdgeAssistSettingsDialogTest, StorageNoteAndSaveAsDefaults)
+{
+  EdgeAssistSettingsDialog plain(EdgeAssistSettings{}, 320);
+  EXPECT_EQ(plain.findChild<QLabel*>("storage_note"), nullptr);
+  auto* hidden = Child<QCheckBox>(plain, "save_as_defaults");
+  ASSERT_NE(hidden, nullptr);
+  hidden->setChecked(true);
+  EXPECT_FALSE(plain.SaveAsUserDefaults());  // not offered without a project
+
+  EdgeAssistSettingsDialog project(EdgeAssistSettings{}, 320, nullptr, "Project settings", true);
+  auto* note = Child<QLabel>(project, "storage_note");
+  auto* save_as_defaults = Child<QCheckBox>(project, "save_as_defaults");
+  ASSERT_TRUE(note && save_as_defaults);
+  EXPECT_EQ(note->text(), "Project settings");
+  EXPECT_FALSE(project.SaveAsUserDefaults());
+  save_as_defaults->setChecked(true);
+  EXPECT_TRUE(project.SaveAsUserDefaults());
 }
 
 TEST(EdgeFitPreviewDialogTest, OpeningDoesNotRecomputeTheFit)

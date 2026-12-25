@@ -166,6 +166,7 @@ set_tests_properties(polygoncanvas_unit_tests PROPERTIES
 add_executable(edgeassist_tests
     qt_test_main.cpp
     edgeassist_test.cpp
+    edgeassist_settings_test.cpp
     edgedetector_test.cpp
 )
 
