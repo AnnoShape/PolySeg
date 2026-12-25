@@ -31,6 +31,7 @@ class MainWindow : public QMainWindow
  public slots:
   void Load();
   void Save();
+  void ExportDataset();
 
   void Increase();
   void Decrease();

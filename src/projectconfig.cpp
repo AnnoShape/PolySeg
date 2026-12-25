@@ -7,8 +7,45 @@
 #include <QJsonDocument>
 #include <QUuid>
 
+#include <algorithm>
+
 #include "atomicfile.h"
 #include "logger.h"
+
+namespace
+{
+
+QJsonObject ExportOptionsToJson(const DatasetExportOptions& options)
+{
+  QJsonObject obj;
+  obj["format"] = DatasetExportFormatToString(options.format);
+  obj["precision"] = options.precision;
+  return obj;
+}
+
+// Missing keys give the defaults; an unknown format is logged and replaced by
+// the default. The caller clamps the precision.
+DatasetExportOptions ExportOptionsFromJson(const QJsonObject& json)
+{
+  DatasetExportOptions options;
+  const QString format = json["format"].toString();
+  if (!format.isEmpty())
+  {
+    if (auto parsed = DatasetExportFormatFromString(format))
+    {
+      options.format = *parsed;
+    }
+    else
+    {
+      spdlog::warn("Unknown export format '{}' in project file, using segmentation",
+                   format.toStdString());
+    }
+  }
+  options.precision = json["precision"].toInt(segcore::kDefaultNormalizedPrecision);
+  return options;
+}
+
+}  // namespace
 
 PluginConfig::PluginConfig()
     : enabled(false),
@@ -434,6 +471,9 @@ QJsonObject ProjectConfig::ToJson() const
   // Import Path Configuration
   obj["import_path_config"] = import_path_config_.ToJson();
 
+  // Dataset Export Options
+  obj["export_options"] = ExportOptionsToJson(export_options_);
+
   // Train/Val/Test Splits
   obj["split_config"] = split_config_.ToJson();
 
@@ -507,6 +547,9 @@ void ProjectConfig::FromJson(const QJsonObject& json)
     import_path_config_ = ImportPathConfig::FromJson(json["import_path_config"].toObject());
   }
 
+  // Load dataset export options (projects saved before they existed use the defaults)
+  SetExportOptions(ExportOptionsFromJson(json["export_options"].toObject()));
+
   // Load split configuration
   if (json.contains("split_config"))
   {
@@ -532,6 +575,12 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   spdlog::info("FromJson: Loaded {} model versions", model_versions_.size());
   spdlog::info("Loaded project: {} with {} classes", project_name_.toStdString(),
                classes_.size());
+}
+
+void ProjectConfig::SetExportOptions(const DatasetExportOptions& options)
+{
+  export_options_ = options;
+  export_options_.precision = segcore::ClampNormalizedPrecision(options.precision);
 }
 
 // Train/Val/Test Split Management Implementation

@@ -64,7 +64,7 @@ PolySeg is designed for ML engineers, data scientists, and researchers who need 
 - **Multi-polygon & classes** - Unlimited polygons per image with color-coded classes
 - **Project management** - Organized `.polyseg` projects with auto-save
 - **Zoom & navigation** - Zoom controls + keyboard shortcuts for image navigation
-- **Export formats** - Normalized segmentation format, bounding boxes, COCO JSON
+- **Dataset export** - Normalized polygons, normalized bounding boxes (YOLO) or COCO JSON (split-aware) via **File → Export Dataset**
 - **Selection & editing** - Click to select, drag points, delete polygons
 - **Image formats** - PNG, JPG, BMP, TIFF support
 
@@ -288,11 +288,15 @@ Custom examples: `dcm, nii, nrrd` (medical), `raw, cr2, nef` (raw), `webp, avif`
 
 #### Export Settings
 
+Used by **File → Export Dataset** (see [Dataset Export](#dataset-export)). Saved in the project file.
+
 | Setting | Options | Description |
 |---------|---------|-------------|
-| **Export Format** | Segmentation, Bounding Box, COCO JSON | Output format |
-| **Normalize coordinates** | Yes/No | Convert to 0.0-1.0 range |
-| **Coordinate Precision** | 0-10 | Decimal places (default: 6) |
+| **Export Format** | Segmentation (normalized), Bounding Box (normalized), COCO JSON (pixels) | Output format (default: Segmentation) |
+| **Coordinate Precision** | 3-10 | Decimal places of the normalized `.txt` formats (default: 6); not used by COCO JSON. Older values below 3 load as 3 |
+
+The settings do not change the project's own `labels/*.txt`, which always use the native
+format with 6 decimals.
 
 ---
 
@@ -905,6 +909,57 @@ All coordinates normalized to `[0.0, 1.0]` range.
 0 0.123456 0.234567 0.345678 0.456789 0.234567 0.567890
 1 0.500000 0.300000 0.550000 0.280000 0.600000 0.320000
 ```
+
+`class_id` is the id of the project class. Values are written with 6 decimals.
+
+### Dataset Export
+
+**File → Export Dataset** finishes the polygon being drawn, saves the open image if it has
+unsaved changes, asks for an output directory and exports every image that has a label file,
+in the format chosen in Import/Export Settings. Images are not copied. Apart from saving the
+open image, the project's `labels/` are never modified.
+
+- The project directory is refused as output, as is an output whose `labels/` is a symbolic
+  link or resolves to the project's `labels/`. A directory that holds any `*.polyseg` file
+  (another PolySeg project) is refused too.
+- If the output directory holds files of a previous export (`labels/*.txt`, `instances.json`,
+  `instances_*.json`), PolySeg asks before deleting exactly those files; other files are never
+  touched. Answering No cancels the export.
+- Vertices are clamped to the image (`0..width-1`, `0..height-1`), as in the editor.
+- Polygons with fewer than 3 vertices are skipped; the Bounding Box and COCO formats also skip
+  polygons with zero area or a zero-width/height box. The number of skipped polygons is shown.
+- Labeled images that cannot be exported are skipped and listed with a reason: image size
+  cannot be read, empty or unreadable label file, no exportable polygon, a label file shared
+  with another image (`a.png` and `a.jpg` both use `labels/a.txt`; the first one wins), and for
+  COCO with splits: no split assignment or a split other than `train`/`val`/`test`.
+- Images without a label file are not exported. This includes images reviewed as empty, which
+  have no label file today (see PS-002).
+- When nothing can be exported, the export fails and writes no file.
+
+| Format | Output | Content |
+|--------|--------|---------|
+| Segmentation (normalized) | `<out>/labels/<image>.txt` | `class_id x1 y1 x2 y2 ...` as above, with the chosen precision |
+| Bounding Box (normalized) | `<out>/labels/<image>.txt` | `class_id x_center y_center width height` (YOLO detection) |
+| COCO JSON (pixels) | `<out>/instances.json`, or `<out>/instances_<split>.json` | COCO instance segmentation |
+
+With the default precision (6) the segmentation export of labels written by PolySeg is
+identical to the files in `labels/`. Labels from other tools are rounded to integer pixels
+first, as the editor does when it opens them.
+
+**COCO JSON:**
+- `images`: `id`, `file_name` (relative to the project's `images/`), `width`, `height`
+- `annotations`: one per polygon, `segmentation` `[[x1, y1, ...]]` and `bbox` `[x, y, width, height]`
+  in integer pixels, `area`, `iscrowd: 0`, `category_id` = class id
+- `area` is the shoelace polygon area: exact for simple polygons, too small for
+  self-intersecting ones
+- `categories`: the project classes (`id` = class id, `name`); class ids found in labels but
+  missing from the project are added as `class_<id>`. `category_id` equals the class id and may
+  be 0; some pipelines treat category 0 as background, so remap if yours does
+- Image `id`s are 1-based positions in the project's image list: unique within one export, but
+  not stable across exports when images are added or removed
+- Split-aware: when dataset splits are enabled, one file per split that has exported images
+  (`instances_train.json`, `instances_val.json`, `instances_test.json`); image ids stay unique
+  across the files. Images without an assignment get the split the project would assign them.
 
 ---
 

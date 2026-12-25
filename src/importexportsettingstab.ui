@@ -253,31 +253,32 @@
               <string>Bounding Box (normalized)</string>
              </property>
             </item>
+            <item>
+             <property name="text">
+              <string>COCO JSON (pixels)</string>
+             </property>
+            </item>
            </widget>
           </item>
-          <item row="1" column="0" colspan="2">
-           <widget class="QCheckBox" name="normalize_coords_checkbox_">
-            <property name="text">
-             <string>Normalize coordinates (0.0 - 1.0)</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="0">
+          <item row="1" column="0">
            <widget class="QLabel" name="coord_precision_label_">
             <property name="text">
              <string>Coordinate Precision:</string>
             </property>
            </widget>
           </item>
-          <item row="2" column="1">
+          <item row="1" column="1">
            <layout class="QHBoxLayout" name="precision_layout_">
             <item>
              <widget class="QSpinBox" name="coord_precision_spinbox_">
+              <property name="toolTip">
+               <string>Decimal places of exported normalized .txt files. Project labels are always saved with 6 decimals; COCO JSON uses integer pixels.</string>
+              </property>
               <property name="suffix">
                <string> decimal places</string>
+              </property>
+              <property name="minimum">
+               <number>3</number>
               </property>
               <property name="maximum">
                <number>10</number>
@@ -301,6 +302,16 @@
              </spacer>
             </item>
            </layout>
+          </item>
+          <item row="2" column="0" colspan="2">
+           <widget class="QLabel" name="export_hint_label_">
+            <property name="text">
+             <string>Used by File &gt; Export Dataset. COCO JSON writes one file per train/val/test split when splits are enabled.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
           </item>
          </layout>
         </widget>

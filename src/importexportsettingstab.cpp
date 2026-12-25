@@ -3,6 +3,8 @@
 #include <QFileDialog>
 #include <QInputDialog>
 
+#include <algorithm>
+
 #include "projectconfig.h"
 #include "ui_importexportsettingstab.h"
 
@@ -19,6 +21,16 @@ ImportExportSettingsTab::ImportExportSettingsTab(ProjectConfig& config, QWidget*
 
   connect(ui_->remove_skip_folder_button_, &QPushButton::clicked, this,
           &ImportExportSettingsTab::OnRemoveSkipFolder);
+
+  ui_->coord_precision_spinbox_->setRange(segcore::kMinNormalizedPrecision,
+                                          segcore::kMaxNormalizedPrecision);
+  // Each row carries its DatasetExportFormat, so the row order in the .ui file
+  // does not matter.
+  ui_->export_format_combo_->setItemData(0, static_cast<int>(DatasetExportFormat::kSegmentation));
+  ui_->export_format_combo_->setItemData(1, static_cast<int>(DatasetExportFormat::kBoundingBox));
+  ui_->export_format_combo_->setItemData(2, static_cast<int>(DatasetExportFormat::kCocoJson));
+  connect(ui_->export_format_combo_, &QComboBox::currentIndexChanged, this,
+          &ImportExportSettingsTab::UpdateExportControls);
 }
 
 ImportExportSettingsTab::~ImportExportSettingsTab()
@@ -28,10 +40,12 @@ ImportExportSettingsTab::~ImportExportSettingsTab()
 
 void ImportExportSettingsTab::LoadFromConfig(const ProjectConfig& config)
 {
-  // Load export settings (defaults for now)
-  ui_->export_format_combo_->setCurrentIndex(0);
-  ui_->normalize_coords_checkbox_->setChecked(true);
-  ui_->coord_precision_spinbox_->setValue(6);
+  // Load export settings
+  const DatasetExportOptions& export_options = config.GetExportOptions();
+  ui_->export_format_combo_->setCurrentIndex(
+      std::max(0, ui_->export_format_combo_->findData(static_cast<int>(export_options.format))));
+  ui_->coord_precision_spinbox_->setValue(export_options.precision);
+  UpdateExportControls();
 
   // Load crop configuration
   const CropConfig& crop_cfg = config.GetCropConfig();
@@ -74,6 +88,27 @@ void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
     import_path_cfg.skip_folders.append(ui_->skip_folders_list_->item(i)->text());
   }
   config.SetImportPathConfig(import_path_cfg);
+
+  // Save export settings
+  DatasetExportOptions export_options;
+  export_options.format = SelectedExportFormat();
+  export_options.precision = ui_->coord_precision_spinbox_->value();
+  config.SetExportOptions(export_options);
+}
+
+void ImportExportSettingsTab::UpdateExportControls()
+{
+  // COCO coordinates are integer pixels: the precision does not apply.
+  const bool is_coco = SelectedExportFormat() == DatasetExportFormat::kCocoJson;
+  ui_->coord_precision_label_->setEnabled(!is_coco);
+  ui_->coord_precision_spinbox_->setEnabled(!is_coco);
+}
+
+DatasetExportFormat ImportExportSettingsTab::SelectedExportFormat() const
+{
+  const QVariant selected = ui_->export_format_combo_->currentData();
+  return selected.isValid() ? static_cast<DatasetExportFormat>(selected.toInt())
+                            : DatasetExportFormat::kSegmentation;
 }
 
 void ImportExportSettingsTab::OnBrowseImportBasePath()

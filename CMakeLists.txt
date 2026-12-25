@@ -79,6 +79,7 @@ set(POLYSEG_SOURCES
     src/shortcuteditdialog.cpp
     src/shortcutssettingstab.cpp
     src/aipluginmanager.cpp
+    src/datasetexportrequest.cpp
     src/pluginwizard.cpp
     src/edgedetector.cpp
     src/edgeassist.cpp
@@ -118,6 +119,7 @@ set(POLYSEG_HEADERS
     src/shortcuteditdialog.h
     src/shortcutssettingstab.h
     src/aipluginmanager.h
+    src/datasetexportrequest.h
     src/pluginwizard.h
     src/edgedetector.h
     src/edgeassist.h
@@ -260,6 +262,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     edgefit
     labelstore
     atomicfile
+    datasetexport
     spdlog::spdlog
 )
 
