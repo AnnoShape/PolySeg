@@ -94,6 +94,19 @@ target_include_directories(atomicfile_tests PRIVATE
 
 add_test(NAME atomicfile_unit_tests COMMAND atomicfile_tests)
 
+# Dataset export links QtCore, QtGui, LabelStore and segcore: no widgets.
+add_executable(datasetexport_tests
+    datasetexporter_test.cpp
+)
+
+target_link_libraries(datasetexport_tests PRIVATE gtest_main datasetexport)
+
+target_include_directories(datasetexport_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME datasetexport_unit_tests COMMAND datasetexport_tests)
+
 find_package(Qt6 COMPONENTS Test REQUIRED)
 
 add_executable(polygoncanvas_tests
