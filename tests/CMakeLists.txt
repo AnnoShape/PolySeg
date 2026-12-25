@@ -3,6 +3,8 @@
 set(POLYSEG_TEST_SOURCES
     projectconfig_test.cpp
     metadataimporter_test.cpp
+    edgeassist_lookup_test.cpp
+    unlabeledsearch_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})
@@ -67,6 +69,8 @@ find_package(Qt6 COMPONENTS Test REQUIRED)
 
 add_executable(polygoncanvas_tests
     polygoncanvas_test.cpp
+    edgeassistdialogs_test.cpp
+    navigationkeys_test.cpp
 )
 
 target_link_libraries(polygoncanvas_tests PRIVATE

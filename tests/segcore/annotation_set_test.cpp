@@ -435,3 +435,36 @@ TEST_F(AnnotationSetTest, ClearClipboardWithSetNull)
   set_.SetClipboard(nullptr);
   EXPECT_FALSE(set_.HasClipboard());
 }
+
+TEST_F(AnnotationSetTest, CommitSegmentWithPointsIsOneUndoStep)
+{
+  auto id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.AddPoint(id, {10, 10});
+  const std::vector<Point2D> closed = {{0, 0}, {10, 0}, {10, 10}, {5, 5}};
+
+  ASSERT_TRUE(set_.CommitSegmentWithPoints(id, closed));
+  ASSERT_NE(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSegment(id)->points, closed);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+
+  set_.Undo();
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 3u);
+  EXPECT_EQ(set_.GetSegment(id), nullptr);
+
+  set_.Redo();
+  ASSERT_NE(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSegment(id)->points, closed);
+}
+
+TEST_F(AnnotationSetTest, CommitSegmentWithPointsRejectsTooFewPoints)
+{
+  auto id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.AddPoint(id, {10, 10});
+  EXPECT_FALSE(set_.CommitSegmentWithPoints(id, {{0, 0}, {1, 1}}));
+  EXPECT_NE(set_.GetInProgress(), nullptr);
+}
