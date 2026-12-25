@@ -56,6 +56,7 @@ add_executable(edgefit_tests
     edgefit/livewire_test.cpp
     edgefit/temperature_file_test.cpp
     edgefit/format_compat_test.cpp
+    edgefit/temperature_stats_test.cpp
 )
 
 target_link_libraries(edgefit_tests PRIVATE gtest_main edgefit segcore)
