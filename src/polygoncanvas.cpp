@@ -59,6 +59,8 @@ void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 {
   annotation_set_ = set;
   ResetDrag();
+  // The previewed paths, target and pending move belong to the previous set's polygon
+  ClearLiveWirePreview();
 }
 
 void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)

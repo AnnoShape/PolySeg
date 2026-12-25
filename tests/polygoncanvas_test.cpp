@@ -705,6 +705,29 @@ TEST_F(PolygonCanvasLiveWireThrottleTest, UndoDropsStalePendingPreview)
   EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
 }
 
+TEST_F(PolygonCanvasLiveWireThrottleTest, NewAnnotationSetDropsPreview)
+{
+  Move(QPoint(12, 16));
+  Move(QPoint(14, 17));  // pending until the timer fires
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+
+  testing::NiceMock<MockAnnotationSet> other;
+  segcore::Segment other_ip;
+  other_ip.id = 2;
+  other_ip.points = {{2, 2}, {30, 2}, {30, 12}};
+  ON_CALL(other, GetSegments()).WillByDefault(testing::ReturnRef(empty_segments_));
+  ON_CALL(other, GetInProgress()).WillByDefault(testing::Return(&other_ip));
+  canvas_->SetAnnotationSet(&other);
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+
+  // The pending move of the previous set is not applied to the new set's polygon
+  canvas_->FlushLiveWirePreviewForTest();
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+  canvas_->SetAnnotationSet(nullptr);
+}
+
 TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
 {
   QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
