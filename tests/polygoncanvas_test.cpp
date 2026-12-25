@@ -6,6 +6,7 @@
 #include <QTest>
 
 #include "polygoncanvas.h"
+#include <segcore/annotation_set.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/segment.h>
 #include <segcore/types.h>
@@ -830,3 +831,54 @@ TEST_F(PolygonCanvasTest, ApplyFitProposalRejectsMismatchedSizes)
   EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
   EXPECT_EQ(changed.count(), 0);
 }
+
+class PolygonCanvasVertexMoveUndoTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&set_);
+  }
+
+  void CtrlShiftClick(const QPoint& pos)
+  {
+    QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier, pos);
+  }
+
+  segcore::AnnotationSet set_;
+  const std::vector<segcore::Point2D> points_{{10, 10}, {100, 10}, {100, 100}};
+};
+
+TEST_F(PolygonCanvasVertexMoveUndoTest, MovesVertexOfSelectedPolygon)
+{
+  const segcore::SegmentId id = set_.AddSegment(0, points_);
+  set_.SelectSegment(id);
+
+  CtrlShiftClick(QPoint(15, 12));
+  const segcore::Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  ASSERT_EQ(seg->points.size(), 3u);
+  EXPECT_EQ(seg->points[0], (segcore::Point2D{15, 12}));
+
+  set_.Undo();
+  EXPECT_EQ(set_.GetSegment(id)->points, points_);
+}
+
+TEST_F(PolygonCanvasVertexMoveUndoTest, MovesVertexOfPolygonBeingDrawn)
+{
+  const segcore::SegmentId id = set_.BeginSegment(0);
+  for (const auto& p : points_)
+    set_.AddPoint(id, p);
+
+  CtrlShiftClick(QPoint(97, 104));
+  const segcore::Segment* ip = set_.GetInProgress();
+  ASSERT_NE(ip, nullptr);
+  ASSERT_EQ(ip->points.size(), 3u);
+  EXPECT_EQ(ip->points[2], (segcore::Point2D{97, 104}));
+
+  set_.Undo();
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points, points_);
+}
+
