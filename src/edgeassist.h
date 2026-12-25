@@ -83,15 +83,24 @@ class EdgeAssist
   // A user-facing warning when the last computation was incomplete; returned once
   // per computation, empty otherwise.
   QString TakeIsothermWarning();
+  // Isotherms of the image region `roi` rendered at `scale` (not cached); the result is
+  // roi.size() * scale pixels with roi.topLeft() at (0, 0).
+  QImage RenderIsotherms(const QRect& roi, float scale);
 
   // Effective (scaled) pixel parameters for the current image. The smoothing
   // sigma is capped at MAX_EFFECTIVE_SIGMA so a large image cannot make the blur
   // run for seconds on the GUI thread.
   float SnapRadius() const;
+  float LiveWireMargin() const;
+  float FitMaxOffset() const;
   float SmoothingSigma() const;
   static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
 
   QPoint Snap(const QPoint& p, std::optional<QPointF> normal);
+  // Livewire path from a to b, simplified; includes both endpoints.
+  QVector<QPoint> LiveWire(const QPoint& a, const QPoint& b);
+  std::vector<segcore::Point2D> FitPolygon(const std::vector<segcore::Point2D>& polygon,
+                                           bool snap_vertices);
 
   // Candidate temperature files for an image path (first existing one is used).
   // Files next to the image and in ../thermal, ../temperature win over extra_dir,
@@ -103,6 +112,7 @@ class EdgeAssist
   void LoadTemperature();
   bool EnsureIsolines();
   QImage DrawIsolines(const QRect& roi, float scale) const;
+  edgefit::LiveWireParams LiveWireParams() const;
 
   EdgeAssistSettings settings_;
   QImage gray_;
