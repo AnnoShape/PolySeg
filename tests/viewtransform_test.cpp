@@ -132,3 +132,32 @@ TEST(ViewTransformTest, RescaleViewPointKeepsImagePointUnderCursor)
   EXPECT_NEAR(moved.x(), t.ImageToView(image_point).x(), 1e-9);
   EXPECT_NEAR(moved.y(), t.ImageToView(image_point).y(), 1e-9);
 }
+
+TEST(ViewTransformTest, ViewSizeIgnoresFloatingPointExcess)
+{
+  // 10 * 1.1 and 20 * 1.1 are slightly above 11 and 22 in binary floating point
+  ViewTransform t;
+  t.SetScale(1.1);
+  EXPECT_EQ(t.ViewSize(QSize(10, 20)), QSize(11, 22));
+}
+
+TEST(ViewTransformTest, ViewToImageRoundsNegativeHalfAwayFromZero)
+{
+  ViewTransform t;
+  t.SetScale(4.0);
+  // -10 / 4 = -2.5 rounds to -3; -9.9 / 4 = -2.475 rounds to -2
+  EXPECT_EQ(t.ViewToImage(QPointF(-10.0, -9.9)), QPoint(-3, -2));
+}
+
+TEST(ViewTransformTest, RescaleViewPointWithZeroOldScaleKeepsPoint)
+{
+  const QPointF p(12.5, -7.0);
+  EXPECT_EQ(ViewTransform::RescaleViewPoint(p, 0.0, 2.0), p);
+  EXPECT_EQ(ViewTransform::RescaleViewPoint(p, -1.0, 2.0), p);
+}
+
+TEST(ViewTransformTest, FitScaleWithEmptyAvailableSizeIsOne)
+{
+  EXPECT_DOUBLE_EQ(ViewTransform::FitScale(QSize(100, 50), QSize()), 1.0);
+  EXPECT_DOUBLE_EQ(ViewTransform::FitScale(QSize(100, 50), QSize(0, 200)), 1.0);
+}
