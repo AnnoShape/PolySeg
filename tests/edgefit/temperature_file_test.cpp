@@ -358,3 +358,29 @@ TEST(TemperatureFileTest, TwoColumnIntegerCsvWithoutSizeIsAmbiguous)
   EXPECT_FALSE(ParseTemperatureText("20,21\n23,24\n", 0, 0, &err).IsValid());
   EXPECT_NE(err.find("ambiguous"), std::string::npos) << err;
 }
+
+TEST(CropTemperatureTest, CopiesTheRequestedWindow)
+{
+  edgefit::TemperatureMatrix m;
+  m.width = 4;
+  m.height = 3;
+  for (int i = 0; i < 12; ++i) m.values.push_back(static_cast<float>(i));
+  std::vector<float> out;
+  ASSERT_TRUE(edgefit::CropTemperature(m, 1, 1, 2, 2, &out));
+  EXPECT_EQ(out, (std::vector<float>{5, 6, 9, 10}));
+}
+
+TEST(CropTemperatureTest, RejectsWindowsOutsideTheMatrix)
+{
+  edgefit::TemperatureMatrix m;
+  m.width = 4;
+  m.height = 3;
+  m.values.assign(12, 1.0f);
+  std::vector<float> out{42.0f};
+  EXPECT_FALSE(edgefit::CropTemperature(m, 3, 0, 2, 1, &out));
+  EXPECT_FALSE(edgefit::CropTemperature(m, 0, 2, 1, 2, &out));
+  EXPECT_FALSE(edgefit::CropTemperature(m, -1, 0, 1, 1, &out));
+  EXPECT_FALSE(edgefit::CropTemperature(m, 0, 0, 0, 1, &out));
+  EXPECT_FALSE(edgefit::CropTemperature(m, 0, 0, 1, 1, nullptr));
+  EXPECT_EQ(out, std::vector<float>{42.0f});
+}

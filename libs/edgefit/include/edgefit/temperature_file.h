@@ -52,6 +52,11 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
 TemperatureMatrix LoadTemperatureFile(const std::string& path, int expected_width = 0,
                                       int expected_height = 0, std::string* error = nullptr);
 
+// Copies the width x height window whose top-left corner is (x, y) out of m into *out.
+// Returns false and leaves *out untouched if the window does not fit inside m.
+bool CropTemperature(const TemperatureMatrix& m, int x, int y, int width, int height,
+                     std::vector<float>* out);
+
 // Linear grey -> temperature mapping (inverse of the export mapping
 // T in [t_min, t_max] -> [0, 255]).
 std::vector<float> GrayToTemperature(const std::vector<unsigned char>& gray, float t_min,
