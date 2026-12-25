@@ -9,8 +9,32 @@
 namespace segcore
 {
 
-std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h);
+// Decimal places of the native label files (labels/*.txt). Every PolySeg
+// version writes six decimals; changing this default changes the bytes of every
+// saved label file.
+constexpr int kDefaultNormalizedPrecision = 6;
+// Accepted precision range; values outside it are clamped by
+// ClampNormalizedPrecision(). Below three decimals normalized coordinates lose
+// whole pixels even on small images (precision 0 turns every value into 0 or 1).
+constexpr int kMinNormalizedPrecision = 3;
+constexpr int kMaxNormalizedPrecision = 10;
+
+// The single clamping rule for every precision value (serializer, project
+// file, settings).
+int ClampNormalizedPrecision(int precision);
+
+// Native segmentation format: one line per polygon,
+// `class_id x1 y1 x2 y2 ...`, coordinates divided by the image size.
+// Polygons with fewer than kMinPolygonPoints vertices are skipped.
+std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h,
+                                       int precision = kDefaultNormalizedPrecision);
 std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h);
+
+// Detection format (YOLO style): one line per polygon,
+// `class_id x_center y_center width height` of the axis-aligned bounding box of
+// its vertices, divided by the image size. Export only; there is no reader.
+std::string SegmentsToNormalizedBoxes(const std::vector<Segment>& segs, int w, int h,
+                                      int precision = kDefaultNormalizedPrecision);
 
 }  // namespace segcore
 

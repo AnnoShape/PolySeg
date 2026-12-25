@@ -37,6 +37,7 @@ add_executable(segcore_tests
     segcore/types_test.cpp
     segcore/geometry_test.cpp
     segcore/normalized_format_serializer_test.cpp
+    segcore/coco_serializer_test.cpp
     segcore/display_test.cpp
     segcore/annotation_set_test.cpp
     segcore/project_test.cpp

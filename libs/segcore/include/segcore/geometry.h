@@ -4,6 +4,7 @@
 #include <segcore/segment.h>
 #include <segcore/types.h>
 
+#include <cstdint>
 #include <vector>
 
 namespace segcore
@@ -19,6 +20,25 @@ PointHit HitTestPoint(const std::vector<Segment>& segments, Point2D pos, int tol
 SegmentId HitTestSegment(const std::vector<Segment>& segments, Point2D pos);
 int InsertionIndex(const Segment& seg, Point2D pos);
 bool PointInPolygon(const std::vector<Point2D>& pts, Point2D pos);
+
+// Axis-aligned bounding box in pixels: top-left corner and size. The size is
+// max - min of the vertex coordinates (a box spanning x = 10..20 has width 10).
+struct BoundingBox
+{
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
+
+// Bounding box of the vertices; all zero for an empty vertex list.
+BoundingBox PolygonBoundingBox(const std::vector<Point2D>& pts);
+
+// Twice the enclosed area (shoelace formula), always >= 0. Integer vertices
+// give an exact integer; the area itself is a multiple of 0.5. Fewer than
+// kMinPolygonPoints vertices give 0. For a self-intersecting polygon the
+// oppositely wound parts cancel, so the result is smaller than the covered area.
+int64_t PolygonDoubleArea(const std::vector<Point2D>& pts);
 
 }  // namespace segcore
 

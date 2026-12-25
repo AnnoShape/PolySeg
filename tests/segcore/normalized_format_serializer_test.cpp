@@ -166,3 +166,123 @@ TEST(YoloDeserializerTest, AcceptsLeadingPlusAndExponent)
   EXPECT_EQ(segs[0].points[0].x, 10);
   EXPECT_EQ(segs[0].points[0].y, 20);
 }
+
+// Byte-exact output of the default precision: this is the label file contract.
+TEST(NormalizedPrecisionTest, DefaultPrecisionMatchesExplicitSix)
+{
+  std::vector<Segment> segs = {MakeTriangle(1, 3)};
+  EXPECT_EQ(SegmentsToNormalizedFormat(segs, 640, 480),
+            SegmentsToNormalizedFormat(segs, 640, 480, 6));
+  EXPECT_EQ(kDefaultNormalizedPrecision, 6);
+}
+
+TEST(NormalizedPrecisionTest, CustomPrecisionChangesDecimals)
+{
+  std::vector<Segment> segs = {MakeTriangle(1)};
+  EXPECT_EQ(SegmentsToNormalizedFormat(segs, 1000, 1000, 3),
+            "0 0.100 0.200 0.300 0.400 0.500 0.600\n");
+  EXPECT_EQ(SegmentsToNormalizedFormat(segs, 1000, 1000, 10),
+            "0 0.1000000000 0.2000000000 0.3000000000 0.4000000000 0.5000000000 0.6000000000\n");
+}
+
+TEST(NormalizedPrecisionTest, PrecisionRoundsToNearest)
+{
+  Segment s;
+  s.points = {{1, 2}, {2, 1}, {2, 2}};
+  // 1/3 = 0.333..., 2/3 = 0.666...
+  EXPECT_EQ(SegmentsToNormalizedFormat({s}, 3, 3, 3), "0 0.333 0.667 0.667 0.333 0.667 0.667\n");
+}
+
+TEST(NormalizedPrecisionTest, ClampHelperRange)
+{
+  EXPECT_EQ(kMinNormalizedPrecision, 3);
+  EXPECT_EQ(ClampNormalizedPrecision(0), 3);
+  EXPECT_EQ(ClampNormalizedPrecision(2), 3);
+  EXPECT_EQ(ClampNormalizedPrecision(3), 3);
+  EXPECT_EQ(ClampNormalizedPrecision(6), 6);
+  EXPECT_EQ(ClampNormalizedPrecision(10), 10);
+  EXPECT_EQ(ClampNormalizedPrecision(11), 10);
+}
+
+TEST(NormalizedPrecisionTest, OutOfRangePrecisionIsClamped)
+{
+  std::vector<Segment> segs = {MakeTriangle(1)};
+  EXPECT_EQ(SegmentsToNormalizedFormat(segs, 1000, 1000, -4),
+            SegmentsToNormalizedFormat(segs, 1000, 1000, kMinNormalizedPrecision));
+  EXPECT_EQ(SegmentsToNormalizedFormat(segs, 1000, 1000, 99),
+            SegmentsToNormalizedFormat(segs, 1000, 1000, kMaxNormalizedPrecision));
+}
+
+// Vertices on the image border normalize to exactly 0 and 1.
+TEST(NormalizedEdgeValuesTest, BorderVerticesSerializeAsZeroAndOne)
+{
+  Segment s;
+  s.class_id = 1;
+  s.points = {{0, 0}, {640, 0}, {640, 480}, {0, 480}};
+  EXPECT_EQ(SegmentsToNormalizedFormat({s}, 640, 480),
+            "1 0.000000 0.000000 1.000000 0.000000 1.000000 1.000000 0.000000 1.000000\n");
+}
+
+TEST(NormalizedEdgeValuesTest, BorderVerticesRoundTrip)
+{
+  Segment s;
+  s.points = {{0, 0}, {639, 0}, {640, 479}, {0, 480}};
+  // Every accepted precision keeps every vertex of a 640x480 image.
+  for (int precision : {kMinNormalizedPrecision, 6, kMaxNormalizedPrecision})
+  {
+    auto back =
+        NormalizedFormatToSegments(SegmentsToNormalizedFormat({s}, 640, 480, precision), 640, 480);
+    ASSERT_EQ(back.size(), 1u) << precision;
+    EXPECT_EQ(back[0].points, s.points) << precision;
+  }
+}
+
+TEST(NormalizedEdgeValuesTest, ReadsZeroAndOneInAnyNotation)
+{
+  auto segs = NormalizedFormatToSegments("0 0 0 1 0 1.0 1e0\n", 320, 240);
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].points[0], (Point2D{0, 0}));
+  EXPECT_EQ(segs[0].points[1], (Point2D{320, 0}));
+  EXPECT_EQ(segs[0].points[2], (Point2D{320, 240}));
+}
+
+// Every integer pixel of a 320x240 image (camera A) survives a round trip at
+// the default precision, so saving never moves a vertex.
+TEST(NormalizedRoundTripTest, EveryPixelOfSmallImageRoundTrips)
+{
+  const int w = 320;
+  const int h = 240;
+  Segment s;
+  for (int x = 0; x <= w; ++x)
+  {
+    s.points.push_back({x, (x * 7) % (h + 1)});
+  }
+  auto back = NormalizedFormatToSegments(SegmentsToNormalizedFormat({s}, w, h), w, h);
+  ASSERT_EQ(back.size(), 1u);
+  EXPECT_EQ(back[0].points, s.points);
+}
+
+TEST(NormalizedBoxesTest, CenterAndSizeOfBoundingBox)
+{
+  Segment s;
+  s.class_id = 2;
+  s.points = {{100, 200}, {300, 200}, {300, 600}, {100, 600}};
+  EXPECT_EQ(SegmentsToNormalizedBoxes({s}, 1000, 1000), "2 0.200000 0.400000 0.200000 0.400000\n");
+}
+
+TEST(NormalizedBoxesTest, FullImageBoxIsHalfAndOne)
+{
+  Segment s;
+  s.points = {{0, 0}, {320, 0}, {320, 240}, {0, 240}};
+  EXPECT_EQ(SegmentsToNormalizedBoxes({s}, 320, 240, 3), "0 0.500 0.500 1.000 1.000\n");
+}
+
+TEST(NormalizedBoxesTest, SkipsDegenerateAndKeepsOrder)
+{
+  Segment a = MakeTriangle(1, 0);
+  Segment b;
+  b.points = {{1, 1}, {2, 2}};
+  Segment c = MakeTriangle(3, 5);
+  const std::string out = SegmentsToNormalizedBoxes({a, b, c}, 1000, 1000, 3);
+  EXPECT_EQ(out, "0 0.300 0.400 0.400 0.400\n5 0.300 0.400 0.400 0.400\n");
+}
