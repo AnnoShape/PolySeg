@@ -137,7 +137,9 @@ class PolygonCanvas : public QLabel
   int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
 
   bool AnyEdgeAssistModeOn() const;
-  void PrepareEdgeAssist();
+  // Computes the edge field if needed and returns whether it is available. With report, emits
+  // its source, or (livewire on) that edges stay straight without it.
+  bool PrepareEdgeAssist(bool report = true);
   bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
   // Final position of a placed or dragged vertex. The thermal edge snap, when active, takes
   // precedence over the Canny edge snap; the preview cross uses the same function.

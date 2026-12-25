@@ -1052,22 +1052,25 @@ bool PolygonCanvas::AnyEdgeAssistModeOn() const
   return isotherms_visible_ || gradient_snap_enabled_ || livewire_enabled_;
 }
 
-void PolygonCanvas::PrepareEdgeAssist()
+bool PolygonCanvas::PrepareEdgeAssist(bool report)
 {
-  if (!edge_assist_.HasImage()) return;
+  if (!edge_assist_.HasImage())
+    return false;
   const auto t0 = std::chrono::steady_clock::now();
   if (!edge_assist_.EnsureField())
   {
     // LiveWire() falls back to straight segments; say so instead of looking like it works
-    if (livewire_enabled_)
+    if (report && livewire_enabled_)
       emit EdgeAssistMessage("Livewire edges: no edge field for this image, edges stay straight");
-    return;
+    return false;
   }
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
   spdlog::debug("[EdgeAssist] field ready in {} ms", ms);
-  emit EdgeAssistMessage("Edge assist source: " + edge_assist_.FieldSourceDescription());
+  if (report)
+    emit EdgeAssistMessage("Edge assist source: " + edge_assist_.FieldSourceDescription());
+  return true;
 }
 
 void PolygonCanvas::SetIsothermsVisible(bool visible)
@@ -1124,9 +1127,16 @@ void PolygonCanvas::SetGradientSnapEnabled(bool enabled)
 void PolygonCanvas::SetLiveWireEnabled(bool enabled)
 {
   livewire_enabled_ = enabled;
-  emit EdgeAssistMessage(enabled ? "Livewire edges: on" : "Livewire edges: off");
-  // Reports the field source, or that no edge field is available for this image
-  if (enabled) PrepareEdgeAssist();
+  // One message: a separate field source message would replace the state in the status bar
+  if (!enabled)
+    emit EdgeAssistMessage("Livewire edges: off");
+  else if (PrepareEdgeAssist(false))
+    emit EdgeAssistMessage("Livewire edges: on (source: " + edge_assist_.FieldSourceDescription() +
+                           ")");
+  else if (edge_assist_.HasImage())
+    emit EdgeAssistMessage("Livewire edges: on - no edge field, edges stay straight");
+  else
+    emit EdgeAssistMessage("Livewire edges: on");
   UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
   repaint();
 }

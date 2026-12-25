@@ -649,8 +649,11 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
   QStringList texts;
   for (const auto& args : messages)
     texts << args.at(0).toString();
-  EXPECT_EQ(texts.filter("Livewire edges: on").size(), 1) << texts.join('|').toStdString();
-  EXPECT_EQ(texts.filter("Livewire edges: off").size(), 1) << texts.join('|').toStdString();
+  // One message per toggle: the field source is part of the "on" message, not a second one
+  ASSERT_EQ(texts.size(), 2) << texts.join('|').toStdString();
+  EXPECT_TRUE(texts[0].startsWith("Livewire edges: on (source: grey levels"))
+      << texts[0].toStdString();
+  EXPECT_EQ(texts[1], "Livewire edges: off");
 }
 
 TEST_F(PolygonCanvasTest, ApplyFitProposalRejectsMismatchedSizes)
