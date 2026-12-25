@@ -591,7 +591,7 @@ TEST_F(PolygonCanvasVertexMoveTest, FarClickDoesNotMoveAVertex)
                     QPoint(55, 160));
 }
 
-TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewIncludesClosingEdge)
+TEST_F(PolygonCanvasGradientSnapTest, LivewireClosingPreviewMatchesCommit)
 {
   canvas_->SetLiveWireEnabled(true);
   segcore::Segment ip;
@@ -602,10 +602,27 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewIncludesClosingEdge)
   // The first move is computed at once; only later moves are throttled
   QTest::mouseMove(canvas_, QPoint(12, 16));
   const QVector<QPoint>& preview = canvas_->LiveWirePreview();
-  ASSERT_GE(preview.size(), 3);
+  ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 15));
-  EXPECT_TRUE(preview.contains(QPoint(12, 16)));
-  EXPECT_EQ(preview.back(), QPoint(5, 5));
+  EXPECT_EQ(preview.back(), QPoint(12, 16));
+
+  // The closing edge runs from the last vertex to the first, not through the cursor
+  const QVector<QPoint> closing = canvas_->LiveWireClosingPreview();
+  ASSERT_GE(closing.size(), 2);
+  EXPECT_EQ(closing.front(), QPoint(35, 15));
+  EXPECT_EQ(closing.back(), QPoint(5, 5));
+  EXPECT_FALSE(closing.contains(QPoint(12, 16)));
+
+  // Enter commits exactly the previewed closing edge (without its end points, which are
+  // already vertices)
+  std::vector<segcore::Point2D> committed;
+  EXPECT_CALL(mock_, CommitSegmentWithPoints(segcore::SegmentId{1}, testing::_))
+      .WillOnce(testing::DoAll(testing::SaveArg<1>(&committed), testing::Return(true)));
+  QTest::keyClick(canvas_, Qt::Key_Return);
+  std::vector<segcore::Point2D> expected = ip.points;
+  for (qsizetype i = 1; i + 1 < closing.size(); ++i)
+    expected.push_back({closing[i].x(), closing[i].y()});
+  EXPECT_EQ(committed, expected);
 }
 
 TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
@@ -621,6 +638,7 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 5));
   EXPECT_EQ(preview.back(), QPoint(13, 17));
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
 }
 
 TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)

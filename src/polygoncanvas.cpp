@@ -1312,9 +1312,11 @@ void PolygonCanvas::ScheduleLiveWirePreview()
     livewire_preview_pending_ = true;
     // Until then keep the old path only if it still starts at the last vertex (not after undo)
     const segcore::Segment* ip = annotation_set_->GetInProgress();
-    if (!livewire_preview_.isEmpty() &&
-        livewire_preview_.front() != qt_adapter::ToQPoint(ip->points.back()))
+    const QPoint last = qt_adapter::ToQPoint(ip->points.back());
+    if (!livewire_preview_.isEmpty() && livewire_preview_.front() != last)
       livewire_preview_.clear();
+    if (!livewire_closing_preview_.isEmpty() && livewire_closing_preview_.front() != last)
+      livewire_closing_preview_.clear();
     return;
   }
   RecomputeLiveWirePreview();
@@ -1324,6 +1326,7 @@ void PolygonCanvas::ScheduleLiveWirePreview()
 void PolygonCanvas::RecomputeLiveWirePreview()
 {
   livewire_preview_.clear();
+  livewire_closing_preview_.clear();
   const segcore::Segment* ip =
       annotation_set_ == nullptr ? nullptr : annotation_set_->GetInProgress();
   if (!livewire_target_.has_value() || ip == nullptr || ip->points.empty())
@@ -1332,16 +1335,11 @@ void PolygonCanvas::RecomputeLiveWirePreview()
   const QPoint last = qt_adapter::ToQPoint(ip->points.back());
   if (last != target)
     livewire_preview_ = edge_assist_.LiveWire(last, target);
-  // With >= 3 points Enter or a right click closes the polygon along the traced closing edge
+  // Enter or a right click closes the polygon along the path ClosedLiveWirePoints() traces:
+  // from the last vertex to the first, without the cursor
   const QPoint first = qt_adapter::ToQPoint(ip->points.front());
-  if (ip->points.size() >= 3 && first != target)
-  {
-    const QVector<QPoint> closing = edge_assist_.LiveWire(target, first);
-    if (livewire_preview_.isEmpty())
-      livewire_preview_ = closing;
-    else
-      livewire_preview_ += closing.mid(1);
-  }
+  if (ip->points.size() >= 3 && first != last)
+    livewire_closing_preview_ = edge_assist_.LiveWire(last, first);
 }
 
 void PolygonCanvas::ClearLiveWirePreview()
@@ -1350,6 +1348,7 @@ void PolygonCanvas::ClearLiveWirePreview()
   livewire_preview_pending_ = false;
   livewire_target_.reset();
   livewire_preview_.clear();
+  livewire_closing_preview_.clear();
 }
 
 void PolygonCanvas::DrawIsotherms(QPainter& painter)
@@ -1378,15 +1377,12 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
 
 void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
 {
-  if (livewire_preview_.size() >= 2)
-  {
-    painter.save();
-    QPen pen(QColor(0, 255, 0), 1, Qt::DashLine);
-    painter.setPen(pen);
-    for (int i = 1; i < livewire_preview_.size(); ++i)
-      painter.drawLine(livewire_preview_[i - 1] * scalar_, livewire_preview_[i] * scalar_);
-    painter.restore();
-  }
+  painter.save();
+  painter.setPen(QPen(QColor(0, 255, 0), 1, Qt::DashLine));
+  for (const QVector<QPoint>* path : {&livewire_preview_, &livewire_closing_preview_})
+    for (qsizetype i = 1; i < path->size(); ++i)
+      painter.drawLine((*path)[i - 1] * scalar_, (*path)[i] * scalar_);
+  painter.restore();
   if (snap_preview_.has_value())
   {
     painter.save();

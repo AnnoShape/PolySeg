@@ -85,8 +85,11 @@ class PolygonCanvas : public QLabel
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
-  // Previewed livewire path: last vertex -> cursor and, with >= 3 points, on to the first vertex
+  // Previewed livewire path from the last vertex to the cursor (the next click)
   const QVector<QPoint>& LiveWirePreview() const { return livewire_preview_; }
+  // With >= 3 points, the livewire path from the last vertex to the first one: the closing
+  // edge Enter or a right click commits
+  const QVector<QPoint>& LiveWireClosingPreview() const { return livewire_closing_preview_; }
 
   struct FitProposal
   {
@@ -218,6 +221,7 @@ class PolygonCanvas : public QLabel
   bool gradient_snap_enabled_ = false;
   bool livewire_enabled_ = false;
   QVector<QPoint> livewire_preview_;
+  QVector<QPoint> livewire_closing_preview_;
   std::optional<QPoint> livewire_target_;  // where the previewed path ends (placed point)
   QTimer livewire_timer_;                  // throttles the livewire preview
   bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
