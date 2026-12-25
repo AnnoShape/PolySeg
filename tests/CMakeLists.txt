@@ -3,6 +3,8 @@
 set(POLYSEG_TEST_SOURCES
     projectconfig_test.cpp
     metadataimporter_test.cpp
+    edgeassist_lookup_test.cpp
+    unlabeledsearch_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})
@@ -47,10 +49,28 @@ target_include_directories(segcore_tests PRIVATE
 
 add_test(NAME segcore_unit_tests COMMAND segcore_tests)
 
+add_executable(edgefit_tests
+    edgefit/edge_field_test.cpp
+    edgefit/isolines_test.cpp
+    edgefit/livewire_test.cpp
+    edgefit/temperature_file_test.cpp
+    edgefit/format_compat_test.cpp
+)
+
+target_link_libraries(edgefit_tests PRIVATE gtest_main edgefit segcore)
+
+target_include_directories(edgefit_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME edgefit_unit_tests COMMAND edgefit_tests)
+
 find_package(Qt6 COMPONENTS Test REQUIRED)
 
 add_executable(polygoncanvas_tests
     polygoncanvas_test.cpp
+    edgeassistdialogs_test.cpp
+    navigationkeys_test.cpp
 )
 
 target_link_libraries(polygoncanvas_tests PRIVATE
