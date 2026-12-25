@@ -190,6 +190,19 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(spdlog)
 
+# Label file I/O and review state; QtCore only so it can be tested without widgets
+add_library(labelstore STATIC
+    src/labelstore.cpp
+    src/labelstore.h
+)
+
+target_include_directories(labelstore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(labelstore PUBLIC
+    Qt6::Core
+    segcore
+)
+
 # Create a library with core functionality (excluding main.cpp for testability)
 set(POLYSEG_LIB_SOURCES ${POLYSEG_SOURCES})
 list(REMOVE_ITEM POLYSEG_LIB_SOURCES src/main.cpp)
@@ -216,6 +229,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     imgproc
     segcore
     edgefit
+    labelstore
     spdlog::spdlog
 )
 
@@ -289,6 +303,8 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 # Apply compile options to both library and executable
+target_compile_options(labelstore PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+target_compile_definitions(labelstore PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg PRIVATE ${POLYSEG_COMPILE_OPTIONS})
