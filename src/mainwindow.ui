@@ -77,6 +77,9 @@
     <addaction name="actionNextImage"/>
     <addaction name="actionPreviousImage"/>
     <addaction name="separator"/>
+    <addaction name="actionNextUnlabeled"/>
+    <addaction name="actionPreviousUnlabeled"/>
+    <addaction name="separator"/>
     <addaction name="actionFirstImage"/>
     <addaction name="actionLastImage"/>
     <addaction name="separator"/>
@@ -379,6 +382,28 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Backspace</string>
+   </property>
+  </action>
+  <action name="actionNextUnlabeled">
+   <property name="text">
+    <string>Next Unlabeled</string>
+   </property>
+   <property name="toolTip">
+    <string>Next Unlabeled (Ctrl+L) - Jump to next image without annotations</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+L</string>
+   </property>
+  </action>
+  <action name="actionPreviousUnlabeled">
+   <property name="text">
+    <string>Previous Unlabeled</string>
+   </property>
+   <property name="toolTip">
+    <string>Previous Unlabeled (Ctrl+Shift+L) - Jump to previous image without annotations</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+L</string>
    </property>
   </action>
   <action name="actionShowIsotherms">
