@@ -328,6 +328,12 @@ const QImage& EdgeAssist::IsothermOverlay(float scale)
   return overlay_;
 }
 
+QImage EdgeAssist::RenderIsotherms(const QRect& roi, float scale)
+{
+  if (!EnsureIsolines()) return QImage();
+  return DrawIsolines(roi.intersected(QRect(0, 0, field_.width, field_.height)), scale);
+}
+
 float EdgeAssist::SnapRadius() const
 {
   return static_cast<float>(
@@ -338,6 +344,12 @@ float EdgeAssist::LiveWireMargin() const
 {
   return static_cast<float>(
       std::max(2.0, settings_.livewire_margin * settings_.PixelScale(gray_.width())));
+}
+
+float EdgeAssist::FitMaxOffset() const
+{
+  return static_cast<float>(
+      std::max(1.0, settings_.fit_max_offset * settings_.PixelScale(gray_.width())));
 }
 
 float EdgeAssist::SmoothingSigma() const
@@ -381,4 +393,17 @@ QVector<QPoint> EdgeAssist::LiveWire(const QPoint& a, const QPoint& b)
       static_cast<float>(settings_.simplify_tolerance));
   for (const auto& p : path) out << ToQPoint(p);
   return out;
+}
+
+std::vector<segcore::Point2D> EdgeAssist::FitPolygon(const std::vector<segcore::Point2D>& polygon,
+                                                     bool snap_vertices)
+{
+  if (!EnsureField()) return polygon;
+  edgefit::FitParams fp;
+  fp.livewire = LiveWireParams();
+  fp.simplify_tolerance = static_cast<float>(settings_.simplify_tolerance);
+  fp.max_offset = FitMaxOffset();
+  fp.snap_vertices = snap_vertices;
+  fp.snap.radius = SnapRadius();
+  return edgefit::FitPolygonToEdges(field_, polygon, fp);
 }

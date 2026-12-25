@@ -49,6 +49,8 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Previous Image"] = "Left";
   default_shortcuts_["First Image"] = "Home";
   default_shortcuts_["Last Image"] = "End";
+  default_shortcuts_["Next Unlabeled"] = "Ctrl+L";
+  default_shortcuts_["Previous Unlabeled"] = "Ctrl+Shift+L";
   default_shortcuts_["Auto Detect"] = "Ctrl+D";
   default_shortcuts_["Batch Detect"] = "Ctrl+Shift+D";
   default_shortcuts_["Next Unreviewed"] = "Ctrl+U";
@@ -58,6 +60,7 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Show Isotherms"] = "Ctrl+I";
   default_shortcuts_["Snap to Thermal Edge"] = "Ctrl+G";
   default_shortcuts_["Livewire Edges"] = "Ctrl+W";
+  default_shortcuts_["Fit Polygon to Edges"] = "Ctrl+Shift+F";
 }
 
 void ShortcutsSettingsTab::LoadShortcuts()

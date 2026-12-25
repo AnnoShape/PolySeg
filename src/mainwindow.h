@@ -55,6 +55,8 @@ class MainWindow : public QMainWindow
   void PreviousImage();
   void FirstImage();
   void LastImage();
+  void NextUnlabeledImage();
+  void PreviousUnlabeledImage();
 
   // AI Plugin Interface
   void RunAutoDetect();
@@ -76,6 +78,7 @@ class MainWindow : public QMainWindow
   void ShowProjectStatistics();
 
   // Edge assist (thermal edges)
+  void FitPolygonsToEdges(bool selected_only);
   void ShowEdgeAssistSettings();
 
   // Edit operations
@@ -94,6 +97,9 @@ class MainWindow : public QMainWindow
   bool eventFilter(QObject* obj, QEvent* event) override;
 
  private:
+  // Loads the nearest image without a label file after (step > 0) or before the current one
+  void GoToUnlabeledImage(int step);
+  QAction* NavigationActionFor(const QKeyEvent* key) const;
   void SaveProjectConfig();
   void UpdateWindowTitle();
   void ScanProjectImages();
