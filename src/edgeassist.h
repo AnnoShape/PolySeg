@@ -96,6 +96,25 @@ struct EdgeAssistSettings
   void SaveKeys(bool user_local_only) const;
 };
 
+// Where the result of the settings dialog is stored (PlanEdgeAssistStorage).
+struct EdgeAssistStoragePlan
+{
+  bool write_project = false;     // store project_block in the project file
+  QJsonObject project_block;      // the new "edge_assist" block (when write_project)
+  bool save_all_to_user = false;  // Save(): every parameter becomes the user's default
+  bool save_user_local = false;   // SaveUserLocal(): only the user parameters
+};
+// Without a project the dialog edits the user's defaults (all parameters). With
+// a project the project block is written only when a project parameter differs
+// from `original` (what the dialog was opened with), so confirming an older
+// project's dialog without changes leaves its shared project file untouched;
+// the user parameters always go to QSettings, all parameters with
+// `save_as_defaults`.
+EdgeAssistStoragePlan PlanEdgeAssistStorage(const EdgeAssistSettings& original,
+                                            const EdgeAssistSettings& edited, bool in_project,
+                                            const QJsonObject& project_block,
+                                            bool save_as_defaults);
+
 class EdgeAssist
 {
  public:

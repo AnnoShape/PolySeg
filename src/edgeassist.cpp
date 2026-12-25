@@ -571,3 +571,21 @@ std::vector<segcore::Point2D> EdgeAssist::FitPolygon(const std::vector<segcore::
   fp.snap.radius = SnapRadius();
   return edgefit::FitPolygonToEdges(field_, polygon, fp);
 }
+
+EdgeAssistStoragePlan PlanEdgeAssistStorage(const EdgeAssistSettings& original,
+                                            const EdgeAssistSettings& edited, bool in_project,
+                                            const QJsonObject& project_block,
+                                            bool save_as_defaults)
+{
+  EdgeAssistStoragePlan plan;
+  if (!in_project)
+  {
+    plan.save_all_to_user = true;
+    return plan;
+  }
+  plan.write_project = edited.ProjectJson() != original.ProjectJson();
+  if (plan.write_project) plan.project_block = edited.MergeIntoProjectBlock(project_block);
+  plan.save_all_to_user = save_as_defaults;
+  plan.save_user_local = !save_as_defaults;
+  return plan;
+}

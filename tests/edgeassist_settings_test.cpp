@@ -234,6 +234,82 @@ TEST(EdgeAssistProjectSettingsTest, LoadClampsStoredValues)
   EXPECT_EQ(loaded.reference_width, 16);
 }
 
+TEST(EdgeAssistProjectSettingsTest, SaveLoadRoundTripsEveryField)
+{
+  SettingsGroupGuard guard;
+  const EdgeAssistSettings s = NonDefaultSettings();
+  s.Save();
+  const EdgeAssistSettings loaded = EdgeAssistSettings::Load();
+  EXPECT_EQ(loaded, s);
+  EXPECT_EQ(loaded.ToJson(), s.ToJson());  // every key, bool and string included
+}
+
+TEST(EdgeAssistProjectSettingsTest, ForProjectClampsAndIgnoresInvalidBlockValues)
+{
+  const EdgeAssistSettings user = NonDefaultSettings();
+  QJsonObject block;
+  block["snap_radius"] = 1e9;            // out of range -> 50
+  block["reference_width"] = -4;         // -> 16
+  block["fit_max_offset"] = "8";         // wrong type -> built-in default
+  block["scale_with_image"] = "yes";     // wrong type -> built-in default
+  const EdgeAssistSettings s = EdgeAssistSettings::ForProject(block, user);
+  const EdgeAssistSettings d;
+  EXPECT_DOUBLE_EQ(s.snap_radius, 50.0);
+  EXPECT_EQ(s.reference_width, 16);
+  EXPECT_DOUBLE_EQ(s.fit_max_offset, d.fit_max_offset);
+  EXPECT_EQ(s.scale_with_image, d.scale_with_image);
+  EXPECT_DOUBLE_EQ(s.opacity, user.opacity);  // user parameters untouched
+}
+
+// --- storing the dialog result ------------------------------------------------
+
+TEST(EdgeAssistStoragePlanTest, WithoutProjectEverythingGoesToUserDefaults)
+{
+  const EdgeAssistSettings original;
+  const auto plan =
+      PlanEdgeAssistStorage(original, NonDefaultSettings(), false, QJsonObject(), false);
+  EXPECT_FALSE(plan.write_project);
+  EXPECT_TRUE(plan.save_all_to_user);
+  EXPECT_FALSE(plan.save_user_local);
+}
+
+TEST(EdgeAssistStoragePlanTest, UnchangedOlderProjectIsNotWritten)
+{
+  const EdgeAssistSettings user = NonDefaultSettings();
+  const auto plan = PlanEdgeAssistStorage(user, user, true, QJsonObject(), false);
+  EXPECT_FALSE(plan.write_project);
+  EXPECT_TRUE(plan.save_user_local);
+  EXPECT_FALSE(plan.save_all_to_user);
+}
+
+TEST(EdgeAssistStoragePlanTest, DisplayChangeOnlyIsNotWrittenToProject)
+{
+  const EdgeAssistSettings original;
+  EdgeAssistSettings edited = original;
+  edited.opacity = 0.2;
+  edited.temperature_dir = "/elsewhere";
+  QJsonObject block = original.ProjectJson();
+  const auto plan = PlanEdgeAssistStorage(original, edited, true, block, false);
+  EXPECT_FALSE(plan.write_project);
+  EXPECT_TRUE(plan.save_user_local);
+}
+
+TEST(EdgeAssistStoragePlanTest, ProjectChangeIsMergedIntoTheBlock)
+{
+  const EdgeAssistSettings original;
+  EdgeAssistSettings edited = original;
+  edited.snap_radius = 9.0;
+  QJsonObject block = original.ProjectJson();
+  block["future_parameter"] = 1;
+  const auto plan = PlanEdgeAssistStorage(original, edited, true, block, true);
+  ASSERT_TRUE(plan.write_project);
+  EXPECT_DOUBLE_EQ(plan.project_block["snap_radius"].toDouble(), 9.0);
+  EXPECT_EQ(plan.project_block["future_parameter"].toInt(), 1);
+  EXPECT_FALSE(plan.project_block.contains("opacity"));
+  EXPECT_TRUE(plan.save_all_to_user);  // "Also save as my defaults"
+  EXPECT_FALSE(plan.save_user_local);
+}
+
 // --- project file ----------------------------------------------------------
 
 TEST(EdgeAssistProjectSettingsTest, ProjectFileRoundTrip)

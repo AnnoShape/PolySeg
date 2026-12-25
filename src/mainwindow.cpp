@@ -1625,8 +1625,8 @@ void MainWindow::ShowEdgeAssistSettings()
            "temperature folder are always your own settings.";
   else
     note = "This project has no edge assist settings yet (older project): showing your "
-           "defaults. OK stores the Fit parameters in the project file; isotherm display "
-           "options and the temperature folder stay your own settings.";
+           "defaults. Changing a Fit parameter stores them in the project file; isotherm "
+           "display options and the temperature folder stay your own settings.";
   EdgeAssistSettingsDialog dialog(original, canvas->GetOriginalImageSize().width(), this, note,
                                   in_project);
   bool applied = false;
@@ -1643,20 +1643,29 @@ void MainWindow::ShowEdgeAssistSettings()
     return;
   }
   const EdgeAssistSettings settings = dialog.GetSettings();
-  if (in_project)
+  const EdgeAssistStoragePlan plan =
+      PlanEdgeAssistStorage(original, settings, in_project,
+                            project_config_.GetEdgeAssistSettings(), dialog.SaveAsUserDefaults());
+  if (plan.write_project)
   {
-    project_config_.SetEdgeAssistSettings(
-        settings.MergeIntoProjectBlock(project_config_.GetEdgeAssistSettings()));
-    SaveProjectConfig();
-    if (dialog.SaveAsUserDefaults())
-      settings.Save();
-    else
-      settings.SaveUserLocal();
+    const QJsonObject previous = project_config_.GetEdgeAssistSettings();
+    project_config_.SetEdgeAssistSettings(plan.project_block);
+    if (!SaveProjectConfig())
+    {
+      // Nothing is stored: the canvas goes back to the saved settings as well
+      project_config_.SetEdgeAssistSettings(previous);
+      canvas->SetEdgeAssistSettings(original);
+      QMessageBox::warning(this, "Edge Assist Settings",
+                           "The project file could not be written, so the settings were not "
+                           "changed.\n\n" +
+                               last_save_error_);
+      return;
+    }
   }
-  else
-  {
+  if (plan.save_all_to_user)
     settings.Save();
-  }
+  else if (plan.save_user_local)
+    settings.SaveUserLocal();
   canvas->SetEdgeAssistSettings(settings);
 }
 

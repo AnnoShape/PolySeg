@@ -101,7 +101,9 @@ TEST(EdgeAssistSettingsDialogTest, RestoreDefaultsKeepsTheFolder)
   EdgeAssistSettingsDialog dialog(s, 320);
   auto* buttons = dialog.findChild<QDialogButtonBox*>();
   ASSERT_NE(buttons, nullptr);
-  buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+  QPushButton* restore = buttons->button(QDialogButtonBox::RestoreDefaults);
+  EXPECT_EQ(restore->text(), "Restore Built-in Defaults");
+  restore->click();
 
   EdgeAssistSettings expected;
   expected.temperature_dir = s.temperature_dir;

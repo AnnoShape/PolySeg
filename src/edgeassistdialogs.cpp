@@ -113,7 +113,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   iso->addRow("Opacity:", opacity_);
   layout->addWidget(iso_box);
 
-  auto* field_box = new QGroupBox("Temperature field");
+  auto* field_box = new QGroupBox("Temperature field (project)");
   auto* field = new QFormLayout(field_box);
   sigma_ = MakeSpin("smoothing_sigma", 0.1, 2, " px");
   sigma_->setToolTip("Smoothing before edges are computed. Higher = fewer, smoother edges; "
@@ -150,7 +150,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   field->addRow(QString(), folder_warning_);
   layout->addWidget(field_box);
 
-  auto* tools_box = new QGroupBox("Snap / livewire / fit");
+  auto* tools_box = new QGroupBox("Snap / livewire / fit (project)");
   auto* tools = new QFormLayout(tools_box);
   snap_radius_ = MakeSpin("snap_radius", 0.5, 1, " px");
   lw_epsilon_ = MakeSpin("livewire_epsilon", 0.01, 3);
@@ -174,7 +174,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   tools->addRow("Fit: max offset:", fit_offset_);
   layout->addWidget(tools_box);
 
-  auto* scale_box = new QGroupBox("Resolution");
+  auto* scale_box = new QGroupBox("Resolution (project)");
   auto* scale = new QFormLayout(scale_box);
   scale_with_image_ = new QCheckBox("Scale pixel parameters with image width");
   reference_width_ = MakeIntSpin("reference_width", " px");
@@ -212,7 +212,12 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
           [this]() { emit Applied(GetSettings()); });
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this,
+  // Built-in values, not the user's saved defaults: a known reference point
+  // even when the user's defaults are what is being edited
+  QPushButton* restore = buttons->button(QDialogButtonBox::RestoreDefaults);
+  restore->setText("Restore Built-in Defaults");
+  restore->setToolTip("Built-in values for every parameter; the temperature folder is kept");
+  connect(restore, &QPushButton::clicked, this,
           [this]()
           {
             EdgeAssistSettings d;
