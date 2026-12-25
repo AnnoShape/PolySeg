@@ -315,7 +315,7 @@ TEST_F(EdgeAssistTest, MismatchedFileIsSkippedForNextCandidate)
   EXPECT_EQ(assist_.TemperatureFilePath(), QDir::cleanPath(dir_.filePath("thermal/frame.txt")));
 }
 
-TEST_F(EdgeAssistTest, ExtraTemperatureDirectoryHasPriority)
+TEST_F(EdgeAssistTest, ExtraTemperatureDirectoryIsSearchedLast)
 {
   const QString image_path = SaveImage("frame", PositionImage());
   ASSERT_TRUE(WriteTemperature(Path("frame.txt"), kWidth, kHeight, PositionTemperature));
@@ -327,8 +327,16 @@ TEST_F(EdgeAssistTest, ExtraTemperatureDirectoryHasPriority)
   assist_.SetSettings(settings_);
   assist_.SetImage(QImage(image_path), image_path);
   ASSERT_TRUE(assist_.EnsureField());
+  // A file next to the image wins over the extra directory.
+  EXPECT_EQ(assist_.TemperatureFilePath(), QDir::cleanPath(Path("frame.txt")));
+  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), PositionTemperature(7, 3));
+
+  // Without it, the extra directory is used.
+  ASSERT_TRUE(QFile::remove(Path("frame.txt")));
+  assist_.SetImage(QImage(image_path), image_path);
+  ASSERT_TRUE(assist_.EnsureField());
   EXPECT_EQ(assist_.TemperatureFilePath(), QDir::cleanPath(Path("extra/frame.txt")));
-  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), 307.5f);
+  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), PositionTemperature(7, 3) + 0.5f);
 }
 
 TEST_F(EdgeAssistTest, ImportedImageNameFindsOriginalTemperatureFile)
@@ -357,8 +365,8 @@ TEST_F(EdgeAssistTest, TemperatureFileCandidates)
 
   const QStringList extra = EdgeAssist::TemperatureFileCandidates("/data/img/a.png", "/extra");
   ASSERT_EQ(extra.size(), 16);
-  EXPECT_EQ(extra[0], "/extra/a.txt");
-  EXPECT_EQ(extra[4], "/data/img/a.txt");
+  EXPECT_EQ(extra[0], "/data/img/a.txt");
+  EXPECT_EQ(extra[12], "/extra/a.txt");  // the extra directory comes last
 
   const QStringList imported =
       EdgeAssist::TemperatureFileCandidates("/data/img/metadata_cam_1_320x240.png", QString());
@@ -382,9 +390,9 @@ TEST_F(EdgeAssistTest, GreyMappingChangeInvalidatesCachedTemperatures)
   EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), static_cast<float>(PositionGray(7, 3)));
   EXPECT_EQ(assist_.FieldSourceDescription(), "grey levels (0..255 C)");
 
-  settings_.gray_t_max = 510.0;
+  settings_.gray_t_max = 127.5;
   assist_.SetSettings(settings_);
-  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), 2.0f * PositionGray(7, 3));
+  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), 0.5f * PositionGray(7, 3));
 }
 
 TEST_F(EdgeAssistTest, GreyMappingChangeKeepsTemperatureFile)
@@ -436,14 +444,14 @@ TEST_F(EdgeAssistTest, SmoothingChangeRebuildsField)
   EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(kBoundaryX - 1, 10)), kCold);
 }
 
-TEST_F(EdgeAssistTest, ClearDropsImage)
+TEST_F(EdgeAssistTest, NullImageDropsPreviousImage)
 {
   const QString image_path = SaveImage("frame", PositionImage());
   ASSERT_TRUE(WriteTemperature(Path("frame.txt"), kWidth, kHeight, PositionTemperature));
   assist_.SetImage(QImage(image_path), image_path);
   ASSERT_TRUE(assist_.EnsureField());
 
-  assist_.Clear();
+  assist_.SetImage(QImage(), QString());
   EXPECT_FALSE(assist_.HasImage());
   EXPECT_FALSE(assist_.UsesTemperatureFile());
   EXPECT_TRUE(assist_.TemperatureFilePath().isEmpty());
