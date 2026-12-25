@@ -124,6 +124,7 @@ class PolygonCanvas : public QLabel
   void keyPressEvent(QKeyEvent* ev) override;
   void keyReleaseEvent(QKeyEvent* ev) override;
   void leaveEvent(QEvent* ev) override;
+  void focusOutEvent(QFocusEvent* ev) override;
 
  private:
   bool IsPointNearPosition(const QPoint& point, const QPoint& position, float tolerance) const;
@@ -135,9 +136,14 @@ class PolygonCanvas : public QLabel
   QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
+  // Rings for Ctrl+Shift (vertex to move) or Ctrl (vertex to delete, edge to insert on) at
+  // the cursor; all cleared for other modifiers.
+  void UpdateVertexHighlights(Qt::KeyboardModifiers modifiers);
   void UpdateSnapHighlight();
   void UpdateCtrlHighlight();
   int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
+  // Polygon a vertex gesture edits: the one being drawn, else the selected one (or nullptr)
+  const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
   // Computes the edge field if needed and returns whether it is available. With report, emits
@@ -177,7 +183,11 @@ class PolygonCanvas : public QLabel
   // re-render the overlay on every step.
   static float QuantizedOverlayScale(float scale);
 
+  // Screen pixels around a vertex of the selected polygon that grab it.
   static constexpr int POINT_SELECT_TOLERANCE = 8;
+  // Same for the polygon being drawn. A press there grabs the vertex instead of adding a
+  // point, so it stays small enough to place points close to existing ones.
+  static constexpr int DRAWING_POINT_TOLERANCE = 5;
   // Screen pixels: Ctrl+Shift+click moves the nearest vertex only if it is this close
   static constexpr int MAX_VERTEX_MOVE_DISTANCE = 4 * POINT_SELECT_TOLERANCE;
   // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.

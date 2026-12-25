@@ -6,6 +6,7 @@
 #include <QTest>
 
 #include "polygoncanvas.h"
+#include <segcore/annotation_set.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/segment.h>
 #include <segcore/types.h>
@@ -151,6 +152,38 @@ TEST_F(PolygonCanvasTest, DragMoveSetsStateThenCallsMovePoint)
   QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(15, 25));
 }
 
+TEST_F(PolygonCanvasTest, ClickNearInProgressVertexAddsPoint)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  // 7 px from a vertex: inside the selected-polygon tolerance, outside the drawing one
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{57, 20}));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(57, 20));
+}
+
+TEST_F(PolygonCanvasTest, PressNearSelectedVertexGrabsIt)
+{
+  canvas_->SetAnnotationSet(&mock_);
+
+  segcore::Segment seg;
+  seg.id = 2;
+  seg.points = {{10, 20}, {50, 20}, {30, 50}};
+  ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{2}));
+  ON_CALL(mock_, GetSegment(segcore::SegmentId{2})).WillByDefault(testing::Return(&seg));
+
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{2}, 1, segcore::Point2D{60, 30}));
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(57, 20));
+  QTest::mouseMove(canvas_, QPoint(60, 30));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(60, 30));
+}
+
 TEST_F(PolygonCanvasTest, ClickOnVertexWithoutMoveDoesNotMovePoint)
 {
   canvas_->SetAnnotationSet(&mock_);
@@ -180,6 +213,48 @@ TEST_F(PolygonCanvasTest, ClickOnFirstVertexWhileDrawingCommitsPolygon)
   EXPECT_CALL(mock_, CommitSegment(segcore::SegmentId{1})).WillOnce(testing::Return(true));
 
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(11, 21));
+}
+
+class PolygonCanvasCloseClickTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    canvas_->SetDrawingMode(0);
+    ip_.id = 1;
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+  }
+
+  // Clicks next to a vertex; no point may be added and nothing committed
+  void ExpectClickChangesNothing(const QPoint& pos, Qt::KeyboardModifiers modifiers)
+  {
+    EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+    EXPECT_CALL(mock_, CommitSegment(testing::_)).Times(0);
+    EXPECT_CALL(mock_, CommitSegmentWithPoints(testing::_, testing::_)).Times(0);
+    QTest::mouseClick(canvas_, Qt::LeftButton, modifiers, pos);
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasCloseClickTest, FirstVertexOfTwoPointPolygonDoesNotCommit)
+{
+  ip_.points = {{10, 20}, {50, 20}};
+  ExpectClickChangesNothing(QPoint(11, 21), Qt::NoModifier);
+}
+
+TEST_F(PolygonCanvasCloseClickTest, OtherVertexDoesNotCommit)
+{
+  ip_.points = {{10, 20}, {50, 20}, {30, 50}};
+  ExpectClickChangesNothing(QPoint(51, 21), Qt::NoModifier);
+}
+
+TEST_F(PolygonCanvasCloseClickTest, ShiftClickOnFirstVertexDoesNotCommit)
+{
+  ip_.points = {{10, 20}, {50, 20}, {30, 50}};
+  ExpectClickChangesNothing(QPoint(11, 21), Qt::ShiftModifier);
 }
 
 TEST_F(PolygonCanvasTest, RightClickNearVertexCommitsInsteadOfDragging)
@@ -755,4 +830,110 @@ TEST_F(PolygonCanvasTest, ApplyFitProposalRejectsMismatchedSizes)
   EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
   EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
   EXPECT_EQ(changed.count(), 0);
+}
+
+class PolygonCanvasVertexMoveUndoTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&set_);
+  }
+
+  void CtrlShiftClick(const QPoint& pos)
+  {
+    QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier, pos);
+  }
+
+  segcore::AnnotationSet set_;
+  const std::vector<segcore::Point2D> points_{{10, 10}, {100, 10}, {100, 100}};
+};
+
+TEST_F(PolygonCanvasVertexMoveUndoTest, MovesVertexOfSelectedPolygon)
+{
+  const segcore::SegmentId id = set_.AddSegment(0, points_);
+  set_.SelectSegment(id);
+
+  CtrlShiftClick(QPoint(15, 12));
+  const segcore::Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  ASSERT_EQ(seg->points.size(), 3u);
+  EXPECT_EQ(seg->points[0], (segcore::Point2D{15, 12}));
+
+  set_.Undo();
+  EXPECT_EQ(set_.GetSegment(id)->points, points_);
+}
+
+TEST_F(PolygonCanvasVertexMoveUndoTest, MovesVertexOfPolygonBeingDrawn)
+{
+  const segcore::SegmentId id = set_.BeginSegment(0);
+  for (const auto& p : points_)
+    set_.AddPoint(id, p);
+
+  CtrlShiftClick(QPoint(97, 104));
+  const segcore::Segment* ip = set_.GetInProgress();
+  ASSERT_NE(ip, nullptr);
+  ASSERT_EQ(ip->points.size(), 3u);
+  EXPECT_EQ(ip->points[2], (segcore::Point2D{97, 104}));
+
+  set_.Undo();
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points, points_);
+}
+
+class PolygonCanvasRingTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    canvas_->SetClassColors({Qt::blue});
+    ip_.id = 1;
+    ip_.class_id = 0;
+    ip_.points = {{50, 50}, {150, 50}, {150, 150}};
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+    // Events are sent directly: no event loop, so no enter or leave changes underMouse()
+    QMouseEvent move(QEvent::MouseMove, QPointF(50, 50), canvas_->mapToGlobal(QPointF(50, 50)),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &move);
+  }
+
+  void SendCtrl(QEvent::Type type)
+  {
+    QKeyEvent ev(type, Qt::Key_Control,
+                 type == QEvent::KeyPress ? Qt::ControlModifier : Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &ev);
+  }
+
+  // The Ctrl delete ring is the only red in the picture (the polygon is blue)
+  bool ShowsRing() const
+  {
+    const QImage image = canvas_->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    for (int y = 0; y < image.height(); ++y)
+      for (int x = 0; x < image.width(); ++x)
+        if (image.pixel(x, y) == qRgb(255, 0, 0))
+          return true;
+    return false;
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasRingTest, CtrlShowsRingUnderMouse)
+{
+  canvas_->setAttribute(Qt::WA_UnderMouse, true);
+  SendCtrl(QEvent::KeyPress);
+  EXPECT_TRUE(ShowsRing());
+  SendCtrl(QEvent::KeyRelease);
+  EXPECT_FALSE(ShowsRing());
+}
+
+TEST_F(PolygonCanvasRingTest, CtrlShowsNoRingOutsideCanvas)
+{
+  // The cursor left the canvas: its last position must not get a ring
+  canvas_->setAttribute(Qt::WA_UnderMouse, false);
+  SendCtrl(QEvent::KeyPress);
+  EXPECT_FALSE(ShowsRing());
 }

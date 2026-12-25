@@ -1741,6 +1741,7 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Del</b></td><td>Delete selected polygon</td></tr>
 <tr><td><b>Drag point</b></td><td>Move point</td></tr>
 <tr><td><b>Ctrl+Click</b></td><td>Insert/Remove point</td></tr>
+<tr><td><b>Ctrl+Shift+Click</b></td><td>Move the nearest vertex here (drawn or selected polygon)</td></tr>
 </table>
 
 <h3>Undo/Redo & Clipboard</h3>
@@ -1757,6 +1758,8 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Left Arrow</b></td><td>Previous image (auto-finishes polygon)</td></tr>
 <tr><td><b>Home</b></td><td>First image</td></tr>
 <tr><td><b>End</b></td><td>Last image</td></tr>
+<tr><td><b>Ctrl+L</b></td><td>Next image without a label file</td></tr>
+<tr><td><b>Ctrl+Shift+L</b></td><td>Previous image without a label file</td></tr>
 </table>
 
 <h3>AI Detection</h3>
