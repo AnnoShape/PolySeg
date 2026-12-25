@@ -177,7 +177,11 @@ class PolygonCanvas : public QLabel
   // re-render the overlay on every step.
   static float QuantizedOverlayScale(float scale);
 
+  // Screen pixels around a vertex of the selected polygon that grab it.
   static constexpr int POINT_SELECT_TOLERANCE = 8;
+  // Same for the polygon being drawn. A press there grabs the vertex instead of adding a
+  // point, so it stays small enough to place points close to existing ones.
+  static constexpr int DRAWING_POINT_TOLERANCE = 5;
   // Screen pixels: Ctrl+Shift+click moves the nearest vertex only if it is this close
   static constexpr int MAX_VERTEX_MOVE_DISTANCE = 4 * POINT_SELECT_TOLERANCE;
   // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.

@@ -151,6 +151,38 @@ TEST_F(PolygonCanvasTest, DragMoveSetsStateThenCallsMovePoint)
   QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(15, 25));
 }
 
+TEST_F(PolygonCanvasTest, ClickNearInProgressVertexAddsPoint)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  // 7 px from a vertex: inside the selected-polygon tolerance, outside the drawing one
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, AddPoint(segcore::SegmentId{1}, segcore::Point2D{57, 20}));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(57, 20));
+}
+
+TEST_F(PolygonCanvasTest, PressNearSelectedVertexGrabsIt)
+{
+  canvas_->SetAnnotationSet(&mock_);
+
+  segcore::Segment seg;
+  seg.id = 2;
+  seg.points = {{10, 20}, {50, 20}, {30, 50}};
+  ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{2}));
+  ON_CALL(mock_, GetSegment(segcore::SegmentId{2})).WillByDefault(testing::Return(&seg));
+
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{2}, 1, segcore::Point2D{60, 30}));
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(57, 20));
+  QTest::mouseMove(canvas_, QPoint(60, 30));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(60, 30));
+}
+
 TEST_F(PolygonCanvasTest, ClickOnVertexWithoutMoveDoesNotMovePoint)
 {
   canvas_->SetAnnotationSet(&mock_);

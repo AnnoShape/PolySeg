@@ -299,6 +299,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   }
 
   float tolerance = static_cast<float>(POINT_SELECT_TOLERANCE) / scalar_;
+  const float drawing_tolerance = static_cast<float>(DRAWING_POINT_TOLERANCE) / scalar_;
 
   // Check in-progress segment for drag
   const auto* ip = annotation_set_->GetInProgress();
@@ -306,7 +307,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   {
     for (int i = 0; i < static_cast<int>(ip->points.size()); ++i)
     {
-      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[i]), pos, tolerance))
+      if (IsPointNearPosition(qt_adapter::ToQPoint(ip->points[i]), pos, drawing_tolerance))
       {
         drag_segment_id_ = ip->id;
         drag_point_index_ = i;
