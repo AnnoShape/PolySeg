@@ -1259,7 +1259,14 @@ void MainWindow::RunTrainModel()
 
 void MainWindow::RunBatchDetect()
 {
-  AutoSaveCurrentImage();
+  // The batch rewrites .meta files and may reload the current image; do not
+  // start it while the current annotations are only in memory.
+  if (!AutoSaveCurrentImage())
+  {
+    QMessageBox::critical(this, "Batch Detection Not Started",
+                          "The current annotations could not be saved.\n\n" + last_save_error_);
+    return;
+  }
   ai_plugin_manager_->RunBatchDetect();
 }
 
@@ -2344,7 +2351,12 @@ void MainWindow::ImportDataAsImage()
   {
     // Rescan project images and save config
     ScanProjectImages();
-    SaveProjectConfig();
+    if (!SaveProjectConfig())
+    {
+      QMessageBox::warning(this, "Project Not Saved",
+                           "The image was imported, but the project file could not be "
+                           "saved.\n\n" + last_save_error_);
+    }
 
     // Load the new image
     int image_index = image_list_.indexOf(temp_filename);
