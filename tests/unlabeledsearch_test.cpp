@@ -52,3 +52,14 @@ TEST_F(UnlabeledSearchTest, NeverReturnsTheCurrentImage)
   EXPECT_EQ(FindUnlabeledImage(images_, labels_.path(), 1, -1), -1);
   EXPECT_EQ(FindUnlabeledImage(QStringList(), labels_.path(), 0, 1), -1);
 }
+
+TEST_F(UnlabeledSearchTest, NoCurrentImageSearchesAllImages)
+{
+  ASSERT_TRUE(labels_.isValid());
+  WriteLabel(labels_, "a", "0 0.1 0.1 0.2 0.1 0.2 0.2\n");
+  WriteLabel(labels_, "b", "0 0.1 0.1 0.2 0.1 0.2 0.2\n");
+  WriteLabel(labels_, "c", "0 0.1 0.1 0.2 0.1 0.2 0.2\n");
+  // Only the last image is unlabeled; it must be found from current == -1 in both directions.
+  EXPECT_EQ(FindUnlabeledImage(images_, labels_.path(), -1, 1), 3);
+  EXPECT_EQ(FindUnlabeledImage(images_, labels_.path(), -1, -1), 3);
+}

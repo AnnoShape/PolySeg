@@ -15,14 +15,15 @@ inline bool HasLabelFile(const QString& labels_dir, const QString& image_path)
 
 // Index of the nearest unlabeled image after (step > 0) or before (step < 0) current,
 // wrapping around. The current image itself is never returned, so the search cannot
-// reload the image being edited. Returns -1 if every other image is labeled.
+// reload the image being edited. current == -1 (no image shown) searches all images.
+// Returns -1 if every other image is labeled.
 inline int FindUnlabeledImage(const QStringList& images, const QString& labels_dir, int current,
                               int step)
 {
   const int n = static_cast<int>(images.size());
   if (n == 0 || step == 0) return -1;
   const int dir = step > 0 ? 1 : -1;
-  for (int i = 1; i < n; ++i)
+  for (int i = 1; i <= n; ++i)
   {
     const int idx = (((current + dir * i) % n) + n) % n;
     if (idx == current) continue;
