@@ -158,7 +158,9 @@ TEST_F(ClassGuidelinesTest, ImportHandlesNameCollisions)
   ASSERT_TRUE(cg::ImportExampleImage(project_.path(), 0, first, &rel3));
   EXPECT_EQ(rel1, "guidelines/class_0/a.png");
   EXPECT_EQ(rel2, "guidelines/class_0/a_2.png");
-  EXPECT_EQ(rel3, "guidelines/class_0/a_3.png");
+  // Picking a byte-identical file again reuses the existing copy.
+  EXPECT_EQ(rel3, rel1);
+  EXPECT_EQ(QDir(ProjectPath("guidelines/class_0")).entryList(QDir::Files).size(), 2);
   EXPECT_EQ(ReadAll(ProjectPath(rel1)), "first");
   EXPECT_EQ(ReadAll(ProjectPath(rel2)), "second");
 }
@@ -172,7 +174,7 @@ TEST_F(ClassGuidelinesTest, ImportSanitizesNames)
   EXPECT_EQ(relative, "guidelines/class_1/__weird_name.jpg");
 
   const QString dots = outside_.filePath("....png");
-  ASSERT_TRUE(WriteBytes(dots, "x"));
+  ASSERT_TRUE(WriteBytes(dots, "dots"));
   ASSERT_TRUE(cg::ImportExampleImage(project_.path(), 1, dots, &relative));
   EXPECT_EQ(relative, "guidelines/class_1/example.png");
 }
@@ -263,4 +265,133 @@ TEST_F(ClassGuidelinesTest, BuildGuidelineHtmlWithoutGuideline)
   EXPECT_TRUE(html.contains("<b>leg</b>"));
   EXPECT_TRUE(html.contains("No guideline"));
   EXPECT_FALSE(html.contains("<img"));
+}
+
+TEST_F(ClassGuidelinesTest, RejectsUnresolvableSymlinks)
+{
+  if (!QFile::link(ProjectPath("loop.png"), ProjectPath("loop.png")))
+  {
+    GTEST_SKIP() << "symlinks not supported";
+  }
+  // Target inside an unreadable directory outside the project.
+  const QString locked = outside_.filePath("locked");
+  ASSERT_TRUE(QDir().mkpath(locked));
+  ASSERT_TRUE(WriteBytes(locked + "/a.png", "x"));
+  ASSERT_TRUE(QFile::link(locked + "/a.png", ProjectPath("locked.png")));
+  ASSERT_TRUE(QFile::link(outside_.filePath("nothing/here.png"), ProjectPath("nowhere.png")));
+  QFile::setPermissions(locked, QFileDevice::Permissions());
+  const bool permissions_enforced = !QFileInfo::exists(locked + "/a.png");
+
+  EXPECT_FALSE(cg::IsInsideProject(project_.path(), "loop.png"));
+  EXPECT_FALSE(cg::IsInsideProject(project_.path(), "loop.png/x.png"));
+  EXPECT_FALSE(cg::IsInsideProject(project_.path(), "nowhere.png"));
+  // Resolvable or not, the target is outside the project.
+  EXPECT_FALSE(cg::IsInsideProject(project_.path(), "locked.png"));
+  QFile::setPermissions(locked,
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  if (!permissions_enforced)
+    GTEST_SKIP() << "directory permissions not enforced";
+}
+
+TEST_F(ClassGuidelinesTest, ProjectOpenedThroughSymlink)
+{
+  const QString alias = outside_.filePath("project_alias");
+  if (!QFile::link(project_.path(), alias))
+  {
+    GTEST_SKIP() << "symlinks not supported";
+  }
+  const QString source = outside_.filePath("a.png");
+  ASSERT_TRUE(WriteBytes(source, "x"));
+
+  QString relative;
+  QString error;
+  ASSERT_TRUE(cg::ImportExampleImage(alias, 0, source, &relative, &error)) << error.toStdString();
+  EXPECT_EQ(relative, "guidelines/class_0/a.png");
+  EXPECT_TRUE(cg::IsInsideProject(alias, relative));
+  EXPECT_EQ(cg::ResolveExampleImage(alias, relative),
+            QFileInfo(ProjectPath(relative)).canonicalFilePath());
+
+  // A file picked through the alias is still recognized as a project file.
+  ASSERT_TRUE(WriteBytes(ProjectPath("frame.png"), "y"));
+  ASSERT_TRUE(cg::ImportExampleImage(alias, 0, alias + "/frame.png", &relative, &error));
+  EXPECT_EQ(relative, "frame.png");
+}
+
+TEST_F(ClassGuidelinesTest, ImportCopiesSymlinkInProjectPointingOutside)
+{
+  ASSERT_TRUE(WriteBytes(outside_.filePath("secret.png"), "outside"));
+  if (!QFile::link(outside_.filePath("secret.png"), ProjectPath("link.png")))
+  {
+    GTEST_SKIP() << "symlinks not supported";
+  }
+  QString relative;
+  ASSERT_TRUE(cg::ImportExampleImage(project_.path(), 0, ProjectPath("link.png"), &relative));
+  EXPECT_EQ(relative, "guidelines/class_0/link.png");
+  EXPECT_FALSE(QFileInfo(ProjectPath(relative)).isSymLink());
+  EXPECT_EQ(ReadAll(ProjectPath(relative)), "outside");
+}
+
+TEST_F(ClassGuidelinesTest, ImportSkipsNameTakenByDanglingSymlink)
+{
+  ASSERT_TRUE(QDir().mkpath(ProjectPath("guidelines/class_0")));
+  if (!QFile::link(outside_.filePath("gone.png"), ProjectPath("guidelines/class_0/a.png")))
+  {
+    GTEST_SKIP() << "symlinks not supported";
+  }
+  ASSERT_TRUE(WriteBytes(outside_.filePath("a.png"), "x"));
+  QString relative;
+  ASSERT_TRUE(cg::ImportExampleImage(project_.path(), 0, outside_.filePath("a.png"), &relative));
+  EXPECT_EQ(relative, "guidelines/class_0/a_2.png");
+  EXPECT_FALSE(QFileInfo::exists(outside_.filePath("gone.png")));
+}
+
+TEST_F(ClassGuidelinesTest, ImportFailsWhenClassFolderIsAFile)
+{
+  ASSERT_TRUE(QDir().mkpath(ProjectPath("guidelines")));
+  ASSERT_TRUE(WriteBytes(ProjectPath("guidelines/class_0"), "not a folder"));
+  ASSERT_TRUE(WriteBytes(outside_.filePath("a.png"), "x"));
+  QString relative;
+  QString error;
+  EXPECT_FALSE(
+      cg::ImportExampleImage(project_.path(), 0, outside_.filePath("a.png"), &relative, &error));
+  EXPECT_TRUE(error.contains("guideline folder")) << error.toStdString();
+  EXPECT_EQ(ReadAll(ProjectPath("guidelines/class_0")), "not a folder");
+}
+
+TEST_F(ClassGuidelinesTest, ImportShortensLongNames)
+{
+  // 120 two-byte characters = 240 UTF-8 bytes.
+  const QString long_name = QString(120, QChar(0x00e9)) + ".png";
+  const QString source = outside_.filePath(long_name);
+  if (!WriteBytes(source, "x"))
+    GTEST_SKIP() << "file system does not allow the long name";
+  QString relative;
+  ASSERT_TRUE(cg::ImportExampleImage(project_.path(), 0, source, &relative));
+  const QString name = QFileInfo(relative).fileName();
+  EXPECT_LE(QFileInfo(name).completeBaseName().toUtf8().size(), 200);
+  EXPECT_TRUE(name.endsWith(".png"));
+  EXPECT_TRUE(name.startsWith(QChar(0x00e9)));
+}
+
+TEST_F(ClassGuidelinesTest, ImportPrefixesWindowsDeviceNames)
+{
+  QString relative;
+  for (const QString& name : {"con.png", "NUL.png", "com1.png", "Lpt9.png", "aux.tar.png"})
+  {
+    ASSERT_TRUE(WriteBytes(outside_.filePath(name), name.toUtf8()));
+    ASSERT_TRUE(cg::ImportExampleImage(project_.path(), 0, outside_.filePath(name), &relative));
+    EXPECT_EQ(relative, "guidelines/class_0/_" + name.left(name.size() - 4) + ".png");
+  }
+  ASSERT_TRUE(WriteBytes(outside_.filePath("com10.png"), "c"));
+  ASSERT_TRUE(
+      cg::ImportExampleImage(project_.path(), 0, outside_.filePath("com10.png"), &relative));
+  EXPECT_EQ(relative, "guidelines/class_0/com10.png");
+}
+
+TEST_F(ClassGuidelinesTest, ResolveExampleImagesSkipsUnsafeEntries)
+{
+  ASSERT_TRUE(WriteBytes(ProjectPath("a.png"), "x"));
+  const QStringList paths =
+      cg::ResolveExampleImages(project_.path(), {"a.png", "../a.png", "missing.png", "/a.png"});
+  EXPECT_EQ(paths, QStringList{QFileInfo(ProjectPath("a.png")).canonicalFilePath()});
 }

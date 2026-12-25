@@ -1,6 +1,8 @@
 #include "classguidelines.h"
 
+#include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
@@ -52,22 +54,38 @@ bool IsInsideRoot(const QString& root, const QString& relative_path)
     return false;
   }
 
-  // Resolve the deepest component that exists (a dangling symlink counts as
-  // existing and has no canonical path, so it is rejected).
+  // Resolve the deepest component that exists. A symlink whose target cannot
+  // be resolved (dangling, a loop, no permission) is rejected: Qt then returns
+  // the unresolved input path from canonicalFilePath().
   QString probe = root + QLatin1Char('/') + clean;
   while (probe.size() > root.size())
   {
     const QFileInfo info(probe);
-    if (info.exists() || info.isSymLink())
-    {
+    if (info.isSymLink() && !info.exists())
+      return false;
+    if (info.exists())
       return IsUnderRoot(root, info.canonicalFilePath());
-    }
     probe = info.path();
   }
   return true;  // Nothing below the root exists yet.
 }
 
+// Longest base name in UTF-8 bytes: leaves room for the collision suffix, the
+// extension and the QSaveFile temporary name within the usual 255 byte limit.
+constexpr int kMaxBaseNameBytes = 200;
+
+bool IsWindowsDeviceName(const QString& name)
+{
+  static const QStringList kNames = {"CON", "PRN", "AUX", "NUL"};
+  const QString upper = name.toUpper();
+  if (kNames.contains(upper))
+    return true;
+  return upper.size() == 4 && (upper.startsWith("COM") || upper.startsWith("LPT")) &&
+         upper[3] >= QLatin1Char('1') && upper[3] <= QLatin1Char('9');
+}
+
 // Keeps letters, digits, '-', '_' and '.'; everything else becomes '_'.
+// Shortened to kMaxBaseNameBytes; Windows device names get a '_' prefix.
 QString SanitizeBaseName(const QString& base_name)
 {
   QString result;
@@ -80,9 +98,38 @@ QString SanitizeBaseName(const QString& base_name)
   }
   while (result.startsWith(QLatin1Char('.')))
     result.remove(0, 1);
+  while (result.toUtf8().size() > kMaxBaseNameBytes)
+    result.chop(1);
+  if (!result.isEmpty() && result.back().isHighSurrogate())
+    result.chop(1);
   if (result.isEmpty())
     result = QStringLiteral("example");
+  // "con.tar" is reserved on Windows too: check the part before the first dot.
+  if (IsWindowsDeviceName(result.section(QLatin1Char('.'), 0, 0)))
+    result.prepend(QLatin1Char('_'));
   return result;
+}
+
+QByteArray Sha256(const QByteArray& data)
+{
+  return QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+}
+
+// Name of a regular file in `folder_abs` with exactly `data`, or empty.
+QString FindIdenticalFile(const QString& folder_abs, const QByteArray& data)
+{
+  const QByteArray hash = Sha256(data);
+  QDirIterator it(folder_abs, QDir::Files | QDir::Hidden | QDir::NoSymLinks);
+  while (it.hasNext())
+  {
+    const QFileInfo info(it.next());
+    if (info.size() != data.size())
+      continue;
+    QFile file(info.filePath());
+    if (file.open(QIODevice::ReadOnly) && Sha256(file.readAll()) == hash)
+      return info.fileName();
+  }
+  return {};
 }
 
 void SetError(QString* error, const QString& message)
@@ -108,6 +155,18 @@ bool HasImageExtension(const QString& file_name)
 bool IsInsideProject(const QString& project_dir, const QString& relative_path)
 {
   return IsInsideRoot(CanonicalRoot(project_dir), relative_path);
+}
+
+QStringList ResolveExampleImages(const QString& project_dir, const QStringList& relative_paths)
+{
+  QStringList paths;
+  for (const QString& relative : relative_paths)
+  {
+    const QString path = ResolveExampleImage(project_dir, relative);
+    if (!path.isEmpty())
+      paths.append(path);
+  }
+  return paths;
 }
 
 QString ResolveExampleImage(const QString& project_dir, const QString& relative_path)
@@ -163,27 +222,6 @@ bool ImportExampleImage(const QString& project_dir, int class_id, const QString&
     }
   }
 
-  // Check the folder before and after creating it: an existing `guidelines`
-  // symlink that points outside the project must not receive any file.
-  const QString folder = ClassFolder(class_id);
-  const QString folder_abs = root + QLatin1Char('/') + folder;
-  if (!IsInsideRoot(root, folder) || !QDir().mkpath(folder_abs) || !IsInsideRoot(root, folder))
-  {
-    SetError(error, QStringLiteral("Cannot create the guideline folder inside the project: %1")
-                        .arg(folder_abs));
-    return false;
-  }
-
-  const QString base = SanitizeBaseName(source.completeBaseName());
-  const QString suffix = source.suffix().toLower();
-  QString name = base + QLatin1Char('.') + suffix;
-  for (int n = 2; QFileInfo::exists(folder_abs + QLatin1Char('/') + name) ||
-                  QFileInfo(folder_abs + QLatin1Char('/') + name).isSymLink();
-       ++n)
-  {
-    name = QStringLiteral("%1_%2.%3").arg(base).arg(n).arg(suffix);
-  }
-
   QFile input(source_path);
   if (!input.open(QIODevice::ReadOnly))
   {
@@ -195,6 +233,36 @@ bool ImportExampleImage(const QString& project_dir, int class_id, const QString&
   {
     SetError(error, QStringLiteral("Cannot read %1 completely").arg(source_path));
     return false;
+  }
+
+  // Check the folder before and after creating it: an existing `guidelines`
+  // symlink that points outside the project must not receive any file.
+  const QString folder = ClassFolder(class_id);
+  const QString folder_abs = root + QLatin1Char('/') + folder;
+  if (!IsInsideRoot(root, folder) || !QDir().mkpath(folder_abs) || !IsInsideRoot(root, folder))
+  {
+    SetError(error, QStringLiteral("Cannot create the guideline folder inside the project: %1")
+                        .arg(folder_abs));
+    return false;
+  }
+
+  // Picking the same outside file again must not use another slot.
+  const QString identical = FindIdenticalFile(folder_abs, data);
+  if (!identical.isEmpty())
+  {
+    if (relative_path != nullptr)
+      *relative_path = folder + QLatin1Char('/') + identical;
+    return true;
+  }
+
+  const QString base = SanitizeBaseName(source.completeBaseName());
+  const QString suffix = source.suffix().toLower();
+  QString name = base + QLatin1Char('.') + suffix;
+  for (int n = 2; QFileInfo::exists(folder_abs + QLatin1Char('/') + name) ||
+                  QFileInfo(folder_abs + QLatin1Char('/') + name).isSymLink();
+       ++n)
+  {
+    name = QStringLiteral("%1_%2.%3").arg(base).arg(n).arg(suffix);
   }
 
   const QString target = folder_abs + QLatin1Char('/') + name;

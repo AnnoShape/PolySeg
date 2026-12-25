@@ -1366,3 +1366,41 @@ TEST_F(ProjectConfigTest, GuidelineIgnoresMalformedExampleEntries)
   EXPECT_TRUE(config.GetClasses()[0].description.isEmpty());
   EXPECT_EQ(config.GetClasses()[0].example_images, (QStringList{"a.png", "b.png"}));
 }
+
+TEST_F(ProjectConfigTest, GuidelineExampleImagesNotAnArrayIsIgnored)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"classes": [{"id": 0, "index": 0, "name": "leg", "color": "#ff0000",
+                "example_images": "guidelines/class_0/a.png"}]})");
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_TRUE(config.GetClasses()[0].example_images.isEmpty());
+}
+
+TEST_F(ProjectConfigTest, GuidelineMoreThanMaxImagesAreKeptOnLoad)
+{
+  // The limit of example images is applied when adding images in the UI, not
+  // on load: a hand-edited project keeps all of its entries.
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"classes": [{"id": 0, "index": 0, "name": "leg", "color": "#ff0000",
+                "example_images": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png"]}]})");
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_EQ(config.GetClasses()[0].example_images.size(), 7);
+}
