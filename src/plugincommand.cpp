@@ -90,7 +90,10 @@ Invocation Build(const PluginConfig& plugin, const QString& args_template,
 
   if (!interpreter.isEmpty())
   {
-    invocation.program = ResolveProjectPath(interpreter, project_dir);
+    // Like the program in `command`: a bare name is looked up in PATH.
+    invocation.program =
+        HasDirectorySeparator(interpreter) ? ResolveProjectPath(interpreter, project_dir)
+                                           : interpreter;
   }
   else if (!command_words.isEmpty())
   {

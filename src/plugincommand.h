@@ -23,10 +23,10 @@ struct PluginConfig;
 //   passed before the script. When `interpreter` is set it replaces that
 //   program (the other words of `command` are kept). `interpreter` is a single
 //   path and is never split, so it may contain spaces.
-// - Relative paths (the interpreter, a program containing a directory
+// - Relative paths (an interpreter or program containing a directory
 //   separator, the script) are resolved against the project directory, which
-//   is also the working directory of the plugin process. A bare program name
-//   such as `python3` is looked up in PATH.
+//   is also the working directory of the plugin process. A bare interpreter or
+//   program name such as `python3` is looked up in PATH.
 // - Argument order: [words of command after the first] [script] [template].
 namespace plugincommand
 {

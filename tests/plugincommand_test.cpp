@@ -118,6 +118,17 @@ TEST(PluginCommandTest, InterpreterReplacesFirstWordOfCommand)
   EXPECT_EQ(inv.arguments, (QStringList{"-u", "/proj dir/plugins/detector.py", "detect"}));
 }
 
+TEST(PluginCommandTest, BareInterpreterNameIsLookedUpInPath)
+{
+  PluginConfig plugin = MakePlugin();
+  plugin.interpreter = "python3";
+  EXPECT_EQ(Build(plugin, "", {}, "/proj").program, "python3");
+  plugin.interpreter = "venv/bin/python";
+  EXPECT_EQ(Build(plugin, "", {}, "/proj").program, "/proj/venv/bin/python");
+  plugin.interpreter = "./python3";
+  EXPECT_EQ(Build(plugin, "", {}, "/proj").program, "/proj/python3");
+}
+
 TEST(PluginCommandTest, InterpreterWithSpacesIsNotSplit)
 {
   PluginConfig plugin = MakePlugin();
