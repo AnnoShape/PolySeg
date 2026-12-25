@@ -12,6 +12,8 @@
 
 namespace {
 
+constexpr int kKernelSize = 5;  // Gaussian and LoG kernels are 5x5
+
 polyseg::Frame<uint8_t> ToGrayscaleFrame(const QImage& image)
 {
   QImage gray = image.convertToFormat(QImage::Format_Grayscale8);
@@ -238,6 +240,18 @@ EdgeDetector::Result EdgeDetector::Detect(const QImage& image)
   polyseg::Frame<uint8_t> gray = ToGrayscaleFrame(image);
   const int w = gray.width();
   const int h = gray.height();
+
+  // The 5x5 kernels give no response on images smaller than the kernel, and the border
+  // replication below would call std::clamp with lo > hi (out-of-bounds access).
+  if (w < kKernelSize || h < kKernelSize)
+  {
+    Result result;
+    result.width = w;
+    result.height = h;
+    result.edge_map.assign(static_cast<size_t>(w) * h, 0);
+    result.overlay = CreateOverlay(result.edge_map, w, h);
+    return result;
+  }
 
   // Gaussian 5x5 blur (denoising before LoG)
   polyseg::Frame<uint8_t> blurred(static_cast<uint16_t>(w), static_cast<uint16_t>(h), uint8_t{0});

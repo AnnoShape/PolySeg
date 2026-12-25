@@ -1364,9 +1364,8 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
   if (image_size.isEmpty()) return;
   // The overlay is rendered at most MAX_OVERLAY_SIZE px on its long side and scaled up by the
   // painter: rendering it at full zoom costs hundreds of MB for large images at high zoom.
-  const float render_scale = QuantizedOverlayScale(std::min(
-      scalar_, static_cast<float>(MAX_OVERLAY_SIZE) /
-                   static_cast<float>(std::max(image_size.width(), image_size.height()))));
+  const float render_scale = QuantizedOverlayScale(
+      EdgeAssist::OverlayRenderScale(image_size, scalar_, MAX_OVERLAY_SIZE));
   const QImage& overlay = edge_assist_.IsothermOverlay(render_scale);
   // Reported once per isoline computation (the overlay above computes them lazily).
   const QString warning = edge_assist_.TakeIsothermWarning();

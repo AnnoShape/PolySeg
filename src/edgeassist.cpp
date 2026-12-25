@@ -334,6 +334,14 @@ QImage EdgeAssist::RenderIsotherms(const QRect& roi, float scale)
   return DrawIsolines(roi.intersected(QRect(0, 0, field_.width, field_.height)), scale);
 }
 
+float EdgeAssist::OverlayRenderScale(const QSize& image_size, float zoom, int max_long_side)
+{
+  const int long_side = std::max(image_size.width(), image_size.height());
+  if (long_side <= 0)
+    return zoom;
+  return std::min(zoom, static_cast<float>(max_long_side) / static_cast<float>(long_side));
+}
+
 float EdgeAssist::SnapRadius() const
 {
   return static_cast<float>(

@@ -375,7 +375,7 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
             COMMAND ${GENHTML_PATH} coverage_project.info --output-directory coverage_html
             COMMAND echo "Coverage report generated in coverage_html/index.html"
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-            DEPENDS PolySeg_tests segcore_tests edgefit_tests polygoncanvas_tests
+            DEPENDS PolySeg_tests segcore_tests edgefit_tests polygoncanvas_tests edgeassist_tests
             COMMENT "Generating code coverage report (src/ and libs/)"
         )
     else()

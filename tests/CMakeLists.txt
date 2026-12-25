@@ -108,3 +108,31 @@ add_test(NAME polygoncanvas_unit_tests COMMAND polygoncanvas_tests)
 set_tests_properties(polygoncanvas_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+add_executable(edgeassist_tests
+    qt_test_main.cpp
+    edgeassist_test.cpp
+    edgedetector_test.cpp
+)
+
+target_link_libraries(edgeassist_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+)
+
+target_include_directories(edgeassist_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+    target_link_libraries(edgeassist_tests PRIVATE ${COVERAGE_FLAGS})
+endif()
+
+add_test(NAME edgeassist_unit_tests COMMAND edgeassist_tests)
+
+set_tests_properties(edgeassist_unit_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
