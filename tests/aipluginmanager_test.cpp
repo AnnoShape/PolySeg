@@ -148,6 +148,25 @@ TEST_F(AIPluginManagerTest, BatchDetectMetaOverDirectoryReportsIt)
   EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
 }
 
+TEST_F(AIPluginManagerTest, WriteDataYamlListsClasses)
+{
+  config_.AddClass("leg", Qt::red);
+  QString error;
+  ASSERT_TRUE(manager_.WriteDataYaml(&error)) << error.toStdString();
+  const QByteArray yaml = ReadFile("data.yaml");
+  EXPECT_TRUE(yaml.contains("path: " + project_.toUtf8() + "\n"));
+  EXPECT_TRUE(yaml.contains("names:\n  0: leg\n"));
+  EXPECT_TRUE(yaml.contains("nc: 1\n"));
+}
+
+TEST_F(AIPluginManagerTest, WriteDataYamlOverDirectoryFailsAndReportsError)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/data.yaml"));
+  QString error;
+  EXPECT_FALSE(manager_.WriteDataYaml(&error));
+  EXPECT_TRUE(error.contains("data.yaml")) << error.toStdString();
+}
+
 TEST_F(AIPluginManagerTest, PromoteMetaToApprovedReplacesLabel)
 {
   WriteFile("labels/img.txt", "old\n");

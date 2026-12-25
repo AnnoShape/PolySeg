@@ -428,6 +428,41 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
   ExecutePluginCommand(plugin.command, args);
 }
 
+bool AIPluginManager::WriteDataYaml(QString* error) const
+{
+  QString data_yaml_path = project_directory_ + "/data.yaml";
+  QByteArray data_yaml;
+  {
+    QTextStream out(&data_yaml, QIODevice::WriteOnly);
+    out << "# Dataset Configuration\n";
+    out << "path: " << project_directory_ << "\n";
+    out << "train: splits/train.txt\n";
+    out << "val: splits/val.txt\n";
+    out << "test: splits/test.txt\n\n";
+    out << "# Classes\n";
+    out << "names:\n";
+
+    const auto& classes = project_config_->GetClasses();
+    for (const auto& cls : classes)
+    {
+      out << "  " << cls.id << ": " << cls.name << "\n";
+    }
+
+    out << "\n# Number of classes\n";
+    out << "nc: " << classes.size() << "\n";
+  }  // QTextStream flushes into data_yaml here
+
+  QString yaml_error;
+  if (!atomicfile::WriteFile(data_yaml_path, data_yaml, atomicfile::Mode::kText, &yaml_error))
+  {
+    spdlog::error("Failed to write data.yaml: {}", yaml_error.toStdString());
+    if (error != nullptr) *error = yaml_error;
+    return false;
+  }
+  spdlog::info("Generated data.yaml with {} classes", project_config_->GetClasses().size());
+  return true;
+}
+
 void AIPluginManager::RunTrainModel()
 {
   if (!IsPluginAvailable())
@@ -472,38 +507,13 @@ void AIPluginManager::RunTrainModel()
     }
   }
 
-  // Generate data.yaml file
-  QString data_yaml_path = project_directory_ + "/data.yaml";
-  QByteArray data_yaml;
-  {
-    QTextStream out(&data_yaml, QIODevice::WriteOnly);
-    out << "# Dataset Configuration\n";
-    out << "path: " << project_directory_ << "\n";
-    out << "train: splits/train.txt\n";
-    out << "val: splits/val.txt\n";
-    out << "test: splits/test.txt\n\n";
-    out << "# Classes\n";
-    out << "names:\n";
-
-    const auto& classes = project_config_->GetClasses();
-    for (const auto& cls : classes)
-    {
-      out << "  " << cls.id << ": " << cls.name << "\n";
-    }
-
-    out << "\n# Number of classes\n";
-    out << "nc: " << classes.size() << "\n";
-  }  // QTextStream flushes into data_yaml here
-
+  // A stale data.yaml (old classes) would train the wrong model.
   QString yaml_error;
-  if (atomicfile::WriteFile(data_yaml_path, data_yaml, atomicfile::Mode::kText, &yaml_error))
+  if (!WriteDataYaml(&yaml_error))
   {
-    spdlog::info("Generated data.yaml with {} classes", project_config_->GetClasses().size());
-  }
-  else
-  {
-    spdlog::error("Failed to write data.yaml: {}", yaml_error.toStdString());
-    QMessageBox::warning(nullptr, "Warning", "Could not create data.yaml file.\n\n" + yaml_error);
+    QMessageBox::warning(nullptr, "Training Not Started",
+                         "Could not write data.yaml.\n\n" + yaml_error);
+    return;
   }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();

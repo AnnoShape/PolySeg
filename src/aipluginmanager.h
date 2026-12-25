@@ -39,6 +39,9 @@ class AIPluginManager : public QObject
 
   // Training
   void RunTrainModel();
+  // Writes <project>/data.yaml (dataset paths and class names) atomically.
+  // Returns false and the reason in `error` when it cannot be written.
+  bool WriteDataYaml(QString* error = nullptr) const;
 
   // Model registration
   void PromptModelRegistration();
