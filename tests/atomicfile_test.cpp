@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QTemporaryDir>
 
@@ -147,4 +148,16 @@ TEST_F(AtomicFileTest, MissingDirectoryFailsWithError)
   EXPECT_FALSE(atomicfile::WriteFile(path, kNewContent, atomicfile::Mode::kText, &error));
   EXPECT_TRUE(error.contains(path)) << error.toStdString();
   EXPECT_FALSE(QFile::exists(path));
+}
+
+// Works as root too (unlike read-only directories): QSaveFile cannot replace a
+// directory, so the write fails and the directory is left as it was.
+TEST_F(AtomicFileTest, TargetThatIsADirectoryFailsWithError)
+{
+  ASSERT_TRUE(QDir().mkpath(path_));
+  QString error;
+  EXPECT_FALSE(atomicfile::WriteFile(path_, kNewContent, atomicfile::Mode::kText, &error));
+  EXPECT_TRUE(error.contains(path_)) << error.toStdString();
+  EXPECT_TRUE(QFileInfo(path_).isDir());
+  EXPECT_TRUE(DirectoryEntries().isEmpty());
 }

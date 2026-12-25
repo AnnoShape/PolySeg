@@ -2,9 +2,10 @@
 
 #include <QDateTime>
 #include <QDir>
-#include <QFile>
+#include <QFileInfo>
 #include <QMessageBox>
 
+#include "../atomicfile.h"
 #include "../pluginwizard.h"
 #include "ui_downloadpage.h"
 
@@ -209,13 +210,10 @@ void DownloadPage::OnDownloadFinished()
 
   // Save file
   QString dest_path = GetDestinationPath();
-  QFile file(dest_path);
-
-  if (file.open(QIODevice::WriteOnly))
+  QString error;
+  if (atomicfile::WriteFile(dest_path, current_reply_->readAll(), atomicfile::Mode::kBinary,
+                            &error))
   {
-    file.write(current_reply_->readAll());
-    file.close();
-
     wizard_->SetModelPath(dest_path);
 
     // Update status
@@ -232,7 +230,7 @@ void DownloadPage::OnDownloadFinished()
   else
   {
     QMessageBox::critical(this, tr("Save Error"),
-                          tr("Failed to save model file:\n%1").arg(dest_path));
+                          tr("Failed to save model file:\n%1").arg(error));
   }
 
   current_reply_->deleteLater();

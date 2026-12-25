@@ -32,6 +32,11 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
     target_link_libraries(PolySeg_tests PRIVATE ${COVERAGE_FLAGS})
 endif()
 
+# Project file fixtures (tests/data/projectconfig/*.polyseg).
+target_compile_definitions(PolySeg_tests PRIVATE
+    POLYSEG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+
 add_test(NAME PolySeg_unit_tests COMMAND PolySeg_tests)
 
 add_executable(segcore_tests

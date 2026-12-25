@@ -336,6 +336,29 @@ TEST_F(LabelStoreTest, FailedWriteKeepsPreviousLabelAndReportsError)
   EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
 }
 
+// Runs as root too: QSaveFile cannot replace a directory with the label file.
+TEST_F(LabelStoreTest, WriteOverDirectoryFailsAndReportsError)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.txt"));
+
+  QString error;
+  EXPECT_FALSE(store_.WriteLabelText("img.png", kLabelText, &error));
+  EXPECT_TRUE(error.contains("img.txt")) << error.toStdString();
+  EXPECT_TRUE(QFileInfo(project_ + "/labels/img.txt").isDir());
+  EXPECT_TRUE(LabelsDirectoryEntries().isEmpty());
+}
+
+TEST_F(LabelStoreTest, PromoteOverDirectoryFailsAndKeepsMeta)
+{
+  WriteFile("labels/img.meta", kLabelText);
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.txt"));
+
+  QString error;
+  EXPECT_EQ(store_.PromoteMetaToApproved("img.png", &error), LabelStore::PromoteResult::kFailed);
+  EXPECT_FALSE(error.isEmpty());
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray(kLabelText));
+}
+
 TEST_F(LabelStoreTest, PromoteCopiesMetaBytesUnchanged)
 {
   const QByteArray meta_bytes("0 0.1 0.2 0.3 0.4 0.5 0.6\r\n1 0.7 0.8 0.9 0.1 0.2 0.3");

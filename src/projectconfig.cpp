@@ -340,6 +340,45 @@ bool ProjectConfig::SaveToFile(const QString& filepath, QString* error)
   return true;
 }
 
+bool ProjectConfig::CreateProject(const QString& directory, const QString& name,
+                                  QString* project_file_path, QString* error)
+{
+  const QStringList subdirs = {directory + "/images", directory + "/labels",
+                               directory + "/models"};
+  // rmdir() only removes empty directories: nothing written by others is lost.
+  const auto remove_empty_dirs = [&]()
+  {
+    QDir dir;
+    for (const QString& subdir : subdirs)
+      dir.rmdir(subdir);
+    dir.rmdir(directory);
+  };
+
+  QDir dir;
+  for (const QString& subdir : subdirs)
+  {
+    if (!dir.mkpath(subdir))
+    {
+      remove_empty_dirs();
+      if (error != nullptr) *error = QString("Cannot create directory %1").arg(subdir);
+      return false;
+    }
+  }
+
+  SetProjectName(name);
+  SetProjectDirectory(directory);
+  UpdateStatistics(0, 0, 0);
+
+  const QString file_path = directory + "/" + name + ".polyseg";
+  if (!SaveToFile(file_path, error))
+  {
+    remove_empty_dirs();
+    return false;
+  }
+  if (project_file_path != nullptr) *project_file_path = file_path;
+  return true;
+}
+
 void ProjectConfig::AddClass(const QString& name, const QColor& color, int index)
 {
   ProjectClass pc;
@@ -509,8 +548,16 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   QJsonArray classes_array = json["classes"].toArray();
   int max_id = -1;
 
+  // Entries that are not objects (or values that are not strings) are skipped
+  // with a warning: they would otherwise become empty classes, models or
+  // split assignments with default values.
   for (const auto& class_val : classes_array)
   {
+    if (!class_val.isObject())
+    {
+      spdlog::warn("Skipping malformed class entry in project file");
+      continue;
+    }
     ProjectClass pc = ProjectClass::FromJson(class_val.toObject());
     classes_.push_back(pc);
     if (pc.id > max_id)
@@ -521,13 +568,12 @@ void ProjectConfig::FromJson(const QJsonObject& json)
 
   next_class_id_ = max_id + 1;
 
-  // Load plugin configuration
-  if (json.contains("plugin"))
-  {
-    plugin_config_ = PluginConfig::FromJson(json["plugin"].toObject());
-    spdlog::info("Plugin loaded: {} (enabled={})", plugin_config_.name.toStdString(),
-                 plugin_config_.enabled ? "yes" : "no");
-  }
+  // Every section is parsed even when absent, so a missing section resets to
+  // its defaults instead of keeping values from a previously loaded project,
+  // and a file without a section loads the same as one saved from it.
+  plugin_config_ = PluginConfig::FromJson(json["plugin"].toObject());
+  spdlog::info("Plugin loaded: {} (enabled={})", plugin_config_.name.toStdString(),
+               plugin_config_.enabled ? "yes" : "no");
 
   // Load statistics
   QJsonObject stats = json["statistics"].toObject();
@@ -535,32 +581,22 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   labeled_images_ = stats["labeled_images"].toInt(0);
   total_polygons_ = stats["total_polygons"].toInt(0);
 
-  // Load crop configuration
-  if (json.contains("crop_config"))
-  {
-    crop_config_ = CropConfig::FromJson(json["crop_config"].toObject());
-  }
-
-  // Load import path configuration
-  if (json.contains("import_path_config"))
-  {
-    import_path_config_ = ImportPathConfig::FromJson(json["import_path_config"].toObject());
-  }
-
-  // Load dataset export options (projects saved before they existed use the defaults)
+  crop_config_ = CropConfig::FromJson(json["crop_config"].toObject());
+  import_path_config_ = ImportPathConfig::FromJson(json["import_path_config"].toObject());
+  // Projects saved before the dataset export options existed use the defaults
   SetExportOptions(ExportOptionsFromJson(json["export_options"].toObject()));
-
-  // Load split configuration
-  if (json.contains("split_config"))
-  {
-    split_config_ = SplitConfig::FromJson(json["split_config"].toObject());
-  }
+  split_config_ = SplitConfig::FromJson(json["split_config"].toObject());
 
   // Load image splits
   image_splits_.clear();
   QJsonObject splits_obj = json["image_splits"].toObject();
   for (auto it = splits_obj.begin(); it != splits_obj.end(); ++it)
   {
+    if (!it.value().isString())
+    {
+      spdlog::warn("Skipping malformed split entry for {}", it.key().toStdString());
+      continue;
+    }
     image_splits_[it.key()] = it.value().toString();
   }
 
@@ -569,6 +605,11 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   QJsonArray models_array = json["model_versions"].toArray();
   for (const auto& model_val : models_array)
   {
+    if (!model_val.isObject())
+    {
+      spdlog::warn("Skipping malformed model version entry in project file");
+      continue;
+    }
     model_versions_.append(ModelVersion::FromJson(model_val.toObject()));
   }
   

@@ -44,6 +44,7 @@
 #include "aipluginmanager.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
+#include "atomicfile.h"
 #include "edgeassistdialogs.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -57,6 +58,20 @@
 #include "unlabeledsearch.h"
 #include "viewfiltersummary.h"
 #include "ui_mainwindow.h"
+
+namespace
+{
+
+// Writes `image` as PNG through atomicfile, so a failed or interrupted save never
+// leaves a truncated image in the project.
+bool SaveImageAtomically(const QImage& image, const QString& path, QString* error)
+{
+  return atomicfile::WriteFile(
+      path, [&image](QIODevice& device) { return image.save(&device, "PNG"); },
+      atomicfile::Mode::kBinary, error);
+}
+
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
@@ -570,10 +585,14 @@ void MainWindow::AddImagesToProject()
 
   // Rescan project images (this will update splits for labeled images)
   ScanProjectImages();
-  SaveProjectConfig();
+  const bool config_saved = SaveProjectConfig();
 
   // Show results
   QString message = QString("Images added: %1\n").arg(copied);
+  if (!config_saved)
+  {
+    message += "Warning: project file not saved: " + last_save_error_ + "\n";
+  }
   if (skipped > 0)
   {
     message += QString("Skipped (already exist): %1\n").arg(skipped);
@@ -617,8 +636,16 @@ void MainWindow::Save()
   // If project is open, auto-save to labels folder
   if (!project_directory_.isEmpty())
   {
-    AutoSaveCurrentImage();
-    QMessageBox::information(this, "Success", "Annotations saved to labels/");
+    if (AutoSaveCurrentImage())
+    {
+      QMessageBox::information(this, "Success", "Annotations saved to labels/");
+    }
+    else
+    {
+      QMessageBox::critical(this, "Save Failed",
+                            "Annotations could not be saved. The previous label file was "
+                            "kept.\n\n" + last_save_error_);
+    }
     return;
   }
 
@@ -635,7 +662,12 @@ void MainWindow::Save()
     return;
   }
 
-  ui->label->ExportAnnotations(filename, 0);  // Export all polygons
+  QString error;
+  if (!ui->label->ExportAnnotations(filename, 0, &error))  // Export all polygons
+  {
+    QMessageBox::critical(this, "Save Failed", "Annotations could not be saved.\n\n" + error);
+    return;
+  }
   QMessageBox::information(this, "Success", "Annotations saved successfully!");
 }
 
@@ -752,21 +784,37 @@ void MainWindow::ExportDataset()
   QMessageBox::information(this, "Export Dataset", message + skipped);
 }
 
-void MainWindow::SaveProjectConfig()
+bool MainWindow::SaveProjectConfig()
 {
-  project_config_.SaveToFile(project_file_path_);
+  QString error;
+  if (!project_config_.SaveToFile(project_file_path_, &error))
+  {
+    last_save_error_ = error;
+    statusBar()->showMessage("Project file not saved: " + error, kSaveErrorTimeoutMs);
+    return false;
+  }
+  return true;
 }
 
-void MainWindow::AutoSaveCurrentImage()
+bool MainWindow::AutoSaveCurrentImage()
 {
-  if (current_artifact_id_ == segcore::kInvalidArtifactId) return;
-  if (current_image_path_.isEmpty() || project_directory_.isEmpty()) return;
+  // Nothing to save is not a failure.
+  if (current_artifact_id_ == segcore::kInvalidArtifactId) return true;
+  if (current_image_path_.isEmpty() || project_directory_.isEmpty()) return true;
 
   auto& anns = project_core_.GetAnnotations(current_artifact_id_);
   const auto* art = project_core_.GetArtifact(current_artifact_id_);
-  if (!art) return;
+  if (!art) return true;
 
-  Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height());
+  QString error;
+  if (!Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height(),
+                            &error))
+  {
+    last_save_error_ = error;
+    statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
+    return false;
+  }
+  return true;
 }
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
@@ -1071,28 +1119,28 @@ void MainWindow::CreateNewProject()
     return;
   }
 
-  // Create project directory structure
-  project_directory_ = projectDir + "/" + projectName;
-  QDir dir;
-
-  if (dir.exists(project_directory_))
+  // Create project directory structure. Work on locals: the members (and so
+  // later saves) only switch to the new project once its file is written.
+  const QString project_directory = projectDir + "/" + projectName;
+  if (QDir().exists(project_directory))
   {
     QMessageBox::warning(this, "Error", "Project already exists!");
     return;
   }
 
-  dir.mkpath(project_directory_);
-  dir.mkpath(project_directory_ + "/images");
-  dir.mkpath(Labels().LabelsDirectory());
-  dir.mkpath(project_directory_ + "/models");
-
-  // Initialize project config
-  project_config_.SetProjectName(projectName);
-  project_config_.SetProjectDirectory(project_directory_);
-  project_config_.UpdateStatistics(0, 0, 0);
-
-  project_file_path_ = project_directory_ + "/" + projectName + ".polyseg";
-  SaveProjectConfig();
+  ProjectConfig config = project_config_;
+  QString project_file_path;
+  QString error;
+  if (!config.CreateProject(project_directory, projectName, &project_file_path, &error))
+  {
+    QMessageBox::critical(this, "Save Failed",
+                          "The project file could not be written.\n\n" + error);
+    // Do not open (or add to recent projects) a project without a project file.
+    return;
+  }
+  project_directory_ = project_directory;
+  project_file_path_ = project_file_path;
+  project_config_ = config;
 
   // Open new project in a new window
   MainWindow* newWindow = new MainWindow();
@@ -1190,7 +1238,13 @@ void MainWindow::SaveProject()
     return;
   }
 
-  SaveProjectConfig();
+  if (!SaveProjectConfig())
+  {
+    QMessageBox::critical(this, "Save Failed",
+                          "The project could not be saved. The previous project file was "
+                          "kept.\n\n" + last_save_error_);
+    return;
+  }
   QMessageBox::information(this, "Success", "Project saved!");
 }
 
@@ -1252,7 +1306,14 @@ void MainWindow::RunTrainModel()
 
 void MainWindow::RunBatchDetect()
 {
-  AutoSaveCurrentImage();
+  // The batch rewrites .meta files and may reload the current image; do not
+  // start it while the current annotations are only in memory.
+  if (!AutoSaveCurrentImage())
+  {
+    QMessageBox::critical(this, "Batch Detection Not Started",
+                          "The current annotations could not be saved.\n\n" + last_save_error_);
+    return;
+  }
   ai_plugin_manager_->RunBatchDetect();
 }
 
@@ -1282,10 +1343,19 @@ void MainWindow::ShowPluginWizard()
 
     // Update project configuration
     project_config_.SetPluginConfig(new_config);
-    SaveProjectConfig();
+    const bool saved = SaveProjectConfig();
 
     // Update AI plugin manager
     ai_plugin_manager_->SetProjectConfig(&project_config_);
+
+    if (!saved)
+    {
+      QMessageBox::warning(this, "Plugin Not Saved",
+                           "The plugin is configured for this session, but the project file "
+                           "could not be saved:\n" +
+                               last_save_error_);
+      return;
+    }
 
     QMessageBox::information(this, "Plugin Configured",
                              QString("Plugin '%1' has been configured successfully.\n\n"
@@ -1316,7 +1386,9 @@ void MainWindow::ApproveCurrentAnnotations()
     return;
   }
 
-  AutoSaveCurrentImage();
+  // The .meta is removed only after the label was written, so a failed save
+  // never loses the AI detections. AutoSaveCurrentImage() reports the error.
+  if (!AutoSaveCurrentImage()) return;
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
   statusBar()->showMessage("Annotations approved and saved!", 3000);
   NextUnreviewedImage();
@@ -1397,7 +1469,7 @@ void MainWindow::ShowProjectSettings()
   if (dialog.exec() == QDialog::Accepted)
   {
     project_config_ = dialog.GetConfig();
-    SaveProjectConfig();
+    const bool saved = SaveProjectConfig();
     UpdateWindowTitle();
     UpdateStatusBar();
     
@@ -1422,6 +1494,14 @@ void MainWindow::ShowProjectSettings()
       }
     }
     
+    if (!saved)
+    {
+      QMessageBox::warning(this, "Settings Not Saved",
+                           "The settings apply to this session, but the project file could not "
+                           "be saved:\n" +
+                               last_save_error_);
+      return;
+    }
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
@@ -2286,11 +2366,12 @@ void MainWindow::ImportDataAsImage()
   }
 
   // Save processed image
-  if (!image.save(temp_path, "PNG"))
+  QString image_error;
+  if (!SaveImageAtomically(image, temp_path, &image_error))
   {
     QMessageBox::critical(this, "Save Failed",
         "Failed to save processed image.\n\n"
-        "Path: " + temp_path);
+        "Path: " + temp_path + "\n" + image_error);
     statusBar()->showMessage("Save failed", 3000);
     return;
   }
@@ -2314,11 +2395,12 @@ void MainWindow::ImportDataAsImage()
         QImage cropped = loaded_image.copy(crop.x, crop.y, crop_width, crop_height);
 
         // Save cropped image (overwrite the original)
-        if (!cropped.save(temp_path))
+        // Atomic: on failure the uncropped image written above stays intact
+        if (!SaveImageAtomically(cropped, temp_path, &image_error))
         {
           QMessageBox::warning(this, "Crop Failed",
               "Failed to apply project crop settings.\n\n"
-              "Using original processed image.");
+              "Using original processed image.\n" + image_error);
         }
       }
     }
@@ -2328,7 +2410,12 @@ void MainWindow::ImportDataAsImage()
   {
     // Rescan project images and save config
     ScanProjectImages();
-    SaveProjectConfig();
+    if (!SaveProjectConfig())
+    {
+      QMessageBox::warning(this, "Project Not Saved",
+                           "The image was imported, but the project file could not be "
+                           "saved.\n\n" + last_save_error_);
+    }
 
     // Load the new image
     int image_index = image_list_.indexOf(temp_filename);

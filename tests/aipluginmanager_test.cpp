@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -132,6 +133,38 @@ TEST_F(AIPluginManagerTest, BatchDetectWriteFailureKeepsPreviousMetaAndReportsIt
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
   ASSERT_EQ(status.count(), 1);
   EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+}
+
+// Runs as root too: QSaveFile cannot replace a directory with the .meta file.
+TEST_F(AIPluginManagerTest, BatchDetectMetaOverDirectoryReportsIt)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_TRUE(QFileInfo(project_ + "/labels/img.meta").isDir());
+  ASSERT_EQ(status.count(), 1);
+  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+}
+
+TEST_F(AIPluginManagerTest, WriteDataYamlListsClasses)
+{
+  config_.AddClass("leg", Qt::red);
+  QString error;
+  ASSERT_TRUE(manager_.WriteDataYaml(&error)) << error.toStdString();
+  const QByteArray yaml = ReadFile("data.yaml");
+  EXPECT_TRUE(yaml.contains("path: " + project_.toUtf8() + "\n"));
+  EXPECT_TRUE(yaml.contains("names:\n  0: leg\n"));
+  EXPECT_TRUE(yaml.contains("nc: 1\n"));
+}
+
+TEST_F(AIPluginManagerTest, WriteDataYamlOverDirectoryFailsAndReportsError)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/data.yaml"));
+  QString error;
+  EXPECT_FALSE(manager_.WriteDataYaml(&error));
+  EXPECT_TRUE(error.contains("data.yaml")) << error.toStdString();
 }
 
 TEST_F(AIPluginManagerTest, PromoteMetaToApprovedReplacesLabel)

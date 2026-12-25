@@ -117,6 +117,14 @@ class ProjectConfig
   // Writes the project file atomically (see atomicfile.h). Returns false on
   // failure, keeping the previous file; `error` receives the reason.
   bool SaveToFile(const QString& filepath, QString* error = nullptr);
+  // Creates a new project on disk: `directory` with images/, labels/ and
+  // models/, and the project file `<directory>/<name>.polyseg` written from
+  // this config (name, directory and statistics are set first). On failure
+  // the folders that are still empty are removed again, so a retry with the
+  // same name does not find a half-created project, and `error` receives the
+  // reason. Callers should work on a copy and keep it only on success.
+  bool CreateProject(const QString& directory, const QString& name,
+                     QString* project_file_path, QString* error = nullptr);
 
   void AddClass(const QString& name, const QColor& color, int index = -1);
   void RemoveClass(int class_id);
