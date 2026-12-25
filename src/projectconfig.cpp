@@ -11,6 +11,7 @@
 
 #include "atomicfile.h"
 #include "logger.h"
+#include "plugincommand.h"
 
 namespace
 {
@@ -50,6 +51,7 @@ DatasetExportOptions ExportOptionsFromJson(const QJsonObject& json)
 PluginConfig::PluginConfig()
     : enabled(false),
       name("AI Plugin"),
+      interpreter(""),
       env_setup(""),
       command("python3"),
       script_path(""),
@@ -69,7 +71,13 @@ QJsonObject PluginConfig::ToJson() const
   QJsonObject obj;
   obj["enabled"] = enabled;
   obj["name"] = name;
-  obj["env_setup"] = env_setup;
+  obj["interpreter"] = interpreter;
+  // env_setup is written only while it holds a legacy value that could not be
+  // migrated, so the user does not lose it before replacing it.
+  if (!env_setup.isEmpty())
+  {
+    obj["env_setup"] = env_setup;
+  }
   obj["command"] = command;
   obj["script_path"] = script_path;
   obj["detect_args"] = detect_args;
@@ -98,7 +106,25 @@ PluginConfig PluginConfig::FromJson(const QJsonObject& json)
   PluginConfig pc;
   pc.enabled = json["enabled"].toBool(false);
   pc.name = json["name"].toString("AI Plugin");
-  pc.env_setup = json["env_setup"].toString("");
+  pc.interpreter = json["interpreter"].toString("");
+  pc.env_setup = json["env_setup"].toString("").trimmed();
+  if (!pc.env_setup.isEmpty() && pc.interpreter.isEmpty())
+  {
+    // Projects written before plugins ran without a shell: "source X/bin/activate"
+    // becomes the interpreter X/bin/python.
+    const QString migrated = plugincommand::InterpreterFromEnvSetup(pc.env_setup);
+    if (!migrated.isEmpty())
+    {
+      spdlog::info("Plugin env_setup \"{}\" migrated to interpreter \"{}\"",
+                   pc.env_setup.toStdString(), migrated.toStdString());
+      pc.interpreter = migrated;
+      pc.env_setup.clear();
+    }
+  }
+  if (!pc.env_setup.isEmpty())
+  {
+    spdlog::warn("{}", plugincommand::IgnoredEnvSetupNotice(pc.env_setup).toStdString());
+  }
   pc.command = json["command"].toString("python3");
   pc.script_path = json["script_path"].toString("");
   pc.detect_args = json["detect_args"].toString("");

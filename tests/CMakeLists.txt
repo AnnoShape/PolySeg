@@ -9,6 +9,7 @@ set(POLYSEG_TEST_SOURCES
     viewtransform_test.cpp
     viewfiltersummary_test.cpp
     projectconfig_export_test.cpp
+    plugincommand_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})

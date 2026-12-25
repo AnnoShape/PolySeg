@@ -1,0 +1,89 @@
+{
+    "annotation_type": "boundingbox",
+    "classes": [
+        {
+            "color": "#c061cb",
+            "id": 0,
+            "index": 1,
+            "name": "leg"
+        },
+        {
+            "color": "#3584e4",
+            "id": 3,
+            "index": 0,
+            "name": "foot"
+        }
+    ],
+    "crop_config": {
+        "enabled": false,
+        "height": 0,
+        "width": 0,
+        "x": 0,
+        "y": 0
+    },
+    "image_splits": {
+        "a.bmp": "train",
+        "b.bmp": "train",
+        "c.bmp": "val",
+        "d.bmp": "test"
+    },
+    "import_path_config": {
+        "base_path": "/data/camera_b",
+        "skip_folders": [
+            "RAW"
+        ]
+    },
+    "model_versions": [
+        {
+            "name": "yolo_v1",
+            "notes": "",
+            "path": "models/yolo_v1/best.pt",
+            "timestamp": "2026-04-29T09:30:00",
+            "training_images_count": 1200
+        },
+        {
+            "name": "yolo_v2",
+            "notes": "more epochs",
+            "path": "models/yolo_v2/best.pt",
+            "timestamp": "2026-05-01T18:45:12",
+            "training_images_count": 1400
+        }
+    ],
+    "modified": "2026-12-23T21:30:00",
+    "name": "Camera B",
+    "plugin": {
+        "architecture": "yolov8n-seg",
+        "backbone": "",
+        "command": "python3",
+        "detect_args": "detect --model {model} --image {image}",
+        "enabled": true,
+        "interpreter": ".venv/bin/python",
+        "model_source": "trained",
+        "name": "YOLO",
+        "plugin_id": "yolo",
+        "pretrained_model_id": "yolov8n-seg",
+        "script_path": "./plugins/yolo_plugin.py",
+        "settings": {
+            "base_model": "yolov8n-seg.pt",
+            "batch": "16",
+            "confidence": "0.25",
+            "epochs": "100",
+            "model": "models/yolo_v2/best.pt"
+        },
+        "train_args": "train --data {dataset}",
+        "use_project_venv": true
+    },
+    "split_config": {
+        "enabled": true,
+        "hash_salt": "4f1e2d3c-0000-4000-8000-000000000002",
+        "target_test_ratio": 0.15,
+        "target_train_ratio": 0.65,
+        "target_val_ratio": 0.2
+    },
+    "statistics": {
+        "labeled_images": 4,
+        "total_images": 4,
+        "total_polygons": 9
+    },
+    "version": "1.0"
+}

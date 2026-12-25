@@ -82,6 +82,7 @@ set(POLYSEG_SOURCES
     src/aipluginmanager.cpp
     src/datasetexportrequest.cpp
     src/pluginwizard.cpp
+    src/plugincommand.cpp
     src/edgedetector.cpp
     src/edgeassist.cpp
     src/edgeassistdialogs.cpp
@@ -123,6 +124,7 @@ set(POLYSEG_HEADERS
     src/aipluginmanager.h
     src/datasetexportrequest.h
     src/pluginwizard.h
+    src/plugincommand.h
     src/edgedetector.h
     src/edgeassist.h
     src/edgeassistdialogs.h

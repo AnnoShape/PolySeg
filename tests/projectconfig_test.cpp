@@ -325,6 +325,10 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsE
 // - A file that cannot be opened or is not a JSON object makes LoadFromFile
 //   return false and leaves the config unchanged. Any JSON object loads:
 //   missing keys and values of the wrong type fall back to the defaults.
+// - Plugin "interpreter" (PS-004) replaces the legacy "env_setup" shell
+//   snippet. On load, "source X/bin/activate" (or ". X/bin/activate") becomes
+//   interpreter "X/bin/python" and env_setup is cleared. Any other env_setup is
+//   kept, ignored when the plugin runs, and written back only while non-empty.
 // ---------------------------------------------------------------------------
 
 namespace
@@ -384,7 +388,7 @@ ProjectConfig MakeFullConfig()
   PluginConfig plugin;
   plugin.enabled = true;
   plugin.name = "Detector";
-  plugin.env_setup = "source venv/bin/activate";
+  plugin.interpreter = "venv/bin/python";
   plugin.command = "python3.12";
   plugin.script_path = "./plugins/p.py";
   plugin.detect_args = "detect --image {image}";
@@ -457,6 +461,7 @@ void ExpectSameConfig(const ProjectConfig& a, const ProjectConfig& b)
   const PluginConfig& pb = b.GetPluginConfig();
   EXPECT_EQ(pa.enabled, pb.enabled);
   EXPECT_EQ(pa.name, pb.name);
+  EXPECT_EQ(pa.interpreter, pb.interpreter);
   EXPECT_EQ(pa.env_setup, pb.env_setup);
   EXPECT_EQ(pa.command, pb.command);
   EXPECT_EQ(pa.script_path, pb.script_path);
@@ -668,7 +673,8 @@ TEST_F(ProjectConfigTest, LegacyPluginWithoutWizardFieldsLoads)
   const PluginConfig& plugin = config.GetPluginConfig();
   EXPECT_TRUE(plugin.enabled);
   EXPECT_EQ(plugin.name, "AI Detector");
-  EXPECT_EQ(plugin.env_setup, "source venv/bin/activate");
+  EXPECT_EQ(plugin.interpreter, "venv/bin/python");  // migrated from env_setup
+  EXPECT_TRUE(plugin.env_setup.isEmpty());
   EXPECT_EQ(plugin.script_path, "./plugins/detector_plugin.py");
   EXPECT_EQ(plugin.settings.value("confidence"), "0.60");
   EXPECT_TRUE(plugin.settings.contains("base_model"));  // default key added on load
@@ -703,7 +709,7 @@ TEST_F(ProjectConfigTest, LegacyPluginWithoutWizardFieldsLoads)
 
 TEST_F(ProjectConfigTest, CurrentFixtureLoadsAndResavesIdentically)
 {
-  const QString path = FixturePath("current_2026-05_full.polyseg");
+  const QString path = FixturePath("current_2026-12_interpreter.polyseg");
   ProjectConfig config;
   ASSERT_TRUE(config.LoadFromFile(path));
 
@@ -714,6 +720,8 @@ TEST_F(ProjectConfigTest, CurrentFixtureLoadsAndResavesIdentically)
   EXPECT_EQ(config.GetClasses()[1].index, 0);
   EXPECT_EQ(config.GetPluginConfig().plugin_id, "yolo");
   EXPECT_TRUE(config.GetPluginConfig().use_project_venv);
+  EXPECT_EQ(config.GetPluginConfig().interpreter, ".venv/bin/python");
+  EXPECT_TRUE(config.GetPluginConfig().env_setup.isEmpty());
   EXPECT_EQ(config.GetImportPathConfig().skip_folders, QStringList{"RAW"});
   EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_train_ratio, 0.65);
   EXPECT_EQ(config.GetTrainCount(), 2);
@@ -737,7 +745,8 @@ TEST_F(ProjectConfigTest, CurrentFixtureLoadsAndResavesIdentically)
 
 TEST_F(ProjectConfigTest, LegacyFixturesResaveAsCurrentFormatWithoutLoss)
 {
-  for (const char* name : {"legacy_2026-01_basic.polyseg", "legacy_2026-01_plugin_v1.polyseg"})
+  for (const char* name : {"legacy_2026-01_basic.polyseg", "legacy_2026-01_plugin_v1.polyseg",
+                           "current_2026-05_full.polyseg", "legacy_2026-06_wizard_venv.polyseg"})
   {
     SCOPED_TRACE(name);
     ProjectConfig original;
@@ -760,6 +769,110 @@ TEST_F(ProjectConfigTest, LegacyFixturesResaveAsCurrentFormatWithoutLoss)
       EXPECT_TRUE(new_json.contains(key)) << key.toStdString();
     }
   }
+}
+
+// --- Plugin env_setup -> interpreter migration (PS-004) -------------------------
+
+TEST_F(ProjectConfigTest, PreInterpreterFixtureResavesWithInterpreterInsteadOfEnvSetup)
+{
+  // May 2026 format: "env_setup": "" and no "interpreter". On save the empty
+  // env_setup is dropped and an empty interpreter is added to the plugin
+  // section; the dataset export options section is added with its defaults.
+  const QString path = FixturePath("current_2026-05_full.polyseg");
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  EXPECT_TRUE(config.GetPluginConfig().interpreter.isEmpty());
+  EXPECT_TRUE(config.GetPluginConfig().env_setup.isEmpty());
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString out = dir.filePath("out.polyseg");
+  ASSERT_TRUE(config.SaveToFile(out));
+
+  QJsonObject expected = WithoutModified(ReadJsonObject(path));
+  QJsonObject plugin = expected["plugin"].toObject();
+  plugin.remove("env_setup");
+  plugin["interpreter"] = "";
+  expected["plugin"] = plugin;
+  QJsonObject saved = WithoutModified(ReadJsonObject(out));
+  EXPECT_TRUE(saved.contains("export_options"));
+  saved.remove("export_options");
+  EXPECT_EQ(saved, expected);
+}
+
+TEST_F(ProjectConfigTest, LegacyActivateEnvSetupMigratesToInterpreterAndIsNotWrittenBack)
+{
+  // Format of commit ccc4121, env_setup "source venv/bin/activate".
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(FixturePath("legacy_2026-01_plugin_v1.polyseg")));
+  ASSERT_EQ(config.GetPluginConfig().interpreter, "venv/bin/python");
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString out = dir.filePath("out.polyseg");
+  ASSERT_TRUE(config.SaveToFile(out));
+  const QJsonObject plugin = ReadJsonObject(out)["plugin"].toObject();
+  EXPECT_EQ(plugin["interpreter"].toString(), "venv/bin/python");
+  EXPECT_FALSE(plugin.contains("env_setup"));
+
+  ProjectConfig reloaded;
+  ASSERT_TRUE(reloaded.LoadFromFile(out));
+  EXPECT_EQ(reloaded.GetPluginConfig().interpreter, "venv/bin/python");
+  EXPECT_TRUE(reloaded.GetPluginConfig().env_setup.isEmpty());
+}
+
+TEST_F(ProjectConfigTest, WizardVenvEnvSetupWithQuotedPathMigrates)
+{
+  // Written by the plugin wizard before PS-004: absolute, quoted activate path.
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(FixturePath("legacy_2026-06_wizard_venv.polyseg")));
+  const PluginConfig& plugin = config.GetPluginConfig();
+  EXPECT_EQ(plugin.interpreter, "/home/user/thermal project/.venv/bin/python");
+  EXPECT_TRUE(plugin.env_setup.isEmpty());
+  EXPECT_TRUE(plugin.use_project_venv);
+  EXPECT_EQ(plugin.command, "python3");
+}
+
+TEST_F(ProjectConfigTest, OtherEnvSetupIsKeptIgnoredAndWrittenBack)
+{
+  const char* inputs[] = {
+      "conda activate thermal",
+      "source venv/bin/activate && export CUDA_VISIBLE_DEVICES=0",
+      "source $HOME/venv/bin/activate",
+  };
+  for (const char* env_setup : inputs)
+  {
+    SCOPED_TRACE(env_setup);
+    QJsonObject plugin;
+    plugin["enabled"] = true;
+    plugin["env_setup"] = env_setup;
+    QJsonObject root;
+    root["plugin"] = plugin;
+
+    ProjectConfig config;
+    ASSERT_TRUE(LoadFromBytes(&config, QJsonDocument(root).toJson()));
+    EXPECT_TRUE(config.GetPluginConfig().interpreter.isEmpty());
+    EXPECT_EQ(config.GetPluginConfig().env_setup, env_setup);
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString out = dir.filePath("out.polyseg");
+    ASSERT_TRUE(config.SaveToFile(out));
+    const QJsonObject saved = ReadJsonObject(out)["plugin"].toObject();
+    EXPECT_EQ(saved["env_setup"].toString(), env_setup);
+    EXPECT_EQ(saved["interpreter"].toString(), "");
+  }
+}
+
+TEST_F(ProjectConfigTest, ExplicitInterpreterWinsOverLegacyEnvSetup)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"plugin": {
+    "interpreter": "/opt/py/bin/python3",
+    "env_setup": "source other/bin/activate"
+  }})"));
+  EXPECT_EQ(config.GetPluginConfig().interpreter, "/opt/py/bin/python3");
+  EXPECT_EQ(config.GetPluginConfig().env_setup, "source other/bin/activate");
 }
 
 TEST_F(ProjectConfigTest, LoadingIntoUsedConfigResetsMissingSections)

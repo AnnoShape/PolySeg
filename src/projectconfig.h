@@ -27,7 +27,10 @@ struct PluginConfig
 {
   bool enabled;
   QString name;         // Plugin display name (e.g., "AI Detector")
-  QString env_setup;    // Environment setup command (e.g., "source venv/bin/activate")
+  QString interpreter;  // Program that runs the script (e.g., "venv/bin/python"); replaces the
+                        // first word of `command` when set. See plugincommand.h.
+  QString env_setup;    // Legacy shell snippet, no longer executed. Holds only a value that
+                        // could not be migrated to `interpreter` on load (shown as a warning).
   QString command;      // Command to execute (e.g., "python3")
   QString script_path;  // Path to plugin script (e.g., "./plugins/detector_plugin.py")
   QString detect_args;  // Arguments for detection (e.g., "detect --model {model} --image {image}
