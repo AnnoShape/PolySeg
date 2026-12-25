@@ -1,14 +1,19 @@
-// Edge assist parameters: JSON model, scopes and storage in the project file.
+// Edge assist parameters (JSON model, scopes, storage in the project file) and
+// per-polygon temperature statistics.
 
 #include <gtest/gtest.h>
+#include <segcore/normalized_format_serializer.h>
 
 #include <QFile>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <limits>
+#include <string>
 
 #include "edgeassist.h"
 #include "projectconfig.h"
@@ -34,6 +39,9 @@ EdgeAssistSettings NonDefaultSettings()
   s.fit_max_offset = 8.0;
   s.scale_with_image = false;
   s.reference_width = 640;
+  s.stats_ring_gap = 3.0;
+  s.stats_ring_width = 7.0;
+  s.export_stats_csv = true;
   return s;
 }
 
@@ -49,6 +57,38 @@ bool WriteText(const QString& path, const QByteArray& text)
   QFile file(path);
   if (!file.open(QIODevice::WriteOnly)) return false;
   return file.write(text) == text.size();
+}
+
+segcore::Segment RectSegment(int x0, int y0, int x1, int y1, int class_id,
+                             segcore::SegmentId id = 0)
+{
+  segcore::Segment s;
+  s.id = id;
+  s.class_id = class_id;
+  s.points = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+  return s;
+}
+
+// Grey image: white rectangles on black.
+QImage HotImage(int w, int h, const std::vector<QRect>& hot)
+{
+  QImage image(w, h, QImage::Format_Grayscale8);
+  image.fill(0);
+  for (const auto& r : hot)
+    for (int y = r.top(); y <= r.bottom(); ++y)
+      for (int x = r.left(); x <= r.right(); ++x) image.scanLine(y)[x] = 255;
+  return image;
+}
+
+EdgeAssistSettings GreySettings()
+{
+  EdgeAssistSettings s;
+  s.gray_t_min = 20.0;
+  s.gray_t_max = 30.0;
+  s.scale_with_image = false;
+  s.stats_ring_gap = 0.0;
+  s.stats_ring_width = 4.0;
+  return s;
 }
 
 // Removes the QSettings group written by a test (QStandardPaths test mode is on).
@@ -92,6 +132,7 @@ TEST(EdgeAssistProjectSettingsTest, FromJsonClampsAndRejectsInvalidValues)
   o["snap_radius"] = 1e9;           // above range -> 50
   o["fit_max_offset"] = -5.0;       // below range -> 1
   o["reference_width"] = 3e12;      // clamped before the int conversion -> 10000
+  o["stats_ring_width"] = 3e9;      // -> 100
   o["bold_every"] = 2.6;            // rounded -> 3
   o["opacity"] = "0.9";             // wrong type: ignored
   o["scale_with_image"] = 1;        // wrong type: ignored
@@ -102,6 +143,7 @@ TEST(EdgeAssistProjectSettingsTest, FromJsonClampsAndRejectsInvalidValues)
   EXPECT_DOUBLE_EQ(s.snap_radius, 50.0);
   EXPECT_DOUBLE_EQ(s.fit_max_offset, 1.0);
   EXPECT_EQ(s.reference_width, 10000);
+  EXPECT_DOUBLE_EQ(s.stats_ring_width, 100.0);
   EXPECT_EQ(s.bold_every, 3);
   EXPECT_DOUBLE_EQ(s.opacity, d.opacity);
   EXPECT_EQ(s.scale_with_image, d.scale_with_image);
@@ -123,7 +165,8 @@ TEST(EdgeAssistProjectSettingsTest, RangesAreTheClampingRanges)
   for (const char* key : {"isotherm_step", "opacity", "smoothing_sigma", "gray_t_min",
                           "gray_t_max", "snap_radius", "livewire_epsilon",
                           "livewire_length_penalty", "livewire_margin", "simplify_tolerance",
-                          "fit_max_offset", "bold_every", "reference_width"})
+                          "fit_max_offset", "stats_ring_gap", "stats_ring_width", "bold_every",
+                          "reference_width"})
   {
     const auto [min, max] = EdgeAssistSettings::Range(key);
     ASSERT_LT(min, max) << key;
@@ -158,7 +201,8 @@ TEST(EdgeAssistProjectSettingsTest, ProjectJsonHoldsOnlyResultParameters)
   for (const char* key :
        {"smoothing_sigma", "gray_t_min", "gray_t_max", "snap_radius", "livewire_epsilon",
         "livewire_length_penalty", "livewire_margin", "simplify_tolerance", "fit_max_offset",
-        "scale_with_image", "reference_width"})
+        "scale_with_image", "reference_width", "stats_ring_gap", "stats_ring_width",
+        "export_stats_csv"})
   {
     EXPECT_TRUE(project.contains(key)) << key;
     EXPECT_TRUE(EdgeAssistSettings::IsProjectKey(key)) << key;
@@ -362,4 +406,202 @@ TEST(EdgeAssistProjectSettingsTest, OldProjectOpensAndSavesWithoutBlock)
   const QJsonObject saved = ReadJson(path);
   EXPECT_FALSE(saved.contains("edge_assist"));
   EXPECT_EQ(saved["name"].toString(), "old");
+}
+
+TEST(EdgeAssistProjectSettingsTest, DefaultRingGapIsTwoPixels)
+{
+  EXPECT_DOUBLE_EQ(EdgeAssistSettings().stats_ring_gap, 2.0);
+}
+
+TEST(EdgeAssistProjectSettingsTest, ClassNamesByIndex)
+{
+  ProjectConfig config;
+  config.AddClass("leg", Qt::red);
+  config.AddClass("foot", Qt::blue);
+  const QStringList names = config.ClassNamesByIndex();
+  ASSERT_GE(names.size(), 2);
+  for (const auto& cls : config.GetClasses()) EXPECT_EQ(names[cls.index], cls.name);
+}
+
+// --- statistics through EdgeAssist ------------------------------------------
+
+TEST(EdgeAssistStatsTest, GreyFallbackStatisticsAndReason)
+{
+  EdgeAssist assist;
+  assist.SetSettings(GreySettings());
+  assist.SetImage(HotImage(40, 30, {QRect(QPoint(10, 8), QPoint(20, 18))}), QString());
+
+  const std::vector<segcore::Segment> segments{RectSegment(10, 8, 20, 18, 1, 5)};
+  const auto rows = assist.PolygonStats(segments, {"background", "leg"});
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kGreyLevels);
+  EXPECT_EQ(assist.FallbackReason(), "image has no file path");
+  EXPECT_EQ(rows[0].segment_id, 5u);
+  EXPECT_EQ(rows[0].class_name, "leg");
+  EXPECT_EQ(rows[0].stats.covered_pixels, 11 * 11);
+  EXPECT_FLOAT_EQ(rows[0].stats.inside.mean, 30.0f);
+  EXPECT_FLOAT_EQ(rows[0].stats.DeltaT(), 10.0f);
+
+  const QStringList lines = assist.StatsCsv(rows).split('\n', Qt::SkipEmptyParts);
+  ASSERT_EQ(lines.size(), 2);
+  EXPECT_TRUE(lines[0].startsWith("image,polygon_index,class_id,class_name,covered_pixels"));
+  EXPECT_TRUE(lines[1].endsWith(",grey,0.000,4.000")) << lines[1].toStdString();
+}
+
+TEST(EdgeAssistStatsTest, MissingTemperatureFileIsTheReason)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  EdgeAssist assist;
+  assist.SetImage(HotImage(4, 3, {}), dir.filePath("frame.png"));
+  EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kGreyLevels);
+  EXPECT_TRUE(assist.FallbackReason().startsWith("no temperature file found"));
+  EXPECT_TRUE(assist.FallbackReason().contains("frame.txt"));
+}
+
+TEST(EdgeAssistStatsTest, NearbyPolygonIsExcludedFromRing)
+{
+  // Second hot object 2 px to the right, inside the 4 px ring of the first one.
+  const auto image = HotImage(
+      48, 30, {QRect(QPoint(10, 8), QPoint(20, 18)), QRect(QPoint(23, 8), QPoint(33, 18))});
+  EdgeAssist assist;
+  assist.SetSettings(GreySettings());
+  assist.SetImage(image, QString());
+
+  const auto alone = assist.PolygonStats({RectSegment(10, 8, 20, 18, 0)});
+  ASSERT_EQ(alone.size(), 1u);
+  EXPECT_GT(alone[0].stats.ring.mean, 20.5f);  // ring sees the other hot object
+
+  const auto both =
+      assist.PolygonStats({RectSegment(10, 8, 20, 18, 0), RectSegment(23, 8, 33, 18, 0)});
+  ASSERT_EQ(both.size(), 2u);
+  EXPECT_FLOAT_EQ(both[0].stats.ring.mean, 20.0f);
+  EXPECT_FLOAT_EQ(both[1].stats.ring.mean, 20.0f);
+  EXPECT_LT(both[0].stats.ring.count, alone[0].stats.ring.count);
+}
+
+TEST(EdgeAssistStatsTest, UsesRawTemperatureFile)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString image_path = dir.filePath("frame.png");
+  // 4x3 matrix: the polygon covers the 2x2 block 31, 32 / 33, 34.
+  ASSERT_TRUE(WriteText(dir.filePath("frame.txt"), "20 20 20 20\n20 31 32 20\n20 33 34 20\n"));
+
+  EdgeAssistSettings s;
+  s.smoothing_sigma = 3.0;  // smoothing must not affect the statistics
+  s.scale_with_image = false;
+  s.stats_ring_gap = 0.0;
+  s.stats_ring_width = 1.0;
+  EdgeAssist assist;
+  assist.SetSettings(s);
+  assist.SetImage(HotImage(4, 3, {}), image_path);
+
+  const auto rows = assist.PolygonStats({RectSegment(1, 1, 2, 2, 0)});
+  ASSERT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kFile);
+  EXPECT_TRUE(assist.FallbackReason().isEmpty());
+  ASSERT_EQ(rows.size(), 1u);
+  EXPECT_EQ(rows[0].stats.inside.count, 4);
+  EXPECT_FLOAT_EQ(rows[0].stats.inside.min, 31.0f);
+  EXPECT_FLOAT_EQ(rows[0].stats.inside.max, 34.0f);
+  EXPECT_FLOAT_EQ(rows[0].stats.inside.mean, 32.5f);
+  EXPECT_FLOAT_EQ(rows[0].stats.ring.mean, 20.0f);
+  const QStringList lines = assist.StatsCsv(rows).split('\n', Qt::SkipEmptyParts);
+  ASSERT_EQ(lines.size(), 2);
+  EXPECT_TRUE(lines[1].startsWith("frame.png,0,0,,4,4,31.000,34.000,32.500,"));
+  EXPECT_TRUE(lines[1].endsWith(",file,0.000,1.000"));
+}
+
+TEST(EdgeAssistStatsTest, SizeMismatchIsReported)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ASSERT_TRUE(WriteText(dir.filePath("frame.txt"), "20 20 20\n20 20 20\n"));
+  EdgeAssist assist;
+  assist.SetImage(HotImage(4, 3, {}), dir.filePath("frame.png"));
+  EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kGreyLevels);
+  EXPECT_TRUE(assist.FallbackReason().contains("3x2"));
+  EXPECT_TRUE(assist.FallbackReason().contains("4x3"));
+}
+
+TEST(EdgeAssistStatsTest, RingScalesWithImage)
+{
+  EdgeAssistSettings s;
+  s.reference_width = 20;
+  s.stats_ring_gap = 1.0;
+  s.stats_ring_width = 2.0;
+  EdgeAssist assist;
+  assist.SetSettings(s);
+  assist.SetImage(HotImage(40, 10, {}), QString());
+  EXPECT_FLOAT_EQ(assist.StatsRing().gap, 2.0f);
+  EXPECT_FLOAT_EQ(assist.StatsRing().width, 4.0f);
+  EXPECT_TRUE(assist.StatsRingDescription().contains("(2.0, 6.0]"))
+      << assist.StatsRingDescription().toStdString();
+
+  s.stats_ring_width = 0.0;
+  assist.SetSettings(s);
+  EXPECT_TRUE(assist.StatsRingDescription().startsWith("none"));
+}
+
+TEST(EdgeAssistStatsTest, IndicesFollowLabelFileLines)
+{
+  EdgeAssist assist;
+  assist.SetImage(HotImage(20, 20, {}), QString());
+  segcore::Segment line;  // fewer than 3 points: not written to the label file
+  line.id = 2;
+  line.points = {{1, 1}, {5, 5}};
+  const std::vector<segcore::Segment> segments{RectSegment(1, 1, 4, 4, 0, 1), line,
+                                               RectSegment(10, 10, 14, 14, 2, 3)};
+  const auto rows = assist.PolygonStats(segments);
+  const std::string labels = segcore::SegmentsToNormalizedFormat(segments, 20, 20);
+  const auto label_lines = static_cast<size_t>(std::count(labels.begin(), labels.end(), '\n'));
+  ASSERT_EQ(rows.size(), label_lines);
+  EXPECT_EQ(rows[1].polygon_index, 1);
+  EXPECT_EQ(rows[1].class_id, 2);
+  EXPECT_EQ(EdgeAssist::RowOfSegment(rows, 3), 1);
+  EXPECT_EQ(EdgeAssist::RowOfSegment(rows, 2), -1);
+  EXPECT_EQ(EdgeAssist::RowOfSegment(rows, segcore::kInvalidSegmentId), -1);
+}
+
+TEST(EdgeAssistStatsTest, NoImageGivesNoRows)
+{
+  EdgeAssist assist;
+  assist.SetImage(QImage(), QString());
+  EXPECT_TRUE(assist.PolygonStats({RectSegment(0, 0, 2, 2, 0)}).empty());
+  EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kNone);
+}
+
+// --- CSV lifecycle -----------------------------------------------------------
+
+TEST(StatsCsvLifecycleTest, Decision)
+{
+  // label_write_ok, has_labels, export_enabled, real_temperatures
+  EXPECT_EQ(DecideStatsCsvAction(true, true, true, true), StatsCsvAction::kWrite);
+  EXPECT_EQ(DecideStatsCsvAction(false, true, true, true), StatsCsvAction::kKeep);
+  EXPECT_EQ(DecideStatsCsvAction(true, false, true, true), StatsCsvAction::kRemove);
+  EXPECT_EQ(DecideStatsCsvAction(true, false, false, false), StatsCsvAction::kRemove);
+  EXPECT_EQ(DecideStatsCsvAction(true, true, false, true), StatsCsvAction::kRemove);
+  EXPECT_EQ(DecideStatsCsvAction(true, true, true, false), StatsCsvAction::kRemove);
+}
+
+TEST(StatsCsvLifecycleTest, CsvPathFollowsLabelPath)
+{
+  EXPECT_EQ(EdgeAssist::StatsCsvPathForLabel("/p/labels/img_01.txt"), "/p/labels/img_01.stats.csv");
+  EXPECT_EQ(EdgeAssist::StatsCsvPathForLabel("/p/labels/a.b.txt"), "/p/labels/a.b.stats.csv");
+}
+
+TEST(StatsCsvLifecycleTest, WriteStatsCsv)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("a.stats.csv");
+  const QString csv = "polygon_index\n0\n";
+  ASSERT_TRUE(EdgeAssist::WriteStatsCsv(path, csv));
+  QFile file(path);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(QString::fromUtf8(file.readAll()), csv);
+
+  QString error;
+  EXPECT_FALSE(EdgeAssist::WriteStatsCsv(dir.filePath("missing/dir/x.csv"), csv, &error));
+  EXPECT_FALSE(error.isEmpty());
 }

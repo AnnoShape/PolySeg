@@ -7,6 +7,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTableWidget>
 #include <QTemporaryDir>
 
 #include "edgeassistdialogs.h"
@@ -87,6 +88,9 @@ TEST(EdgeAssistSettingsDialogTest, ShowsAllSettingsGiven)
   s.temperature_dir = "/data/thermal";
   s.scale_with_image = false;
   s.reference_width = 640;
+  s.stats_ring_gap = 3.5;
+  s.stats_ring_width = 8.0;
+  s.export_stats_csv = true;
   EdgeAssistSettingsDialog dialog(s, 320);
   EXPECT_EQ(dialog.GetSettings(), s);
 }
@@ -127,6 +131,64 @@ TEST(EdgeAssistSettingsDialogTest, StorageNoteAndSaveAsDefaults)
   EXPECT_FALSE(project.SaveAsUserDefaults());
   save_as_defaults->setChecked(true);
   EXPECT_TRUE(project.SaveAsUserDefaults());
+}
+
+namespace
+{
+
+edgefit::TemperatureStatsRow StatsRow(bool with_inside)
+{
+  edgefit::TemperatureStatsRow row;
+  row.polygon_index = 0;
+  row.class_id = 1;
+  row.class_name = "leg";
+  row.stats.covered_pixels = 9;
+  if (with_inside)
+  {
+    row.stats.inside.count = 9;
+    row.stats.inside.min = 30.0f;
+    row.stats.inside.max = 34.0f;
+    row.stats.inside.mean = 32.0f;
+  }
+  row.stats.ring.count = 20;
+  row.stats.ring.mean = 25.0f;
+  return row;
+}
+
+}  // namespace
+
+TEST(TemperatureStatsDialogTest, RealTemperaturesHaveNoWarning)
+{
+  TemperatureStatsView view;
+  view.real_temperatures = true;
+  view.selected_row = 0;
+  TemperatureStatsDialog dialog({StatsRow(true)}, view);
+  EXPECT_EQ(dialog.findChild<QLabel*>("grey_warning"), nullptr);
+  auto* table = Child<QTableWidget>(dialog, "stats_table");
+  ASSERT_NE(table, nullptr);
+  ASSERT_EQ(table->rowCount(), 1);
+  EXPECT_EQ(table->item(0, 1)->text(), "leg (1)");
+  EXPECT_EQ(table->item(0, 6)->text(), "32.00");
+  EXPECT_EQ(table->item(0, 10)->text(), "7.00");  // delta-T = 32 - 25
+  EXPECT_TRUE(table->horizontalHeaderItem(4)->text().contains(QChar(0x00B0)));
+  EXPECT_TRUE(table->item(0, 0)->isSelected());
+}
+
+TEST(TemperatureStatsDialogTest, GreyLevelsAreFlagged)
+{
+  TemperatureStatsView view;
+  view.real_temperatures = false;
+  view.fallback_reason = "no temperature file found";
+  TemperatureStatsDialog dialog({StatsRow(false)}, view);
+  auto* warning = Child<QLabel>(dialog, "grey_warning");
+  auto* table = Child<QTableWidget>(dialog, "stats_table");
+  ASSERT_TRUE(warning && table);
+  EXPECT_TRUE(warning->text().contains("no temperature file found"));
+  EXPECT_TRUE(table->horizontalHeaderItem(4)->text().contains("grey-derived"));
+  // Without inside samples the ring mean is still shown, delta-T is blank
+  EXPECT_EQ(table->item(0, 6)->text(), "");
+  EXPECT_EQ(table->item(0, 9)->text(), "25.00");
+  EXPECT_EQ(table->item(0, 10)->text(), "");
 }
 
 TEST(EdgeFitPreviewDialogTest, OpeningDoesNotRecomputeTheFit)

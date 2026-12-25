@@ -107,6 +107,7 @@ class MainWindow : public QMainWindow
   // Edge assist (thermal edges)
   void FitPolygonsToEdges(bool selected_only);
   void ShowEdgeAssistSettings();
+  void ShowTemperatureStatistics();
 
   // Edit operations
   void Undo();
@@ -139,6 +140,8 @@ class MainWindow : public QMainWindow
   bool SaveCurrentImageLabels(LabelStore::SaveKind kind);
   // Edge assist parameters of the project (the user's QSettings for older projects) -> canvas
   void ApplyProjectEdgeAssistSettings();
+  // Writes or removes <label>.stats.csv after an auto-save (see DecideStatsCsvAction)
+  void UpdateTemperatureStatsCsv(const QString& label_path, bool label_written, bool has_labels);
   void UpdateWindowTitle();
   void ScanProjectImages();
   void UpdateStatusBar();

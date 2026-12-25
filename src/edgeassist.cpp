@@ -14,6 +14,7 @@
 
 #include <edgefit/temperature_file.h>
 
+#include "atomicfile.h"
 #include "importedimagename.h"
 #include "logger.h"
 
@@ -33,8 +34,8 @@ segcore::Point2D ToPoint2D(const QPoint& p)
 
 // Single list of the parameters: Clamped / ToJson / FromJson / QSettings /
 // operator== iterate these tables. [min, max] is the valid range (also the
-// range of the settings dialog). kProject marks parameters that change Fit
-// results and are stored in the project file; kUser the display options.
+// range of the settings dialog). kProject marks parameters that change Fit /
+// statistics results and are stored in the project file; kUser the display options.
 using S = EdgeAssistSettings;
 enum class Scope
 {
@@ -86,6 +87,8 @@ const DoubleField kDoubleFields[] = {
     {"livewire_margin", &S::livewire_margin, 2.0, 100.0, Scope::kProject},
     {"simplify_tolerance", &S::simplify_tolerance, 0.0, 5.0, Scope::kProject},
     {"fit_max_offset", &S::fit_max_offset, 1.0, 50.0, Scope::kProject},
+    {"stats_ring_gap", &S::stats_ring_gap, 0.0, 50.0, Scope::kProject},
+    {"stats_ring_width", &S::stats_ring_width, 0.0, 100.0, Scope::kProject},
 };
 
 const IntField kIntFields[] = {
@@ -95,6 +98,7 @@ const IntField kIntFields[] = {
 
 const BoolField kBoolFields[] = {
     {"scale_with_image", &S::scale_with_image, Scope::kProject},
+    {"export_stats_csv", &S::export_stats_csv, Scope::kProject},
 };
 
 const StringField kStringFields[] = {
@@ -303,6 +307,7 @@ void EdgeAssist::SetImage(const QImage& image, const QString& source_path,
   temperature_loaded_ = false;
   uses_temperature_file_ = false;
   temperature_path_.clear();
+  fallback_reason_.clear();
   temperature_.clear();
   field_ = edgefit::EdgeField{};
   isolines_.clear();
@@ -339,10 +344,13 @@ void EdgeAssist::LoadTemperature()
   temperature_loaded_ = true;
   uses_temperature_file_ = false;
   temperature_path_.clear();
+  fallback_reason_.clear();
   const int w = gray_.width();
   const int h = gray_.height();
+  QStringList rejected;  // existing candidates that could not be used, with the reason
 
-  for (const auto& path : TemperatureFileCandidates(source_path_, settings_.temperature_dir))
+  const QStringList candidates = TemperatureFileCandidates(source_path_, settings_.temperature_dir);
+  for (const auto& path : candidates)
   {
     if (!QFileInfo::exists(path)) continue;
     std::string err;
@@ -354,6 +362,8 @@ void EdgeAssist::LoadTemperature()
     {
       spdlog::warn("[EdgeAssist] {}: cannot parse temperature matrix: {}", path.toStdString(),
                    err);
+      rejected << QString("%1: cannot parse (%2)")
+                      .arg(QFileInfo(path).fileName(), QString::fromStdString(err));
       continue;
     }
     if (m.width == w && m.height == h)
@@ -366,6 +376,12 @@ void EdgeAssist::LoadTemperature()
     {
       spdlog::warn("[EdgeAssist] {}: matrix {}x{} does not match image {}x{}",
                    path.toStdString(), m.width, m.height, w, h);
+      rejected << QString("%1: matrix %2x%3 does not match image %4x%5")
+                      .arg(QFileInfo(path).fileName())
+                      .arg(m.width)
+                      .arg(m.height)
+                      .arg(w)
+                      .arg(h);
       continue;
     }
     uses_temperature_file_ = true;
@@ -375,6 +391,13 @@ void EdgeAssist::LoadTemperature()
   }
 
   // Fallback: grey level -> temperature (linear export mapping).
+  if (!rejected.isEmpty())
+    fallback_reason_ = rejected.join("; ");
+  else if (source_path_.isEmpty())
+    fallback_reason_ = "image has no file path";
+  else
+    fallback_reason_ = QString("no temperature file found (looked for %1)")
+                           .arg(candidates.isEmpty() ? QString() : candidates.first());
   std::vector<unsigned char> g(static_cast<size_t>(w) * h);
   for (int y = 0; y < h; ++y)
   {
@@ -385,6 +408,13 @@ void EdgeAssist::LoadTemperature()
                                             static_cast<float>(settings_.gray_t_max));
   spdlog::info("[EdgeAssist] no temperature file for {}, using grey levels",
                source_path_.toStdString());
+}
+
+bool EdgeAssist::EnsureTemperature()
+{
+  if (gray_.isNull()) return false;
+  if (!temperature_loaded_) LoadTemperature();
+  return temperature_.size() == static_cast<size_t>(gray_.width()) * gray_.height();
 }
 
 bool EdgeAssist::EnsureField()
@@ -523,6 +553,97 @@ float EdgeAssist::SmoothingSigma() const
       settings_.smoothing_sigma * settings_.PixelScale(gray_.width()), 0.5, MAX_EFFECTIVE_SIGMA));
 }
 
+edgefit::RingParams EdgeAssist::StatsRing() const
+{
+  const double k = settings_.PixelScale(gray_.width());
+  edgefit::RingParams ring;
+  ring.gap = static_cast<float>(std::max(0.0, settings_.stats_ring_gap * k));
+  ring.width = static_cast<float>(std::max(0.0, settings_.stats_ring_width * k));
+  return ring;
+}
+
+EdgeAssist::TemperatureSource EdgeAssist::Source()
+{
+  if (!EnsureTemperature()) return TemperatureSource::kNone;
+  return uses_temperature_file_ ? TemperatureSource::kFile : TemperatureSource::kGreyLevels;
+}
+
+std::vector<edgefit::TemperatureStatsRow> EdgeAssist::PolygonStats(
+    const std::vector<segcore::Segment>& segments, const QStringList& class_names)
+{
+  std::vector<edgefit::TemperatureStatsRow> rows;
+  if (!EnsureTemperature()) return rows;
+  // Same polygons, in the same order, as the label file (fewer than 3 points are not written)
+  std::vector<const segcore::Segment*> written;
+  std::vector<std::vector<segcore::Point2D>> polygons;
+  for (const auto& seg : segments)
+  {
+    if (seg.points.size() < 3) continue;
+    written.push_back(&seg);
+    polygons.push_back(seg.points);
+  }
+  const auto stats = edgefit::ComputeTemperatureStats(temperature_, gray_.width(),
+                                                      gray_.height(), polygons, StatsRing());
+  if (stats.size() != written.size()) return rows;
+  rows.reserve(written.size());
+  for (size_t i = 0; i < written.size(); ++i)
+  {
+    edgefit::TemperatureStatsRow row;
+    row.polygon_index = static_cast<int>(i);
+    row.segment_id = written[i]->id;
+    row.class_id = written[i]->class_id;
+    if (row.class_id >= 0 && row.class_id < class_names.size())
+      row.class_name = class_names[row.class_id].toStdString();
+    row.stats = stats[i];
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+QString EdgeAssist::StatsCsv(const std::vector<edgefit::TemperatureStatsRow>& rows)
+{
+  const edgefit::RingParams ring = StatsRing();
+  edgefit::TemperatureStatsCsvContext context;
+  context.image = QFileInfo(source_path_).fileName().toStdString();
+  context.temperature_source = Source() == TemperatureSource::kFile ? "file" : "grey";
+  context.ring_gap_px = ring.gap;
+  context.ring_width_px = ring.width;
+  return QString::fromStdString(edgefit::FormatTemperatureStatsCsv(rows, context));
+}
+
+QString EdgeAssist::StatsRingDescription() const
+{
+  const edgefit::RingParams ring = StatsRing();
+  if (ring.width <= 0.0f) return "none (ring width 0)";
+  return QString("pixels at distance (%1, %2] px from the polygon, other polygons excluded")
+      .arg(ring.gap, 0, 'f', 1)
+      .arg(ring.gap + ring.width, 0, 'f', 1);
+}
+
+int EdgeAssist::RowOfSegment(const std::vector<edgefit::TemperatureStatsRow>& rows,
+                             segcore::SegmentId id)
+{
+  if (id == segcore::kInvalidSegmentId) return -1;
+  for (size_t i = 0; i < rows.size(); ++i)
+    if (rows[i].segment_id == id) return static_cast<int>(i);
+  return -1;
+}
+
+QString EdgeAssist::StatsCsvPathForLabel(const QString& label_path)
+{
+  const QFileInfo info(label_path);
+  return QDir(info.path()).filePath(info.completeBaseName() + ".stats.csv");
+}
+
+bool EdgeAssist::WriteStatsCsv(const QString& path, const QString& csv, QString* error)
+{
+  QString reason;
+  if (atomicfile::WriteFile(path, csv.toUtf8(), atomicfile::Mode::kBinary, &reason)) return true;
+  spdlog::warn("[EdgeAssist] {}", reason.toStdString());
+  if (error != nullptr) *error = reason;
+  return false;
+}
+
 edgefit::LiveWireParams EdgeAssist::LiveWireParams() const
 {
   edgefit::LiveWireParams p;
@@ -588,4 +709,12 @@ EdgeAssistStoragePlan PlanEdgeAssistStorage(const EdgeAssistSettings& original,
   plan.save_all_to_user = save_as_defaults;
   plan.save_user_local = !save_as_defaults;
   return plan;
+}
+
+StatsCsvAction DecideStatsCsvAction(bool label_write_ok, bool has_labels, bool export_enabled,
+                                    bool real_temperatures)
+{
+  if (!label_write_ok) return StatsCsvAction::kKeep;
+  if (!has_labels || !export_enabled || !real_temperatures) return StatsCsvAction::kRemove;
+  return StatsCsvAction::kWrite;
 }

@@ -181,6 +181,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           [this]() { FitPolygonsToEdges(false); });
   connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
           &MainWindow::ShowEdgeAssistSettings);
+  connect(ui->actionTemperatureStatistics, &QAction::triggered, this,
+          &MainWindow::ShowTemperatureStatistics);
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
   connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
           [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
@@ -849,15 +851,18 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   const auto* art = project_core_.GetArtifact(current_artifact_id_);
   if (!art) return true;
 
+  const LabelStore labels = Labels();
   QString error;
-  if (!Labels().WriteLabels(current_image_path_, anns.GetSegments(), art->width(), art->height(),
-                            kind, &error))
+  const bool label_written = labels.WriteLabels(current_image_path_, anns.GetSegments(),
+                                                art->width(), art->height(), kind, &error);
+  if (!label_written)
   {
     last_save_error_ = error;
     statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
-    return false;
   }
-  return true;
+  UpdateTemperatureStatsCsv(labels.LabelPath(current_image_path_), label_written,
+                            !anns.GetSegments().empty());
+  return label_written;
 }
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
@@ -1675,6 +1680,68 @@ void MainWindow::ApplyProjectEdgeAssistSettings()
       project_config_.GetEdgeAssistSettings(), EdgeAssistSettings::Load()));
 }
 
+void MainWindow::UpdateTemperatureStatsCsv(const QString& label_path, bool label_written,
+                                           bool has_labels)
+{
+  EdgeAssist& assist = ui->label->GetEdgeAssist();
+  const bool enabled = assist.Settings().export_stats_csv;
+  // Loading the temperature data is only needed when the CSV may be written
+  const bool real_temperatures = enabled && label_written && has_labels &&
+                                 assist.Source() == EdgeAssist::TemperatureSource::kFile;
+  const QString csv_path = EdgeAssist::StatsCsvPathForLabel(label_path);
+  switch (DecideStatsCsvAction(label_written, has_labels, enabled, real_temperatures))
+  {
+    case StatsCsvAction::kKeep:
+      return;
+    case StatsCsvAction::kRemove:
+      QFile::remove(csv_path);
+      return;
+    case StatsCsvAction::kWrite:
+      break;
+  }
+  if (ui->label->GetAnnotationSet() == nullptr) return;
+  const auto rows = assist.PolygonStats(ui->label->GetAnnotationSet()->GetSegments(),
+                                        project_config_.ClassNamesByIndex());
+  QString error;
+  if (!EdgeAssist::WriteStatsCsv(csv_path, assist.StatsCsv(rows), &error))
+    statusBar()->showMessage("Cannot write " + csv_path + ": " + error, 8000);
+}
+
+void MainWindow::ShowTemperatureStatistics()
+{
+  PolygonCanvas* canvas = ui->label;
+  EdgeAssist& assist = canvas->GetEdgeAssist();
+  if (!assist.HasImage() || canvas->GetAnnotationSet() == nullptr)
+  {
+    QMessageBox::information(this, "Temperature Statistics", "Load an image first.");
+    return;
+  }
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  const auto rows = assist.PolygonStats(canvas->GetAnnotationSet()->GetSegments(),
+                                        project_config_.ClassNamesByIndex());
+  QApplication::restoreOverrideCursor();
+  if (rows.empty())
+  {
+    QMessageBox::information(this, "Temperature Statistics",
+                             "No polygons (with at least 3 points) in the current image.");
+    return;
+  }
+
+  TemperatureStatsView view;
+  view.real_temperatures = assist.Source() == EdgeAssist::TemperatureSource::kFile;
+  view.source = assist.FieldSourceDescription();
+  view.fallback_reason = assist.FallbackReason();
+  view.ring = assist.StatsRingDescription();
+  view.selected_row =
+      EdgeAssist::RowOfSegment(rows, canvas->GetAnnotationSet()->GetSelectedSegmentId());
+  view.csv = assist.StatsCsv(rows);
+  // Next to the label file in a project, next to the image otherwise
+  view.csv_path = EdgeAssist::StatsCsvPathForLabel(
+      project_directory_.isEmpty() ? current_image_path_ : Labels().LabelPath(current_image_path_));
+  TemperatureStatsDialog dialog(rows, view, this);
+  dialog.exec();
+}
+
 void MainWindow::ShowProjectStatistics()
 {
   QString stats = GetProjectStatistics();
@@ -2225,6 +2292,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Livewire Edges"] = ui->actionLiveWire;
   action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
   action_map["Fit All Polygons to Edges"] = ui->actionFitAllToEdges;
+  action_map["Temperature Statistics"] = ui->actionTemperatureStatistics;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)

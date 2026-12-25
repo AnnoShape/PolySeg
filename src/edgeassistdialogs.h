@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "edgeassist.h"
+#include <edgefit/temperature_stats.h>
 #include <segcore/types.h>
 
 class QCheckBox;
@@ -62,6 +63,9 @@ class EdgeAssistSettingsDialog : public QDialog
   QDoubleSpinBox* fit_offset_;
   QCheckBox* scale_with_image_;
   QSpinBox* reference_width_;
+  QDoubleSpinBox* stats_ring_gap_;
+  QDoubleSpinBox* stats_ring_width_;
+  QCheckBox* export_stats_csv_;
   QCheckBox* save_as_defaults_;
   QLabel* effective_;
 };
@@ -109,6 +113,36 @@ class EdgeFitPreviewDialog : public QDialog
   QRadioButton* show_both_;
   QCheckBox* show_isotherms_;
   QCheckBox* snap_vertices_;
+};
+
+// What the temperature statistics dialog shows besides the rows.
+struct TemperatureStatsView
+{
+  bool real_temperatures = false;  // false: grey-level fallback, values are not degrees C
+  QString source;                  // EdgeAssist::FieldSourceDescription()
+  QString fallback_reason;         // EdgeAssist::FallbackReason()
+  QString ring;                    // EdgeAssist::StatsRingDescription()
+  int selected_row = -1;           // row to highlight (-1 = none)
+  QString csv;                     // EdgeAssist::StatsCsv(rows)
+  QString csv_path;                // suggested file name for Save CSV
+};
+
+// Per-polygon temperature statistics of the current image (T_min, T_max,
+// T_mean, std inside the polygon, background ring mean and delta-T), with
+// export of the same table as CSV.
+class TemperatureStatsDialog : public QDialog
+{
+  Q_OBJECT
+
+ public:
+  TemperatureStatsDialog(const std::vector<edgefit::TemperatureStatsRow>& rows,
+                         const TemperatureStatsView& view, QWidget* parent = nullptr);
+
+ private:
+  void SaveCsv();
+
+  QString csv_;
+  QString csv_path_;
 };
 
 #endif  // EDGEASSISTDIALOGS_H

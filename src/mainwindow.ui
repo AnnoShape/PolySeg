@@ -139,6 +139,8 @@
     <addaction name="actionFitSelectedToEdges"/>
     <addaction name="actionFitAllToEdges"/>
     <addaction name="separator"/>
+    <addaction name="actionTemperatureStatistics"/>
+    <addaction name="separator"/>
     <addaction name="actionEdgeAssistSettings"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
@@ -557,6 +559,14 @@
    </property>
    <property name="toolTip">
     <string>Re-trace all polygons of the current image along thermal edges, with preview</string>
+   </property>
+  </action>
+  <action name="actionTemperatureStatistics">
+   <property name="text">
+    <string>Temperature Statistics...</string>
+   </property>
+   <property name="toolTip">
+    <string>T min / max / mean / std inside each polygon and delta-T against a background ring</string>
    </property>
   </action>
   <action name="actionEdgeAssistSettings">
