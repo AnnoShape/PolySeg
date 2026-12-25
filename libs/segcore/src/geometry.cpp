@@ -1,5 +1,6 @@
 #include <segcore/geometry.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -104,6 +105,41 @@ bool PointInPolygon(const std::vector<Point2D>& pts, Point2D pos)
     }
   }
   return inside;
+}
+
+BoundingBox PolygonBoundingBox(const std::vector<Point2D>& pts)
+{
+  if (pts.empty())
+  {
+    return {};
+  }
+  int min_x = pts[0].x;
+  int max_x = pts[0].x;
+  int min_y = pts[0].y;
+  int max_y = pts[0].y;
+  for (const auto& p : pts)
+  {
+    min_x = std::min(min_x, p.x);
+    max_x = std::max(max_x, p.x);
+    min_y = std::min(min_y, p.y);
+    max_y = std::max(max_y, p.y);
+  }
+  return {min_x, min_y, max_x - min_x, max_y - min_y};
+}
+
+int64_t PolygonDoubleArea(const std::vector<Point2D>& pts)
+{
+  const size_t n = pts.size();
+  if (n < static_cast<size_t>(kMinPolygonPoints))
+  {
+    return 0;
+  }
+  int64_t sum = 0;
+  for (size_t i = 0, j = n - 1; i < n; j = i++)
+  {
+    sum += static_cast<int64_t>(pts[j].x) * pts[i].y - static_cast<int64_t>(pts[i].x) * pts[j].y;
+  }
+  return sum < 0 ? -sum : sum;
 }
 
 }  // namespace segcore

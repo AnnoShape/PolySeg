@@ -1,5 +1,7 @@
+#include <segcore/geometry.h>
 #include <segcore/normalized_format_serializer.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <iomanip>
@@ -36,13 +38,24 @@ bool ParseCoordinate(const std::string& token, double& value)
 
 }  // namespace
 
-std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h)
+int ClampNormalizedPrecision(int precision)
 {
+  return std::clamp(precision, kMinNormalizedPrecision, kMaxNormalizedPrecision);
+}
+
+std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h,
+                                       int precision)
+{
+  // No size, no normalized coordinates: avoids inf/nan tokens in the output
+  if (w <= 0 || h <= 0)
+  {
+    return {};
+  }
   std::ostringstream out;
-  out << std::fixed << std::setprecision(6);
+  out << std::fixed << std::setprecision(ClampNormalizedPrecision(precision));
   for (const auto& seg : segs)
   {
-    if (seg.points.size() < 3)
+    if (seg.points.size() < static_cast<size_t>(kMinPolygonPoints))
     {
       continue;
     }
@@ -75,7 +88,7 @@ std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, 
     {
       tokens.push_back(token);
     }
-    if (tokens.size() < 7)
+    if (tokens.size() < static_cast<size_t>(1 + 2 * kMinPolygonPoints))
     {
       continue;
     }
@@ -105,6 +118,30 @@ std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, 
     result.push_back(std::move(seg));
   }
   return result;
+}
+
+std::string SegmentsToNormalizedBoxes(const std::vector<Segment>& segs, int w, int h, int precision)
+{
+  // No size, no normalized coordinates: avoids inf/nan tokens in the output
+  if (w <= 0 || h <= 0)
+  {
+    return {};
+  }
+  std::ostringstream out;
+  out << std::fixed << std::setprecision(ClampNormalizedPrecision(precision));
+  for (const auto& seg : segs)
+  {
+    if (seg.points.size() < static_cast<size_t>(kMinPolygonPoints))
+    {
+      continue;
+    }
+    const BoundingBox box = PolygonBoundingBox(seg.points);
+    const double cx = (box.x + box.width / 2.0) / w;
+    const double cy = (box.y + box.height / 2.0) / h;
+    out << seg.class_id << ' ' << cx << ' ' << cy << ' ' << static_cast<double>(box.width) / w
+        << ' ' << static_cast<double>(box.height) / h << '\n';
+  }
+  return out.str();
 }
 
 }  // namespace segcore

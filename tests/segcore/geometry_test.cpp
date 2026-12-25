@@ -72,3 +72,47 @@ TEST(InsertionIndexTest, TopEdgeInsertsAt1)
   int idx = InsertionIndex(s, {50, 0});
   EXPECT_EQ(idx, 1);
 }
+
+TEST(PolygonBoundingBoxTest, EmptyIsZero)
+{
+  BoundingBox box = PolygonBoundingBox({});
+  EXPECT_EQ(box.x, 0);
+  EXPECT_EQ(box.y, 0);
+  EXPECT_EQ(box.width, 0);
+  EXPECT_EQ(box.height, 0);
+}
+
+TEST(PolygonBoundingBoxTest, SpansMinToMax)
+{
+  BoundingBox box = PolygonBoundingBox({{30, 40}, {10, 90}, {50, 20}});
+  EXPECT_EQ(box.x, 10);
+  EXPECT_EQ(box.y, 20);
+  EXPECT_EQ(box.width, 40);
+  EXPECT_EQ(box.height, 70);
+}
+
+TEST(PolygonDoubleAreaTest, SquareIndependentOfOrientation)
+{
+  std::vector<Point2D> cw = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
+  std::vector<Point2D> ccw = {{0, 0}, {0, 10}, {10, 10}, {10, 0}};
+  EXPECT_EQ(PolygonDoubleArea(cw), 200);
+  EXPECT_EQ(PolygonDoubleArea(ccw), 200);
+}
+
+TEST(PolygonDoubleAreaTest, OddDoubleAreaForHalfPixelTriangle)
+{
+  // Right triangle with legs 1 and 3: area 1.5.
+  EXPECT_EQ(PolygonDoubleArea({{0, 0}, {1, 0}, {0, 3}}), 3);
+}
+
+TEST(PolygonDoubleAreaTest, DegenerateIsZero)
+{
+  EXPECT_EQ(PolygonDoubleArea({{0, 0}, {5, 5}}), 0);
+  EXPECT_EQ(PolygonDoubleArea({{0, 0}, {5, 5}, {10, 10}}), 0);
+}
+
+TEST(PolygonDoubleAreaTest, LargeCoordinatesDoNotOverflow)
+{
+  const int big = 100000;
+  EXPECT_EQ(PolygonDoubleArea({{0, 0}, {big, 0}, {big, big}, {0, big}}), 2LL * big * big);
+}

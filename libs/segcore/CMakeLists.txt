@@ -3,6 +3,7 @@ add_library(segcore STATIC
     src/history.cpp
     src/geometry.cpp
     src/normalized_format_serializer.cpp
+    src/coco_serializer.cpp
     src/display.cpp
     src/annotation_set.cpp
     src/project.cpp
