@@ -216,6 +216,22 @@ target_link_libraries(labelstore PUBLIC
     atomicfile
 )
 
+# Dataset export (normalized .txt, boxes, COCO JSON); no widgets, QtGui only for image sizes
+add_library(datasetexport STATIC
+    src/datasetexporter.cpp
+    src/datasetexporter.h
+    src/datasetexportoptions.h
+)
+
+target_include_directories(datasetexport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(datasetexport PUBLIC
+    Qt6::Core
+    Qt6::Gui
+    labelstore
+    segcore
+)
+
 # Create a library with core functionality (excluding main.cpp for testability)
 set(POLYSEG_LIB_SOURCES ${POLYSEG_SOURCES})
 list(REMOVE_ITEM POLYSEG_LIB_SOURCES src/main.cpp)
