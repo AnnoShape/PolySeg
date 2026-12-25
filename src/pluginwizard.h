@@ -54,8 +54,8 @@ struct PluginInfo
   QStringList strengths;
   QString requirements_file;
   QString script_path;
-  bool gpu_recommended;
-  bool is_custom;
+  bool gpu_recommended = false;
+  bool is_custom = false;
 };
 
 /**
@@ -67,7 +67,7 @@ struct CustomPluginConfig
   QString requirements_file;
   QString env_setup;
   QString name;
-  bool use_project_venv;
+  bool use_project_venv = false;
 };
 
 /**
@@ -79,10 +79,10 @@ struct PretrainedModel
   QString name;
   QString description;
   QString download_url;
-  qint64 size_bytes;
+  qint64 size_bytes = 0;
   QString checksum_sha256;
   QString dataset;
-  int num_classes;
+  int num_classes = 0;
   QString metrics;
   QString compatible_arch;
 };
@@ -160,11 +160,11 @@ class PluginWizard : public QWizard
   {
     QString path;
     QString version;
-    bool has_venv;
-    bool has_pip;
-    bool has_cuda;
+    bool has_venv = false;
+    bool has_pip = false;
+    bool has_cuda = false;
     QString cuda_version;
-    bool has_mps;  // Apple Silicon Metal Performance Shaders
+    bool has_mps = false;  // Apple Silicon Metal Performance Shaders
   };
 
   PythonInfo GetPythonInfo() const { return python_info_; }

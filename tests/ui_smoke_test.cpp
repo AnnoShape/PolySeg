@@ -1,0 +1,989 @@
+// Smoke tests for settings tabs, dialogs and plugin wizard pages.
+//
+// The tests run on the offscreen platform and never start a process, open a
+// network connection or show a blocking modal dialog. Code paths that would do
+// so (Python detection on the welcome page, real model downloads, validation
+// failures reported through QMessageBox) are deliberately not exercised.
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <new>
+
+#include <QAbstractButton>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeySequenceEdit>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QSlider>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QTextEdit>
+
+#include <ostream>
+#include <stdexcept>
+
+#include "aimodelsettingstab.h"
+#include "edgeassistdialogs.h"
+#include "importexportsettingstab.h"
+#include "metadataimportsettingsdialog.h"
+#include "modelcomparisondialog.h"
+#include "modelregistrationdialog.h"
+#include "pluginwizard.h"
+#include "projectconfig.h"
+#include "projectsettingstab.h"
+#include "settingsdialog.h"
+#include "shortcuteditdialog.h"
+#include "shortcutssettingstab.h"
+#include "wizardpages/configurationpage.h"
+#include "wizardpages/customconfigurationpage.h"
+#include "wizardpages/custompluginpage.h"
+#include "wizardpages/downloadpage.h"
+#include "wizardpages/modelselectionpage.h"
+#include "wizardpages/modelselectionpage_detectron2.h"
+#include "wizardpages/modelselectionpage_smp.h"
+#include "wizardpages/pluginselectionpage.h"
+#include "wizardpages/pretrainedmodelpage.h"
+#include "wizardpages/pretrainedmodelpage_detectron2.h"
+#include "wizardpages/pretrainedmodelpage_smp.h"
+#include "wizardpages/summarypage.h"
+#include "wizardpages/welcomepage.h"
+
+// Readable failure output for configuration comparisons.
+void PrintTo(const QJsonObject& json, std::ostream* os)
+{
+  *os << QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+}
+
+namespace
+{
+
+// Looks up a named child widget; a missing widget means the .ui file and the
+// test disagree, which is reported as a test failure (gtest catches the throw).
+template <typename T>
+T* Child(const QObject* parent, const char* name)
+{
+  T* child = parent->findChild<T*>(QString::fromLatin1(name));
+  if (child == nullptr)
+  {
+    throw std::runtime_error(std::string("missing child widget: ") + name);
+  }
+  return child;
+}
+
+// Serialized form of a configuration without the volatile "modified" stamp.
+QJsonObject ConfigJson(ProjectConfig& config)
+{
+  QTemporaryDir dir;
+  const QString path = dir.filePath("project.json");
+  if (!config.SaveToFile(path))
+  {
+    throw std::runtime_error("cannot save project config");
+  }
+  QFile file(path);
+  file.open(QIODevice::ReadOnly);
+  QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+  json.remove("modified");
+  return json;
+}
+
+// A configuration where every field a settings tab edits differs from the
+// defaults, so a tab that drops or rewrites a value fails the round trip.
+ProjectConfig MakeNonDefaultConfig()
+{
+  ProjectConfig config;
+  config.SetProjectName("Thermal study");
+  config.SetAnnotationType(AnnotationType::BoundingBox);
+  config.AddClass("leg", QColor(10, 20, 30));
+  config.AddClass("foot", QColor(200, 100, 50));
+
+  PluginConfig plugin;
+  plugin.enabled = true;
+  plugin.name = "Detector";
+  plugin.env_setup = "source venv/bin/activate";
+  plugin.command = "python3";
+  plugin.script_path = "plugins/detector.py";
+  plugin.detect_args = "detect --image {image}";
+  plugin.train_args = "train --data {dataset}";
+  plugin.settings["confidence"] = "0.4";
+  plugin.settings["device"] = "cpu";
+  plugin.plugin_id = "smp";
+  plugin.architecture = "Unet";
+  plugin.backbone = "resnet34";
+  config.SetPluginConfig(plugin);
+
+  SplitConfig split;
+  split.enabled = true;
+  // Ratios the UI can produce (whole percent) that are not exact in binary.
+  split.target_train_ratio = 0.57;
+  split.target_val_ratio = 0.29;
+  split.target_test_ratio = 0.14;
+  split.hash_salt = "fixed-salt";
+  config.SetSplitConfig(split);
+
+  CropConfig crop;
+  crop.enabled = true;
+  crop.x = 12;
+  crop.y = 34;
+  crop.width = 320;
+  crop.height = 240;
+  config.SetCropConfig(crop);
+
+  ImportPathConfig import_path;
+  import_path.base_path = "/data/images";
+  import_path.skip_folders = {"BMP", "raw"};
+  config.SetImportPathConfig(import_path);
+
+  ModelVersion model;
+  model.name = "model_v1";
+  model.path = "models/v1.pt";
+  model.timestamp = QDateTime(QDate(2026, 1, 2), QTime(3, 4, 5));
+  model.training_images_count = 42;
+  model.notes = "baseline";
+  config.AddModelVersion(model);
+  model.name = "model_v2";
+  model.path = "models/v2.pt";
+  config.AddModelVersion(model);
+
+  config.SetImageSplit("a.png", "train");
+  config.SetImageSplit("b.png", "test");
+  return config;
+}
+
+// Loads `config` into the tab, saves it back into the same object and checks
+// that nothing changed. The tab is bound to `config`, as in SettingsDialog.
+void ExpectRoundTrip(BaseSettingsTab& tab, ProjectConfig& config)
+{
+  const QJsonObject before = ConfigJson(config);
+  tab.LoadFromConfig(config);
+  tab.SaveToConfig(config);
+  EXPECT_EQ(ConfigJson(config), before);
+}
+
+// Action names that MainWindow::ApplyShortcuts maps to QActions, read from
+// the source so that a new action without a default shortcut fails the test.
+QStringList MainWindowShortcutActions()
+{
+  QFile file(QStringLiteral(POLYSEG_SOURCE_DIR "/src/mainwindow.cpp"));
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+  {
+    throw std::runtime_error("cannot read src/mainwindow.cpp");
+  }
+  const QString source = QString::fromUtf8(file.readAll());
+  static const QRegularExpression kEntry(R"re(action_map\["([^"]+)"\]\s*=)re");
+  QStringList names;
+  for (auto it = kEntry.globalMatch(source); it.hasNext();)
+  {
+    names.append(it.next().captured(1));
+  }
+  return names;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Settings tabs
+
+TEST(ProjectSettingsTabTest, RoundTripKeepsConfig)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  ExpectRoundTrip(tab, config);
+}
+
+TEST(ProjectSettingsTabTest, LoadShowsConfigValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+
+  EXPECT_EQ(Child<QLineEdit>(&tab, "project_name_edit_")->text(), "Thermal study");
+  EXPECT_EQ(Child<QComboBox>(&tab, "annotation_type_combo_")->currentIndex(),
+            static_cast<int>(AnnotationType::BoundingBox));
+  auto* table = Child<QTableWidget>(&tab, "classes_table_");
+  ASSERT_EQ(table->rowCount(), 2);
+  EXPECT_EQ(table->item(0, 1)->text(), "leg");
+  EXPECT_EQ(table->item(1, 1)->text(), "foot");
+  EXPECT_EQ(table->item(1, 2)->background().color(), QColor(200, 100, 50));
+}
+
+TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+  Child<QLineEdit>(&tab, "project_name_edit_")->setText("Renamed");
+  Child<QComboBox>(&tab, "annotation_type_combo_")->setCurrentIndex(0);
+  tab.SaveToConfig(config);
+
+  EXPECT_EQ(config.GetProjectName(), "Renamed");
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+}
+
+TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  AIModelSettingsTab tab(config, "/tmp/project");
+  ExpectRoundTrip(tab, config);
+}
+
+TEST(AIModelSettingsTabTest, RoundTripKeepsDefaultConfig)
+{
+  ProjectConfig config;
+  AIModelSettingsTab tab(config, "/tmp/project");
+  ExpectRoundTrip(tab, config);
+}
+
+TEST(AIModelSettingsTabTest, LoadShowsConfigValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  AIModelSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+
+  EXPECT_TRUE(Child<QCheckBox>(&tab, "plugin_enabled_checkbox_")->isChecked());
+  EXPECT_EQ(Child<QLineEdit>(&tab, "plugin_command_edit_")->text(), "python3");
+  EXPECT_EQ(Child<QTableWidget>(&tab, "plugin_settings_table_")->rowCount(), 2);
+  EXPECT_EQ(Child<QTableWidget>(&tab, "model_versions_table_")->rowCount(), 2);
+  EXPECT_EQ(Child<QSlider>(&tab, "train_ratio_slider_")->value(), 57);
+  EXPECT_EQ(Child<QSlider>(&tab, "val_ratio_slider_")->value(), 29);
+  EXPECT_EQ(Child<QSlider>(&tab, "test_ratio_slider_")->value(), 14);
+}
+
+TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  AIModelSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+  Child<QLineEdit>(&tab, "plugin_name_edit_")->setText("Other");
+  Child<QSlider>(&tab, "val_ratio_slider_")->setValue(30);
+  tab.SaveToConfig(config);
+
+  EXPECT_EQ(config.GetPluginConfig().name, "Other");
+  EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_val_ratio, 0.30);
+}
+
+TEST(ImportExportSettingsTabTest, RoundTripKeepsConfig)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ImportExportSettingsTab tab(config);
+  ExpectRoundTrip(tab, config);
+}
+
+TEST(ImportExportSettingsTabTest, LoadShowsConfigValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ImportExportSettingsTab tab(config);
+  tab.LoadFromConfig(config);
+
+  EXPECT_TRUE(Child<QCheckBox>(&tab, "crop_enabled_checkbox_")->isChecked());
+  EXPECT_EQ(Child<QSpinBox>(&tab, "crop_x_spinbox_")->value(), 12);
+  EXPECT_EQ(Child<QSpinBox>(&tab, "crop_height_spinbox_")->value(), 240);
+  EXPECT_EQ(Child<QLineEdit>(&tab, "import_base_path_edit_")->text(), "/data/images");
+  EXPECT_EQ(Child<QListWidget>(&tab, "skip_folders_list_")->count(), 2);
+}
+
+TEST(ShortcutsSettingsTabTest, ProjectConfigRoundTripIsNoOp)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ShortcutsSettingsTab tab;
+  ExpectRoundTrip(tab, config);
+}
+
+TEST(ShortcutsSettingsTabTest, DefaultExistsForEveryMainWindowAction)
+{
+  const QStringList actions = MainWindowShortcutActions();
+  ASSERT_FALSE(actions.isEmpty()) << "no action_map entries found in mainwindow.cpp";
+
+  ShortcutsSettingsTab tab;
+  const QMap<QString, QString> defaults = tab.GetShortcuts();
+  for (const QString& action : actions)
+  {
+    EXPECT_TRUE(defaults.contains(action)) << "no default shortcut for " << action.toStdString();
+  }
+  for (auto it = defaults.begin(); it != defaults.end(); ++it)
+  {
+    EXPECT_TRUE(actions.contains(it.key()))
+        << "default shortcut for unknown action " << it.key().toStdString();
+  }
+}
+
+TEST(ShortcutsSettingsTabTest, DefaultsAreValidAndUnique)
+{
+  ShortcutsSettingsTab tab;
+  const QMap<QString, QString> defaults = tab.GetShortcuts();
+  QMap<QString, QString> owner;
+  for (auto it = defaults.begin(); it != defaults.end(); ++it)
+  {
+    // An empty default means the action is unbound until the user assigns a key.
+    if (it.value().isEmpty()) continue;
+    EXPECT_FALSE(QKeySequence(it.value()).isEmpty()) << it.key().toStdString();
+    EXPECT_FALSE(owner.contains(it.value()))
+        << it.value().toStdString() << " used by " << owner.value(it.value()).toStdString()
+        << " and " << it.key().toStdString();
+    owner[it.value()] = it.key();
+  }
+}
+
+TEST(ShortcutsSettingsTabTest, SaveAndLoadRoundTripThroughSettings)
+{
+  QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+
+  ShortcutsSettingsTab first;
+  first.LoadShortcuts();
+  auto* table = Child<QTableWidget>(&first, "table_");
+  EXPECT_EQ(table->rowCount(), first.GetShortcuts().size());
+
+  QSignalSpy spy(&first, &ShortcutsSettingsTab::shortcutsChanged);
+  first.SaveShortcuts();
+  ASSERT_EQ(spy.count(), 1);
+
+  // A customized value survives, a missing one falls back to its default.
+  {
+    QSettings settings("PolySeg", "PolySeg");
+    settings.setValue("Shortcuts/Save", "Ctrl+Shift+S");
+    settings.remove("Shortcuts/Undo");
+  }
+  ShortcutsSettingsTab second;
+  second.LoadShortcuts();
+  EXPECT_EQ(second.GetShortcuts().value("Save"), "Ctrl+Shift+S");
+  EXPECT_EQ(second.GetShortcuts().value("Undo"), "Ctrl+Z");
+  EXPECT_EQ(second.GetShortcuts().size(), first.GetShortcuts().size());
+
+  QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+}
+
+// ---------------------------------------------------------------------------
+// Dialogs
+
+TEST(SettingsDialogTest, ConstructionDoesNotChangeConfig)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  const QJsonObject before = ConfigJson(config);
+  SettingsDialog dialog(config, "/tmp/project");
+
+  EXPECT_EQ(Child<QTabWidget>(&dialog, "tab_widget_")->count(), 4);
+  EXPECT_EQ(dialog.GetShortcutsTabIndex(), 3);
+  ProjectConfig result = dialog.GetConfig();
+  EXPECT_EQ(ConfigJson(result), before);
+}
+
+TEST(SettingsDialogTest, SaveWithoutEditsKeepsConfig)
+{
+  QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+  ProjectConfig config = MakeNonDefaultConfig();
+  const QJsonObject before = ConfigJson(config);
+  SettingsDialog dialog(config, "/tmp/project");
+  QSignalSpy shortcuts_spy(&dialog, &SettingsDialog::ShortcutsChanged);
+
+  Child<QPushButton>(&dialog, "save_button_")->click();
+
+  EXPECT_EQ(dialog.result(), QDialog::Accepted);
+  EXPECT_EQ(shortcuts_spy.count(), 1);
+  ProjectConfig result = dialog.GetConfig();
+  EXPECT_EQ(ConfigJson(result), before);
+  QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+}
+
+TEST(SettingsDialogTest, SetCurrentTabIgnoresInvalidIndex)
+{
+  ProjectConfig config;
+  SettingsDialog dialog(config, "/tmp/project");
+  auto* tabs = Child<QTabWidget>(&dialog, "tab_widget_");
+  dialog.SetCurrentTab(dialog.GetShortcutsTabIndex());
+  EXPECT_EQ(tabs->currentIndex(), 3);
+  dialog.SetCurrentTab(99);
+  dialog.SetCurrentTab(-1);
+  EXPECT_EQ(tabs->currentIndex(), 3);
+  dialog.RefreshModelList();
+}
+
+TEST(ShortcutEditDialogTest, ShowsAndClearsCurrentShortcut)
+{
+  ShortcutEditDialog dialog("Save", "Ctrl+S");
+  EXPECT_EQ(dialog.GetKeySequence(), "Ctrl+S");
+  EXPECT_TRUE(dialog.windowTitle().contains("Save"));
+  Child<QPushButton>(&dialog, "clear_button_")->click();
+  EXPECT_TRUE(dialog.GetKeySequence().isEmpty());
+}
+
+TEST(ModelRegistrationDialogTest, InitialValues)
+{
+  ModelRegistrationDialog dialog("/tmp/project", 3, 120);
+  EXPECT_EQ(dialog.GetModelName(), "model_v3_120imgs");
+  EXPECT_EQ(dialog.GetModelPath(), "models/best.pt");
+  EXPECT_EQ(dialog.GetTrainingCount(), 120);
+  EXPECT_TRUE(dialog.GetNotes().isEmpty());
+}
+
+TEST(ModelRegistrationDialogTest, FilledValuesAreTrimmedAndEmptyPathFallsBack)
+{
+  ModelRegistrationDialog dialog("/tmp/project", 1, 10);
+  Child<QLineEdit>(&dialog, "name_edit_")->setText("  custom  ");
+  Child<QLineEdit>(&dialog, "path_edit_")->setText("   ");
+  Child<QLineEdit>(&dialog, "count_edit_")->setText("77");
+  Child<QTextEdit>(&dialog, "notes_edit_")->setPlainText(" note ");
+  EXPECT_EQ(dialog.GetModelName(), "custom");
+  EXPECT_EQ(dialog.GetModelPath(), "models/best.pt");
+  EXPECT_EQ(dialog.GetTrainingCount(), 77);
+  EXPECT_EQ(dialog.GetNotes(), "note");
+}
+
+TEST(MetadataImportSettingsDialogTest, InitialStateCoversWholeFile)
+{
+  MetadataImportSettingsDialog dialog("/data/frame.txt", 320, 240);
+  EXPECT_FALSE(Child<QSpinBox>(&dialog, "crop_start_x_spinbox_")->isEnabled());
+
+  const MetadataImporter::ImportSettings settings = dialog.GetSettings();
+  EXPECT_DOUBLE_EQ(settings.range_min, 0.0);
+  EXPECT_DOUBLE_EQ(settings.range_max, 100.0);
+  EXPECT_EQ(settings.out_of_range_handling, MetadataImporter::ImportSettings::CLAMP_TO_BOUNDS);
+  EXPECT_FALSE(settings.enable_cropping);
+  EXPECT_EQ(settings.crop_end_x, 320);
+  EXPECT_EQ(settings.crop_end_y, 240);
+}
+
+TEST(MetadataImportSettingsDialogTest, ValidCropIsAccepted)
+{
+  MetadataImportSettingsDialog dialog("/data/frame.txt", 320, 240);
+  Child<QCheckBox>(&dialog, "crop_enabled_checkbox_")->setChecked(true);
+  EXPECT_TRUE(Child<QSpinBox>(&dialog, "crop_start_x_spinbox_")->isEnabled());
+  Child<QSpinBox>(&dialog, "crop_start_x_spinbox_")->setValue(10);
+  Child<QSpinBox>(&dialog, "crop_start_y_spinbox_")->setValue(20);
+  Child<QSpinBox>(&dialog, "crop_end_x_spinbox_")->setValue(110);
+  Child<QSpinBox>(&dialog, "crop_end_y_spinbox_")->setValue(220);
+  Child<QRadioButton>(&dialog, "zero_radio_")->setChecked(true);
+
+  // Valid input: accept() is reached without a warning box.
+  Child<QPushButton>(&dialog, "import_button_")->click();
+  EXPECT_EQ(dialog.result(), QDialog::Accepted);
+
+  const MetadataImporter::ImportSettings settings = dialog.GetSettings();
+  EXPECT_TRUE(settings.enable_cropping);
+  EXPECT_EQ(settings.crop_start_x, 10);
+  EXPECT_EQ(settings.crop_end_y, 220);
+  EXPECT_EQ(settings.out_of_range_handling, MetadataImporter::ImportSettings::SET_TO_ZERO);
+  // Invalid ranges and crops report through QMessageBox::warning (modal), so
+  // those branches are not exercised here.
+}
+
+TEST(ModelComparisonDialogTest, ConstructsWithModelsAndTestImages)
+{
+  QTemporaryDir project_dir;
+  ProjectConfig config = MakeNonDefaultConfig();
+  ModelComparisonDialog dialog(config, project_dir.path());
+
+  EXPECT_EQ(Child<QComboBox>(&dialog, "model_a_combo_")->count(), 2);
+  EXPECT_EQ(Child<QComboBox>(&dialog, "model_b_combo_")->currentIndex(), 1);
+  EXPECT_EQ(Child<QComboBox>(&dialog, "image_combo_")->count(), 1);
+  EXPECT_TRUE(Child<QPushButton>(&dialog, "compare_button_")->isEnabled());
+  // Without test images the constructor shows a modal warning; not exercised.
+}
+
+TEST(EdgeAssistSettingsDialogTest, ReturnsTheSettingsItWasGiven)
+{
+  EdgeAssistSettings in;
+  in.isotherm_step = 0.25;
+  in.bold_every = 5;
+  in.opacity = 0.4;
+  in.smoothing_sigma = 1.5;
+  in.gray_t_min = 20.0;
+  in.gray_t_max = 40.0;
+  in.temperature_dir = "/data/temps";
+  in.snap_radius = 6.5;
+  in.livewire_epsilon = 0.125;
+  in.livewire_length_penalty = 0.075;
+  in.livewire_margin = 12.0;
+  in.simplify_tolerance = 0.75;
+  in.fit_max_offset = 8.5;
+  in.scale_with_image = false;
+  in.reference_width = 640;
+
+  EdgeAssistSettingsDialog dialog(in, 640);
+  const EdgeAssistSettings out = dialog.GetSettings();
+  EXPECT_DOUBLE_EQ(out.isotherm_step, in.isotherm_step);
+  EXPECT_EQ(out.bold_every, in.bold_every);
+  EXPECT_DOUBLE_EQ(out.opacity, in.opacity);
+  EXPECT_DOUBLE_EQ(out.smoothing_sigma, in.smoothing_sigma);
+  EXPECT_DOUBLE_EQ(out.gray_t_min, in.gray_t_min);
+  EXPECT_DOUBLE_EQ(out.gray_t_max, in.gray_t_max);
+  EXPECT_EQ(out.temperature_dir, in.temperature_dir);
+  EXPECT_DOUBLE_EQ(out.snap_radius, in.snap_radius);
+  EXPECT_DOUBLE_EQ(out.livewire_epsilon, in.livewire_epsilon);
+  EXPECT_DOUBLE_EQ(out.livewire_length_penalty, in.livewire_length_penalty);
+  EXPECT_DOUBLE_EQ(out.livewire_margin, in.livewire_margin);
+  EXPECT_DOUBLE_EQ(out.simplify_tolerance, in.simplify_tolerance);
+  EXPECT_DOUBLE_EQ(out.fit_max_offset, in.fit_max_offset);
+  EXPECT_EQ(out.scale_with_image, in.scale_with_image);
+  EXPECT_EQ(out.reference_width, in.reference_width);
+}
+
+TEST(EdgeAssistSettingsDialogTest, RestoreDefaultsResetsNumericValues)
+{
+  EdgeAssistSettings in;
+  in.snap_radius = 20.0;
+  in.reference_width = 1024;
+  in.scale_with_image = false;
+  EdgeAssistSettingsDialog dialog(in, 0);
+
+  auto* buttons = dialog.findChild<QDialogButtonBox*>();
+  ASSERT_NE(buttons, nullptr);
+  buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+
+  const EdgeAssistSettings defaults;
+  const EdgeAssistSettings out = dialog.GetSettings();
+  EXPECT_DOUBLE_EQ(out.snap_radius, defaults.snap_radius);
+  EXPECT_EQ(out.reference_width, defaults.reference_width);
+  EXPECT_EQ(out.scale_with_image, defaults.scale_with_image);
+}
+
+TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
+{
+  QImage image(64, 48, QImage::Format_Grayscale8);
+  image.fill(128);
+  const EdgeFitPreviewDialog::Polygons before = {{{10, 10}, {30, 10}, {30, 30}, {10, 30}}};
+  const EdgeFitPreviewDialog::Polygons after = {{{11, 11}, {29, 11}, {29, 29}, {11, 29}}};
+
+  int calls = 0;
+  bool last_snap = true;
+  const EdgeFitPreviewDialog::Polygons snapped = {{{12, 12}, {28, 12}, {28, 28}, {12, 28}}};
+  auto recompute = [&](bool snap)
+  {
+    ++calls;
+    last_snap = snap;
+    return snap ? snapped : after;
+  };
+  int isotherm_calls = 0;
+  auto isotherms = [&](const QRect& roi, float scale)
+  {
+    ++isotherm_calls;
+    QImage overlay(static_cast<int>(roi.width() * scale), static_cast<int>(roi.height() * scale),
+                   QImage::Format_ARGB32);
+    overlay.fill(Qt::transparent);
+    return overlay;
+  };
+
+  // The caller passes the snap-off proposal, so opening does not run the fit again.
+  EdgeFitPreviewDialog dialog(image, isotherms, before, after, recompute, "labels/a.txt");
+  EXPECT_EQ(calls, 0);
+  EXPECT_EQ(isotherm_calls, 1);
+  EXPECT_EQ(dialog.GetAfter(), after);
+
+  QCheckBox* snap = nullptr;
+  for (QCheckBox* box : dialog.findChildren<QCheckBox*>())
+  {
+    if (box->text().startsWith("Snap"))
+    {
+      snap = box;
+    }
+  }
+  ASSERT_NE(snap, nullptr);
+  snap->setChecked(true);
+  EXPECT_EQ(calls, 1);
+  EXPECT_TRUE(last_snap);
+  // The recomputed proposal replaces the initial one.
+  EXPECT_EQ(dialog.GetAfter(), snapped);
+}
+
+TEST(EdgeFitPreviewDialogTest, WithoutCallbacksAfterEqualsBefore)
+{
+  QImage image(32, 32, QImage::Format_Grayscale8);
+  image.fill(0);
+  const EdgeFitPreviewDialog::Polygons before = {{{2, 2}, {20, 2}, {20, 20}}};
+  EdgeFitPreviewDialog dialog(image, nullptr, before, before, nullptr, QString());
+  EXPECT_EQ(dialog.GetAfter(), before);
+}
+
+// ---------------------------------------------------------------------------
+// Plugin wizard
+
+namespace
+{
+
+// Starts the wizard at the plugin selection page: initializing the welcome
+// page would start python3 processes to detect the environment.
+void StartAfterWelcome(PluginWizard& wizard)
+{
+  wizard.setStartId(Page_PluginSelection);
+  wizard.restart();
+}
+
+}  // namespace
+
+TEST(PluginWizardTest, ConstructsAllPagesWithoutInitializingThem)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  EXPECT_EQ(wizard.pageIds().size(), 9);
+  EXPECT_EQ(wizard.startId(), Page_Welcome);
+  EXPECT_EQ(wizard.GetContext(), WizardContext::ExistingProject);
+  EXPECT_EQ(wizard.GetProjectDir(), "/tmp/project");
+  EXPECT_TRUE(wizard.page(Page_Welcome)->validatePage());
+}
+
+namespace
+{
+
+// Default-initializes T in memory filled with 0xFF, so a member without an initializer keeps
+// garbage instead of the zero a fresh heap page would give it.
+template <typename T, typename Check>
+void CheckDefaultsOnDirtyMemory(Check check)
+{
+  alignas(T) unsigned char buffer[sizeof(T)];
+  std::memset(buffer, 0xFF, sizeof(buffer));
+  T* value = new (buffer) T;
+  check(*value);
+  value->~T();
+}
+
+}  // namespace
+
+TEST(PluginWizardTest, DataStructsInitializeFlagsAndCounts)
+{
+  CheckDefaultsOnDirtyMemory<PluginInfo>(
+      [](const PluginInfo& v)
+      {
+        EXPECT_FALSE(v.gpu_recommended);
+        EXPECT_FALSE(v.is_custom);
+      });
+  CheckDefaultsOnDirtyMemory<CustomPluginConfig>(
+      [](const CustomPluginConfig& v) { EXPECT_FALSE(v.use_project_venv); });
+  CheckDefaultsOnDirtyMemory<PretrainedModel>(
+      [](const PretrainedModel& v)
+      {
+        EXPECT_EQ(v.size_bytes, 0);
+        EXPECT_EQ(v.num_classes, 0);
+      });
+  CheckDefaultsOnDirtyMemory<PluginWizard::PythonInfo>(
+      [](const PluginWizard::PythonInfo& v)
+      {
+        EXPECT_FALSE(v.has_venv);
+        EXPECT_FALSE(v.has_pip);
+        EXPECT_FALSE(v.has_cuda);
+        EXPECT_FALSE(v.has_mps);
+      });
+}
+
+TEST(PluginWizardTest, FreshWizardHasNoVenvOrGpu)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  EXPECT_FALSE(wizard.GetCustomPluginConfig().use_project_venv);
+  const PluginWizard::PythonInfo info = wizard.GetPythonInfo();
+  EXPECT_FALSE(info.has_venv);
+  EXPECT_FALSE(info.has_pip);
+  EXPECT_FALSE(info.has_cuda);
+  EXPECT_FALSE(info.has_mps);
+
+  wizard.SetSelectedPluginId("smp");
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_FALSE(config.use_project_venv);
+  EXPECT_TRUE(config.env_setup.isEmpty());
+}
+
+TEST(PluginWizardTest, CustomPluginPath)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  StartAfterWelcome(wizard);
+  ASSERT_EQ(wizard.currentId(), Page_PluginSelection);
+  EXPECT_TRUE(wizard.currentPage()->isComplete());
+
+  Child<QRadioButton>(wizard.currentPage(), "custom_radio_")->click();
+  EXPECT_EQ(wizard.GetSelectedPluginId(), "custom");
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_CustomPlugin);
+
+  QWizardPage* page = wizard.currentPage();
+  EXPECT_FALSE(page->isComplete());
+  Child<QLineEdit>(page, "command_edit_")->setText("  ./my_plugin --flag  ");
+  EXPECT_TRUE(page->isComplete());
+  Child<QCheckBox>(page, "use_venv_checkbox_")->setChecked(true);
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_CustomConfiguration);
+  EXPECT_EQ(wizard.GetCustomPluginConfig().command, "./my_plugin --flag");
+  EXPECT_EQ(wizard.GetCustomPluginConfig().name, "Custom Plugin");
+
+  page = wizard.currentPage();
+  auto* table = Child<QTableWidget>(page, "settings_table_");
+  EXPECT_EQ(table->rowCount(), 3);  // default model/confidence/device rows
+  Child<QLineEdit>(page, "detect_args_edit_")->setText(" detect {image} ");
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Summary);
+  EXPECT_EQ(wizard.GetDetectArgs(), "detect {image}");
+  EXPECT_EQ(wizard.GetCustomSettings().value("device"), "cuda");
+  EXPECT_TRUE(
+      Child<QTextEdit>(wizard.currentPage(), "summary_text_")->toPlainText().contains("Custom"));
+
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_EQ(config.plugin_id, "custom");
+  EXPECT_EQ(config.command, "./my_plugin --flag");
+  EXPECT_EQ(config.detect_args, "detect {image}");
+  EXPECT_TRUE(config.use_project_venv);
+  EXPECT_EQ(config.model_source, "scratch");
+}
+
+TEST(PluginWizardTest, SmpPathNeedsNoDownload)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  StartAfterWelcome(wizard);
+  Child<QRadioButton>(wizard.currentPage(), "smp_radio_")->click();
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_ModelSelection);
+  EXPECT_FALSE(wizard.GetSelectedArchitecture().isEmpty());
+  EXPECT_FALSE(wizard.GetSelectedBackbone().isEmpty());
+
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_PretrainedModel);
+  EXPECT_EQ(wizard.GetSelectedModelId(), "imagenet_pretrained");
+  EXPECT_TRUE(wizard.currentPage()->isComplete());
+
+  // The download page is shown, but SMP weights need no URL: no network use.
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Download);
+  EXPECT_TRUE(wizard.currentPage()->isComplete());
+
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Configuration);
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Summary);
+
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_EQ(config.plugin_id, "smp");
+  EXPECT_EQ(config.model_source, "imagenet");
+  EXPECT_EQ(config.settings.value("confidence"), "0.50");
+  EXPECT_TRUE(config.settings.contains("image_size"));
+}
+
+TEST(PluginWizardTest, Detectron2ScratchPathSkipsDownload)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  StartAfterWelcome(wizard);
+  wizard.next();  // Detectron2 is the default selection
+  ASSERT_EQ(wizard.currentId(), Page_ModelSelection);
+  EXPECT_EQ(wizard.GetSelectedArchitecture(), "mask_rcnn");
+
+  wizard.next();  // validatePage stores the backbone shown in the combo box
+  ASSERT_EQ(wizard.currentId(), Page_PretrainedModel);
+  EXPECT_EQ(wizard.GetSelectedBackbone(), "R_50_FPN");
+  EXPECT_EQ(wizard.GetSelectedModelId(), "coco_mask_rcnn_R_50_FPN");
+  EXPECT_TRUE(wizard.currentPage()->isComplete());
+
+  // Selecting a COCO model would download it; choose scratch instead.
+  Child<QRadioButton>(wizard.currentPage(), "scratch_radio_")->click();
+  EXPECT_EQ(wizard.GetSelectedModelId(), "scratch");
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Configuration);
+
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_EQ(config.name, "Detectron2");
+  EXPECT_EQ(config.model_source, "scratch");
+  EXPECT_TRUE(config.detect_args.contains("--conf 0.50"));
+}
+
+TEST(PluginWizardTest, BackFromPretrainedRebuildsModelSelection)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  StartAfterWelcome(wizard);
+  wizard.next();
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_PretrainedModel);
+  wizard.back();
+  wizard.back();
+  ASSERT_EQ(wizard.currentId(), Page_PluginSelection);
+  Child<QRadioButton>(wizard.currentPage(), "smp_radio_")->click();
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_ModelSelection);
+  wizard.next();
+  EXPECT_EQ(wizard.GetSelectedModelId(), "imagenet_pretrained");
+}
+
+TEST(PretrainedModelPageTest, ExistingModeNeedsAnExistingFile)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetSelectedPluginId("detectron2");
+  auto* page = wizard.page(Page_PretrainedModel);
+  page->initializePage();
+
+  Child<QRadioButton>(page, "existing_radio_")->click();
+  EXPECT_EQ(wizard.GetSelectedModelId(), "existing");
+  EXPECT_FALSE(page->isComplete());
+
+  QTemporaryFile model;
+  ASSERT_TRUE(model.open());
+  Child<QLineEdit>(page, "existing_model_edit_")->setText(model.fileName());
+  EXPECT_TRUE(page->isComplete());
+  EXPECT_TRUE(page->validatePage());
+  EXPECT_EQ(wizard.GetModelPath(), model.fileName());
+}
+
+TEST(ConfigurationPageTest, DisablesDevicesThatWereNotDetected)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  auto* page = wizard.page(Page_Configuration);
+  EXPECT_FALSE(Child<QRadioButton>(page, "device_gpu_radio_")->isEnabled());
+  EXPECT_FALSE(Child<QRadioButton>(page, "device_mps_radio_")->isEnabled());
+  EXPECT_TRUE(Child<QRadioButton>(page, "device_cpu_radio_")->isEnabled());
+}
+
+TEST(ConfigurationPageTest, RestoresAndStoresValues)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetConfidenceThreshold(0.29);
+  wizard.SetNmsIouThreshold(0.57);
+  wizard.SetDeviceMode("cpu");
+  auto* page = wizard.page(Page_Configuration);
+
+  page->initializePage();
+  EXPECT_EQ(Child<QSlider>(page, "confidence_slider_")->value(), 29);
+  EXPECT_EQ(Child<QSlider>(page, "nms_slider_")->value(), 57);
+  EXPECT_TRUE(Child<QRadioButton>(page, "device_cpu_radio_")->isChecked());
+
+  Child<QSpinBox>(page, "image_size_spin_")->setValue(512);
+  EXPECT_TRUE(page->validatePage());
+  EXPECT_DOUBLE_EQ(wizard.GetConfidenceThreshold(), 0.29);
+  EXPECT_DOUBLE_EQ(wizard.GetNmsIouThreshold(), 0.57);
+  EXPECT_EQ(wizard.GetCustomSettings().value("image_size"), "512");
+}
+
+TEST(DownloadPageTest, IncompleteUntilInitializedWithoutDownload)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  auto* page = wizard.page(Page_Download);
+  EXPECT_FALSE(page->isComplete());
+
+  wizard.SetSelectedPluginId("detectron2");
+  wizard.SetSelectedModelId("existing");
+  page->initializePage();
+  EXPECT_TRUE(page->isComplete());
+  EXPECT_TRUE(page->validatePage());
+  EXPECT_FALSE(Child<QPushButton>(page, "cancel_button_")->isEnabled());
+}
+
+TEST(CustomConfigurationPageTest, RestoresSettingsFromWizard)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetDetectArgs("detect");
+  wizard.SetTrainArgs("train");
+  wizard.SetCustomSettings({{"alpha", "1"}});
+  auto* page = wizard.page(Page_CustomConfiguration);
+  page->initializePage();
+
+  EXPECT_EQ(Child<QLineEdit>(page, "train_args_edit_")->text(), "train");
+  auto* table = Child<QTableWidget>(page, "settings_table_");
+  ASSERT_EQ(table->rowCount(), 1);
+  Child<QPushButton>(page, "add_setting_button_")->click();
+  EXPECT_EQ(table->rowCount(), 2);
+  EXPECT_TRUE(page->validatePage());
+  // The empty row is dropped, the restored one is kept.
+  const QMap<QString, QString> expected = {{"alpha", "1"}};
+  EXPECT_EQ(wizard.GetCustomSettings(), expected);
+
+  // Without a command the test button reports an error instead of running.
+  Child<QPushButton>(page, "test_button_")->click();
+  EXPECT_TRUE(Child<QPlainTextEdit>(page, "test_output_")->toPlainText().contains("Error"));
+}
+
+TEST(SummaryPageTest, ListsSelectedPlugin)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetSelectedPluginId("detectron2");
+  wizard.SetSelectedArchitecture("mask_rcnn");
+  auto* page = wizard.page(Page_Summary);
+  page->initializePage();
+  EXPECT_TRUE(Child<QTextEdit>(page, "summary_text_")->toPlainText().contains("Detectron2"));
+  EXPECT_TRUE(page->validatePage());
+}
+
+// The *_Detectron2 / *_SMP pages are compiled but not added to the wizard.
+
+TEST(StandaloneWizardPagesTest, ModelSelectionDetectron2DefaultsAndRestore)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  ModelSelectionPage_Detectron2 page(&wizard);
+  page.initializePage();
+  EXPECT_EQ(wizard.GetSelectedArchitecture(), "mask_rcnn");
+  EXPECT_EQ(wizard.GetSelectedBackbone(), "R_50_FPN");
+
+  wizard.SetSelectedArchitecture("cascade_mask_rcnn");
+  wizard.SetSelectedBackbone("R_101_FPN");
+  page.initializePage();
+  EXPECT_TRUE(page.validatePage());
+  EXPECT_EQ(wizard.GetSelectedArchitecture(), "cascade_mask_rcnn");
+  EXPECT_EQ(wizard.GetSelectedBackbone(), "R_101_FPN");
+}
+
+TEST(StandaloneWizardPagesTest, ModelSelectionSmpStoresSelection)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  ModelSelectionPage_SMP page(&wizard);
+  page.initializePage();
+  EXPECT_TRUE(page.validatePage());
+  EXPECT_FALSE(wizard.GetSelectedArchitecture().isEmpty());
+  EXPECT_FALSE(wizard.GetSelectedBackbone().isEmpty());
+}
+
+TEST(StandaloneWizardPagesTest, PretrainedDetectron2Modes)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetSelectedArchitecture("mask_rcnn");
+  wizard.SetSelectedBackbone("R_50_FPN");
+  PretrainedModelPage_Detectron2 page(&wizard);
+  page.initializePage();
+  EXPECT_EQ(wizard.GetSelectedModelId(), "coco_mask_rcnn_R_50_FPN");
+
+  Child<QRadioButton>(&page, "scratchRadio")->click();
+  EXPECT_TRUE(page.isComplete());
+  EXPECT_TRUE(page.validatePage());
+  EXPECT_EQ(wizard.GetSelectedModelId(), "scratch");
+
+  Child<QRadioButton>(&page, "existingRadio")->click();
+  EXPECT_FALSE(page.isComplete());
+  QTemporaryFile model;
+  ASSERT_TRUE(model.open());
+  Child<QLineEdit>(&page, "existingModelEdit")->setText(model.fileName());
+  EXPECT_TRUE(page.isComplete());
+  EXPECT_TRUE(page.validatePage());
+  EXPECT_EQ(wizard.GetModelPath(), model.fileName());
+}
+
+TEST(StandaloneWizardPagesTest, PretrainedSmpModes)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  PretrainedModelPage_SMP page(&wizard);
+  page.initializePage();
+  EXPECT_EQ(wizard.GetSelectedModelId(), "imagenet_pretrained");
+  EXPECT_TRUE(page.isComplete());
+
+  Child<QRadioButton>(&page, "scratchRadio")->click();
+  EXPECT_EQ(wizard.GetSelectedModelId(), "scratch");
+  EXPECT_TRUE(page.validatePage());
+
+  Child<QRadioButton>(&page, "existingRadio")->click();
+  EXPECT_FALSE(page.isComplete());
+  Child<QLineEdit>(&page, "existingModelEdit")->setText("model.pt");
+  EXPECT_TRUE(page.isComplete());
+}
+
+int main(int argc, char** argv)
+{
+  // Keep QSettings (shortcuts) away from the user's real configuration.
+  QTemporaryDir config_home;
+  qputenv("XDG_CONFIG_HOME", config_home.path().toLocal8Bit());
+
+  QApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

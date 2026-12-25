@@ -191,3 +191,32 @@ add_test(NAME aipluginmanager_unit_tests COMMAND aipluginmanager_tests)
 set_tests_properties(aipluginmanager_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+add_executable(ui_smoke_tests
+    ui_smoke_test.cpp
+)
+
+target_link_libraries(ui_smoke_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Test
+)
+
+target_include_directories(ui_smoke_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+# The shortcut test reads MainWindow's action table from the source tree.
+target_compile_definitions(ui_smoke_tests PRIVATE
+    POLYSEG_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+)
+
+add_test(NAME ui_smoke_tests COMMAND ui_smoke_tests)
+
+set_tests_properties(ui_smoke_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
