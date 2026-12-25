@@ -1321,12 +1321,14 @@ void PolygonCanvas::ScheduleLiveWirePreview()
   {
     livewire_preview_pending_ = true;
     // Until then keep the old path only if it still starts at the last vertex (not after undo)
-    const segcore::Segment* ip = annotation_set_->GetInProgress();
-    const QPoint last = qt_adapter::ToQPoint(ip->points.back());
-    if (!livewire_preview_.isEmpty() && livewire_preview_.front() != last)
-      livewire_preview_.clear();
-    if (!livewire_closing_preview_.isEmpty() && livewire_closing_preview_.front() != last)
-      livewire_closing_preview_.clear();
+    const segcore::Segment* ip =
+        annotation_set_ == nullptr ? nullptr : annotation_set_->GetInProgress();
+    std::optional<QPoint> last;
+    if (ip != nullptr && !ip->points.empty())
+      last = qt_adapter::ToQPoint(ip->points.back());
+    for (QVector<QPoint>* path : {&livewire_preview_, &livewire_closing_preview_})
+      if (!path->isEmpty() && path->front() != last)
+        path->clear();
     return;
   }
   RecomputeLiveWirePreview();
