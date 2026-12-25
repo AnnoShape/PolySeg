@@ -37,6 +37,7 @@ class MainWindow : public QMainWindow
   void Decrease();
   void ResetZoom();
   void ChangeFillOpacity();
+  void UpdateViewFilterIndicator();
 
   void OnClassSelected(int index);
   void NextClass();
@@ -121,6 +122,7 @@ class MainWindow : public QMainWindow
 
   Ui::MainWindow* ui;
   QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar
+  QLabel* view_filter_label_ = nullptr;         // owned by the status bar
   QString current_image_path_;
   QString project_file_path_;
   QString project_directory_;

@@ -55,6 +55,7 @@
 #include "settingsdialog.h"
 #include "navigationkeys.h"
 #include "unlabeledsearch.h"
+#include "viewfiltersummary.h"
 #include "ui_mainwindow.h"
 
 MainWindow::MainWindow(QWidget* parent)
@@ -115,7 +116,7 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionResetZoom, &QAction::triggered, this, &MainWindow::ResetZoom);
   connect(ui->actionFitToWindow, &QAction::triggered, ui->label, &PolygonCanvas::FitToWindow);
   connect(ui->label, &PolygonCanvas::ZoomChanged, this, [this](double scale) {
-    statusBar()->showMessage(QString("Zoom %1%").arg(qRound(scale * 100.0)), 2000);
+    statusBar()->showMessage(tr("Zoom %1%").arg(qRound(scale * 100.0)), 2000);
   });
 
   // Polygon display toggles
@@ -125,6 +126,17 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionCurrentClassOnly, &QAction::toggled, ui->label,
           &PolygonCanvas::SetCurrentClassOnly);
   connect(ui->actionFillOpacity, &QAction::triggered, this, &MainWindow::ChangeFillOpacity);
+  // Filters that hide annotations stay visible in the status bar, so an image never looks
+  // unannotated (or Undo/Delete never act on unseen polygons) without a cue
+  view_filter_label_ = new QLabel(this);
+  view_filter_label_->setStyleSheet("QLabel { color: #d08000; font-weight: bold; }");
+  statusBar()->addPermanentWidget(view_filter_label_);
+  for (QAction* action :
+       {ui->actionHidePolygons, ui->actionCurrentClassOnly, ui->actionOutlinesOnly})
+  {
+    connect(action, &QAction::toggled, this, &MainWindow::UpdateViewFilterIndicator);
+  }
+  UpdateViewFilterIndicator();
   ui->label->SetFillOpacity(
       QSettings("PolySeg", "PolySeg").value("View/fillOpacity", ui->label->GetFillOpacity())
           .toDouble());
@@ -346,13 +358,22 @@ void MainWindow::ResetZoom()
 void MainWindow::ChangeFillOpacity()
 {
   bool ok = false;
-  const int percent = QInputDialog::getInt(this, "Fill Opacity", "Polygon fill opacity (%):",
+  const int percent = QInputDialog::getInt(this, tr("Fill Opacity"), tr("Polygon fill opacity (%):"),
                                            qRound(ui->label->GetFillOpacity() * 100.0), 0, 100,
                                            5, &ok);
   if (!ok) return;
   ui->label->SetFillOpacity(percent / 100.0);
   QSettings("PolySeg", "PolySeg").setValue("View/fillOpacity", ui->label->GetFillOpacity());
   if (!ui->actionFillPolygons->isChecked()) ui->actionFillPolygons->setChecked(true);
+}
+
+void MainWindow::UpdateViewFilterIndicator()
+{
+  const QString summary =
+      ViewFilterSummary(ui->actionHidePolygons->isChecked(),
+                        ui->actionCurrentClassOnly->isChecked(), ui->actionOutlinesOnly->isChecked());
+  view_filter_label_->setText(summary);
+  view_filter_label_->setVisible(!summary.isEmpty());
 }
 
 void MainWindow::OnClassSelected(int index)
