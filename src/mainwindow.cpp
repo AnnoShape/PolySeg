@@ -1782,6 +1782,7 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Shift+Click / Shift+Drag</b></td><td>Snap this vertex (inverts the toggle for one click)</td></tr>
 <tr><td><b>Ctrl+W</b></td><td>Livewire edges between vertices (toggle)</td></tr>
 <tr><td><b>Ctrl+Shift+F</b></td><td>Fit selected polygon to edges (preview, undoable)</td></tr>
+<tr><td><b>(unassigned)</b></td><td>Fit all polygons to edges (Edge Assist menu, preview, undoable)</td></tr>
 </table>
 
 <h3>Classes</h3>
@@ -1928,6 +1929,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
   action_map["Livewire Edges"] = ui->actionLiveWire;
   action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
+  action_map["Fit All Polygons to Edges"] = ui->actionFitAllToEdges;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)
