@@ -938,8 +938,10 @@ void MainWindow::GoToUnlabeledImage(int step)
   }
 
   ui->label->FinishCurrentPolygon();
-  const int idx = FindUnlabeledImage(image_list_, project_directory_ + "/labels",
-                                     current_image_index_, step);
+  const LabelStore labels = Labels();
+  const int idx = FindUnlabeledImage(
+      image_list_, [&labels](const QString& image) { return labels.HasLabel(image); },
+      current_image_index_, step);
   if (idx < 0)
   {
     // Status message, not a modal box: Ctrl+L is pressed repeatedly
