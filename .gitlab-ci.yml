@@ -64,6 +64,9 @@ build-linux:
     - cmake --build . --target coverage
     - lcov --summary coverage_project.info
     - /opt/venv/bin/lcov_cobertura coverage_project.info --base-dir "$CI_PROJECT_DIR" --output coverage.xml
+    # Coverage ratchet: fails below tools/coverage-thresholds.txt (last, so
+    # the reports above are still produced when it fails).
+    - python3 ../tools/check_coverage.py coverage_project.info --base-dir "$CI_PROJECT_DIR"
   # Matches the "lines......: 42.0% (...)" line of lcov --summary.
   coverage: '/lines\.*:\s*(\d+(?:\.\d+)?)%/'
   artifacts:

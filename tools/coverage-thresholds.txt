@@ -1,0 +1,19 @@
+# Minimum line coverage enforced in CI by tools/check_coverage.py.
+#
+# Format: one "<scope> <minimum percent>" pair per line; '#' starts a comment.
+#   total          all files in build/coverage_project.info (src/ and libs/)
+#   <path prefix>  files whose path relative to the repository root starts
+#                  with this prefix, e.g. libs/segcore/
+#
+# Ratchet rule: a merge request that raises coverage raises the matching
+# value here to the new figure minus 0.5 percentage point. Never lower a
+# value without a justification in the merge request description.
+#
+# Baseline: pipeline 3239457861 (2026-12-23)
+#   total         15.82% (1292 of 8167 lines)
+#   libs/segcore/ 86.54% (405 of 468 lines)
+#   libs/edgefit/ 93.13% (461 of 495 lines)
+
+total          15.3
+libs/segcore/  86.0
+libs/edgefit/  92.6
