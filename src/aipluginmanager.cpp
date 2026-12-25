@@ -92,17 +92,23 @@ bool AIPluginManager::IsPluginAvailable() const
   return QFile::exists(script);
 }
 
-plugincommand::Invocation AIPluginManager::BuildInvocation(const QString& args_template,
-                                                           const QMap<QString, QString>& variables)
+plugincommand::Invocation AIPluginManager::BuildInvocation(
+    const QString& args_template, const QString& args_field,
+    const QMap<QString, QString>& variables) const
 {
-  const PluginConfig& plugin = project_config_->GetPluginConfig();
-  const QString notice = plugincommand::IgnoredEnvSetupNotice(plugin.env_setup);
+  return plugincommand::Build(project_config_->GetPluginConfig(), args_template, variables,
+                              project_directory_, args_field);
+}
+
+void AIPluginManager::AnnounceIgnoredEnvSetup()
+{
+  const QString notice =
+      plugincommand::IgnoredEnvSetupNotice(project_config_->GetPluginConfig().env_setup);
   if (!notice.isEmpty())
   {
     spdlog::warn("{}", notice.toStdString());
     emit StatusMessage(notice, 10000);
   }
-  return plugincommand::Build(plugin, args_template, variables, project_directory_);
 }
 
 void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invocation)
@@ -387,7 +393,8 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     vars[it.key()] = it.value();
   }
 
-  ExecutePluginCommand(BuildInvocation(plugin.detect_args, vars));
+  AnnounceIgnoredEnvSetup();
+  ExecutePluginCommand(BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), vars));
 }
 
 bool AIPluginManager::WriteDataYaml(QString* error) const
@@ -498,12 +505,14 @@ void AIPluginManager::RunTrainModel()
   vars["val_count"] = QString::number(project_config_->GetValCount());
   vars["test_count"] = QString::number(project_config_->GetTestCount());
 
-  const plugincommand::Invocation invocation = BuildInvocation(plugin.train_args, vars);
+  const plugincommand::Invocation invocation =
+      BuildInvocation(plugin.train_args, QStringLiteral("train_args"), vars);
   if (!invocation.IsValid())
   {
     QMessageBox::critical(nullptr, "Plugin Error", invocation.error);
     return;
   }
+  AnnounceIgnoredEnvSetup();
 
   QMessageBox::StandardButton reply = QMessageBox::question(
       nullptr, "Start Training",
@@ -656,6 +665,16 @@ void AIPluginManager::RunBatchDetect()
     return;
   }
 
+  // The command and the argument template are the same for every image and
+  // are split before substitution, so one check covers the whole batch.
+  const plugincommand::Invocation probe = BuildInvocation(
+      project_config_->GetPluginConfig().detect_args, QStringLiteral("detect_args"), {});
+  if (!probe.IsValid())
+  {
+    QMessageBox::critical(nullptr, "Plugin Error", probe.error);
+    return;
+  }
+
   // Confirm batch operation
   int total_images = image_list_->size();
   int unreviewed = CountUnreviewedImages();
@@ -684,6 +703,7 @@ void AIPluginManager::RunBatchDetect()
   int skipped = 0;
 
   emit StatusMessage("Batch detection in progress...");
+  AnnounceIgnoredEnvSetup();
 
   // Process each image
   for (const QString& image_file : *image_list_)
@@ -754,7 +774,8 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     vars[it.key()] = it.value();
   }
 
-  const plugincommand::Invocation invocation = BuildInvocation(plugin.detect_args, vars);
+  const plugincommand::Invocation invocation =
+      BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), vars);
   if (!invocation.IsValid())
   {
     spdlog::error("{}", invocation.error.toStdString());
