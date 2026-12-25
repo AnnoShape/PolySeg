@@ -8,11 +8,14 @@
 #include <QTimer>
 #include <QVector>
 
+class QAbstractScrollArea;
+
 #include <optional>
 #include <vector>
 
 #include "edgeassist.h"
 #include "edgedetector.h"
+#include "viewtransform.h"
 #include <imgproc/frame.h>
 #include <segcore/artifact.h>
 #include <segcore/iannotation_set.h>
@@ -25,9 +28,24 @@ class PolygonCanvas : public QLabel
  public:
   explicit PolygonCanvas(QWidget* parent = nullptr);
 
+  // Zoom. The canvas resizes itself to the scaled image; inside a QScrollArea the given anchor
+  // (canvas coordinates, default: centre of the visible area) stays at the same screen position.
   void Increase();
   void Decrease();
   void ResetZoom();
+  void FitToWindow();
+  void SetZoom(double scale, std::optional<QPointF> anchor = std::nullopt);
+  double GetZoom() const { return view_.Scale(); }
+  const ViewTransform& GetViewTransform() const { return view_; }
+
+  // Display options. Hidden polygons cannot be selected; the polygon being drawn is always shown.
+  void SetPolygonsHidden(bool hidden);
+  void SetFillPolygons(bool fill);
+  void SetFillOpacity(double opacity);
+  void SetOutlinesOnly(bool outlines_only);
+  void SetCurrentClassOnly(bool current_class_only);
+  double GetFillOpacity() const { return fill_opacity_; }
+  bool IsSegmentVisible(const segcore::Segment& seg) const;
 
   QSize GetOriginalImageSize() const;
   // Writes all polygons in the normalized format, atomically. Returns false on
@@ -117,6 +135,7 @@ class PolygonCanvas : public QLabel
   void EdgeAssistMessage(const QString& message);
   // Temperature under the cursor while isotherms are shown; empty when there is none.
   void CursorTemperatureChanged(const QString& text);
+  void ZoomChanged(double scale);
 
  protected:
   void mouseMoveEvent(QMouseEvent* ev) override;
@@ -126,15 +145,26 @@ class PolygonCanvas : public QLabel
   void keyPressEvent(QKeyEvent* ev) override;
   void keyReleaseEvent(QKeyEvent* ev) override;
   void leaveEvent(QEvent* ev) override;
+  void wheelEvent(QWheelEvent* ev) override;
   void focusOutEvent(QFocusEvent* ev) override;
 
  private:
+  QPoint WidgetToImage(const QPoint& widget_pos) const;
+  QPointF ToView(const QPoint& image_point) const { return view_.ImageToView(image_point); }
+  float PickTolerance() const;
+  void UpdateCanvasSize();
+  QAbstractScrollArea* FindScrollArea() const;
+  bool StartPan(QMouseEvent* ev);
+  void UpdatePanCursor();
+  void DeselectIfHidden();
+
   bool IsPointNearPosition(const QPoint& point, const QPoint& position, float tolerance) const;
   void DrawImage(QPainter& painter);
   void DrawEdgeOverlay(QPainter& painter);
   void DrawCompletedSegments(QPainter& painter);
   void DrawInProgressSegment(QPainter& painter);
-  QPoint DisplayPoint(const segcore::Segment& seg, int index) const;
+  QPointF VertexView(const segcore::Segment& seg, int index) const;
+  QPointF DisplayPoint(const segcore::Segment& seg, int index) const;
   QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
@@ -215,7 +245,22 @@ class PolygonCanvas : public QLabel
   int drawing_class_id_ = -1;
 
   QPoint cursor_pos_;
-  float scalar_ = 1.0f;
+  ViewTransform view_;
+
+  // Panning with space + left drag or middle drag (scrolls the enclosing scroll area)
+  bool space_held_ = false;
+  bool panning_ = false;
+  Qt::MouseButton pan_button_ = Qt::NoButton;
+  // Buttons whose next release is ignored: pressed during a pan, or the pan button after focus loss
+  Qt::MouseButtons swallowed_buttons_;
+  QPoint pan_last_global_;
+
+  bool polygons_hidden_ = false;
+  bool fill_polygons_ = false;
+  double fill_opacity_ = 0.3;
+  bool outlines_only_ = false;
+  bool current_class_only_ = false;
+  int visible_class_id_ = -1;  // class last chosen for drawing; used by current_class_only_
 
   bool snap_point_mode_ = false;
   int snap_highlight_point_index_ = -1;
