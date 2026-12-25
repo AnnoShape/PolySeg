@@ -75,7 +75,6 @@ class EdgeFitPreviewDialog : public QDialog
                        const Polygons& initial_after, RecomputeFn recompute,
                        const QString& target_file, QWidget* parent = nullptr);
   const Polygons& GetAfter() const { return after_; }
-  bool SnapVertices() const;
 
  private:
   void Recompute();

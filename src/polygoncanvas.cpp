@@ -1426,8 +1426,14 @@ PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
 int PolygonCanvas::ApplyFitProposal(const FitProposal& proposal)
 {
   if (annotation_set_ == nullptr || proposal.IsEmpty()) return 0;
+  const size_t n = proposal.ids.size();
+  if (proposal.before.size() != n || proposal.after.size() != n)
+  {
+    spdlog::warn("Fit proposal rejected: {} ids, {} before, {} after", n, proposal.before.size(),
+                 proposal.after.size());
+    return 0;
+  }
   std::vector<segcore::PointsUpdate> updates;
-  const size_t n = std::min({proposal.ids.size(), proposal.before.size(), proposal.after.size()});
   for (size_t i = 0; i < n; ++i)
     if (proposal.after[i] != proposal.before[i])
       updates.push_back({proposal.ids[i], proposal.after[i]});

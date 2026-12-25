@@ -362,11 +362,6 @@ EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isoth
   UpdateStats();
 }
 
-bool EdgeFitPreviewDialog::SnapVertices() const
-{
-  return snap_vertices_->isChecked();
-}
-
 void EdgeFitPreviewDialog::Recompute()
 {
   // Refitting every polygon can take a moment on large images

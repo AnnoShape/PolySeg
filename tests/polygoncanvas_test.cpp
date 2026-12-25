@@ -634,3 +634,17 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
   EXPECT_EQ(texts.filter("Livewire edges: on").size(), 1) << texts.join('|').toStdString();
   EXPECT_EQ(texts.filter("Livewire edges: off").size(), 1) << texts.join('|').toStdString();
 }
+
+TEST_F(PolygonCanvasTest, ApplyFitProposalRejectsMismatchedSizes)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  PolygonCanvas::FitProposal proposal;
+  proposal.ids = {1, 2};
+  proposal.before = {{{0, 0}, {10, 0}, {10, 10}}, {{20, 20}, {30, 20}, {30, 30}}};
+  proposal.after = {{{1, 0}, {10, 0}, {10, 10}}};
+
+  QSignalSpy changed(canvas_, &PolygonCanvas::PolygonsChanged);
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
+  EXPECT_EQ(changed.count(), 0);
+}
