@@ -1758,6 +1758,8 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Left Arrow</b></td><td>Previous image (auto-finishes polygon)</td></tr>
 <tr><td><b>Home</b></td><td>First image</td></tr>
 <tr><td><b>End</b></td><td>Last image</td></tr>
+<tr><td><b>Ctrl+L</b></td><td>Next image without a label file</td></tr>
+<tr><td><b>Ctrl+Shift+L</b></td><td>Previous image without a label file</td></tr>
 </table>
 
 <h3>AI Detection</h3>
