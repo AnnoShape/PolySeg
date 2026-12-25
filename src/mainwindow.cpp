@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 
+#include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QBrush>
 #include <QCheckBox>
@@ -24,8 +26,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -46,6 +50,7 @@
 #include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "settingsdialog.h"
+#include "navigationkeys.h"
 #include "unlabeledsearch.h"
 #include "ui_mainwindow.h"
 
@@ -199,11 +204,10 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionEditShortcuts, &QAction::triggered, this, &MainWindow::EditShortcuts);
   connect(ui->actionAbout, &QAction::triggered, this, &MainWindow::ShowAboutDialog);
 
-  // Install event filter on canvas and scroll area to intercept arrow key navigation
-  // regardless of which widget has focus (QScrollArea would otherwise consume these keys)
-  ui->label->installEventFilter(this);
-  ui->scrollArea->installEventFilter(this);
-  ui->scrollArea->viewport()->installEventFilter(this);
+  // Image navigation keys are routed through a single application-wide filter (see
+  // eventFilter). The scroll area must never take focus, otherwise it scrolls on arrow keys.
+  ui->scrollArea->setFocusPolicy(Qt::NoFocus);
+  qApp->installEventFilter(this);
 
   // Load keyboard shortcuts
   LoadShortcuts();
@@ -222,6 +226,7 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+  qApp->removeEventFilter(this);
   delete ui;
 }
 
@@ -256,23 +261,51 @@ void MainWindow::keyPressEvent(QKeyEvent* event)
   QMainWindow::keyPressEvent(event);
 }
 
+QAction* MainWindow::NavigationActionFor(const QKeyEvent* key) const
+{
+  const Qt::KeyboardModifiers mods = key->modifiers() & ~Qt::KeypadModifier;
+  const QKeySequence pressed(QKeyCombination(mods, static_cast<Qt::Key>(key->key())));
+  for (QAction* action : {ui->actionNextImage, ui->actionPreviousImage, ui->actionFirstImage,
+                          ui->actionLastImage, ui->actionNextUnlabeled,
+                          ui->actionPreviousUnlabeled})
+  {
+    if (action->isEnabled() && !action->shortcut().isEmpty() && action->shortcut() == pressed)
+    {
+      return action;
+    }
+  }
+  return nullptr;
+}
+
 bool MainWindow::eventFilter(QObject* obj, QEvent* event)
 {
-  if (event->type() == QEvent::KeyPress)
+  // Qt first sends ShortcutOverride to the focus widget; accepting it here suppresses the
+  // QAction shortcut path so the KeyPress is delivered and handled below in exactly one place,
+  // independent of which widget inside the main window currently has focus.
+  if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
   {
-    QKeyEvent* key = static_cast<QKeyEvent*>(event);
-    if (key->modifiers() == Qt::NoModifier)
+    auto* key = static_cast<QKeyEvent*>(event);
+    QAction* action = NavigationActionFor(key);
+    const NavigationKeyRoute route =
+        action != nullptr ? RouteNavigationKey(obj, this) : NavigationKeyRoute::kIgnore;
+    if (route == NavigationKeyRoute::kWidget && event->type() == QEvent::ShortcutOverride)
     {
-      if (key->key() == Qt::Key_Right)
+      // Accepting the override hands the key to the widget (text field, list, combo box)
+      // and keeps the QAction shortcut from switching images behind it
+      event->accept();
+      return false;
+    }
+    if (route == NavigationKeyRoute::kNavigate)
+    {
+      event->accept();
+      // Holding Ctrl+L would rescan the label folder for every auto-repeat
+      const bool unlabeled_search =
+          action == ui->actionNextUnlabeled || action == ui->actionPreviousUnlabeled;
+      if (event->type() == QEvent::KeyPress && !(unlabeled_search && key->isAutoRepeat()))
       {
-        NextImage();
-        return true;
+        action->trigger();
       }
-      if (key->key() == Qt::Key_Left)
-      {
-        PreviousImage();
-        return true;
-      }
+      return true;
     }
   }
   return QMainWindow::eventFilter(obj, event);
@@ -1905,13 +1938,6 @@ void MainWindow::ApplyShortcuts()
       }
     }
   }
-
-  // Set application-wide shortcut context for navigation actions
-  // This ensures arrow keys work even when QScrollArea or PolygonCanvas has focus
-  ui->actionNextImage->setShortcutContext(Qt::ApplicationShortcut);
-  ui->actionPreviousImage->setShortcutContext(Qt::ApplicationShortcut);
-  ui->actionFirstImage->setShortcutContext(Qt::ApplicationShortcut);
-  ui->actionLastImage->setShortcutContext(Qt::ApplicationShortcut);
 }
 
 void MainWindow::AddToRecentProjects(const QString& projectPath)

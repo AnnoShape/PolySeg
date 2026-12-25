@@ -99,6 +99,7 @@ class MainWindow : public QMainWindow
  private:
   // Loads the nearest image without a label file after (step > 0) or before the current one
   void GoToUnlabeledImage(int step);
+  QAction* NavigationActionFor(const QKeyEvent* key) const;
   void SaveProjectConfig();
   void UpdateWindowTitle();
   void ScanProjectImages();
