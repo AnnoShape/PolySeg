@@ -286,3 +286,10 @@ TEST(NormalizedBoxesTest, SkipsDegenerateAndKeepsOrder)
   const std::string out = SegmentsToNormalizedBoxes({a, b, c}, 1000, 1000, 3);
   EXPECT_EQ(out, "0 0.300 0.400 0.400 0.400\n5 0.300 0.400 0.400 0.400\n");
 }
+
+TEST(NormalizedBoxesTest, ZeroImageSizeGivesNoOutput)
+{
+  std::vector<Segment> segs = {MakeTriangle(1)};
+  EXPECT_EQ(SegmentsToNormalizedBoxes(segs, 0, 100), "");
+  EXPECT_EQ(SegmentsToNormalizedFormat(segs, 100, 0), "");
+}

@@ -46,6 +46,11 @@ int ClampNormalizedPrecision(int precision)
 std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h,
                                        int precision)
 {
+  // No size, no normalized coordinates: avoids inf/nan tokens in the output
+  if (w <= 0 || h <= 0)
+  {
+    return {};
+  }
   std::ostringstream out;
   out << std::fixed << std::setprecision(ClampNormalizedPrecision(precision));
   for (const auto& seg : segs)
@@ -117,6 +122,11 @@ std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, 
 
 std::string SegmentsToNormalizedBoxes(const std::vector<Segment>& segs, int w, int h, int precision)
 {
+  // No size, no normalized coordinates: avoids inf/nan tokens in the output
+  if (w <= 0 || h <= 0)
+  {
+    return {};
+  }
   std::ostringstream out;
   out << std::fixed << std::setprecision(ClampNormalizedPrecision(precision));
   for (const auto& seg : segs)

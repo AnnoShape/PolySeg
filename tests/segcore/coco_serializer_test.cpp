@@ -94,6 +94,8 @@ TEST(JsonQuoteTest, EscapesSpecialCharacters)
   EXPECT_EQ(JsonQuote("a\"b\\c"), "\"a\\\"b\\\\c\"");
   EXPECT_EQ(JsonQuote("x\ny\tz"), "\"x\\ny\\tz\"");
   EXPECT_EQ(JsonQuote(std::string("\x01", 1)), "\"\\u0001\"");
+  EXPECT_EQ(JsonQuote("\b\f\r"), "\"\\b\\f\\r\"");
+  EXPECT_EQ(JsonQuote(std::string("\x1f", 1)), "\"\\u001f\"");
 }
 
 TEST(JsonQuoteTest, PassesUtf8Through)
