@@ -644,9 +644,11 @@ void MainWindow::ExportDataset()
     const auto answer = QMessageBox::question(
         this, "Replace Previous Export",
         QString("The output directory contains %1 file(s) of a previous export "
-                "(labels/*.txt, instances*.json).\n\nDelete them and export again? "
-                "No other files are touched.")
-            .arg(previous.size()));
+                "(labels/*.txt, instances*.json).\n\nReplace them with a new export? "
+                "Files the new export does not rewrite are deleted after it succeeds; "
+                "no other files are touched.")
+            .arg(previous.size()),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes)
       return;
     request.replace_previous = true;
