@@ -103,6 +103,14 @@ TEST_F(LabelStoreTest, PathsUseProjectLayout)
   EXPECT_EQ(store_.MetaPath("img.png"), project_ + "/labels/img.meta");
 }
 
+TEST_F(LabelStoreTest, PathsForNameWithoutExtension)
+{
+  EXPECT_EQ(store_.LabelPath("noext"), project_ + "/labels/noext.txt");
+  EXPECT_EQ(store_.RelativeLabelPath("noext"), "labels/noext.txt");
+  EXPECT_EQ(store_.MetaPath("noext"), project_ + "/labels/noext.meta");
+  EXPECT_EQ(store_.ReadableMetaPath("noext"), project_ + "/labels/noext.meta");
+}
+
 TEST_F(LabelStoreTest, LabelAndMetaShareNameForMultiDotNames)
 {
   // One rule (completeBaseName) for the editor and the AI review.

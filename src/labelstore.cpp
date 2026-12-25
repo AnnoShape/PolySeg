@@ -102,7 +102,9 @@ QString LabelStore::LegacyMetaPath(const QString& image) const
   // Under the old rule every image whose name starts with "<legacy_base>."
   // wrote to the same file, so it is only used when no other image could have
   // written it. This also excludes "<legacy_base>.png", whose current .meta
-  // name is the legacy path itself.
+  // name is the legacy path itself. Known limit: if "<legacy_base>.png" is
+  // imported only later, it then sees this file as its own .meta (it is not
+  // renamed on import); approving either image consumes it.
   const QStringList entries = QDir(project_directory_ + "/images").entryList(QDir::Files);
   for (const QString& entry : entries)
   {
