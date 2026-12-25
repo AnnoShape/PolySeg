@@ -590,3 +590,169 @@ TEST_F(PolygonCanvasVertexMoveTest, FarClickDoesNotMoveAVertex)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
                     QPoint(55, 160));
 }
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewireClosingPreviewMatchesCommit)
+{
+  canvas_->SetLiveWireEnabled(true);
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{5, 5}, {35, 5}, {35, 15}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  // The first move is computed at once; only later moves are throttled
+  QTest::mouseMove(canvas_, QPoint(12, 16));
+  const QVector<QPoint>& preview = canvas_->LiveWirePreview();
+  ASSERT_GE(preview.size(), 2);
+  EXPECT_EQ(preview.front(), QPoint(35, 15));
+  EXPECT_EQ(preview.back(), QPoint(12, 16));
+
+  // The closing edge runs from the last vertex to the first, not through the cursor
+  const QVector<QPoint> closing = canvas_->LiveWireClosingPreview();
+  ASSERT_GE(closing.size(), 2);
+  EXPECT_EQ(closing.front(), QPoint(35, 15));
+  EXPECT_EQ(closing.back(), QPoint(5, 5));
+  EXPECT_FALSE(closing.contains(QPoint(12, 16)));
+
+  // Enter commits exactly the previewed closing edge (without its end points, which are
+  // already vertices)
+  std::vector<segcore::Point2D> committed;
+  EXPECT_CALL(mock_, CommitSegmentWithPoints(segcore::SegmentId{1}, testing::_))
+      .WillOnce(testing::DoAll(testing::SaveArg<1>(&committed), testing::Return(true)));
+  QTest::keyClick(canvas_, Qt::Key_Return);
+  std::vector<segcore::Point2D> expected = ip.points;
+  for (qsizetype i = 1; i + 1 < closing.size(); ++i)
+    expected.push_back({closing[i].x(), closing[i].y()});
+  EXPECT_EQ(committed, expected);
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
+{
+  canvas_->SetLiveWireEnabled(true);
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{5, 5}, {35, 5}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  QTest::mouseMove(canvas_, QPoint(13, 17));
+  const QVector<QPoint>& preview = canvas_->LiveWirePreview();
+  ASSERT_GE(preview.size(), 2);
+  EXPECT_EQ(preview.front(), QPoint(35, 5));
+  EXPECT_EQ(preview.back(), QPoint(13, 17));
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+}
+
+class PolygonCanvasLiveWireThrottleTest : public PolygonCanvasGradientSnapTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasGradientSnapTest::SetUp();
+    canvas_->SetLiveWireEnabled(true);
+    ip_.id = 1;
+    ip_.points = {{5, 5}, {35, 5}, {35, 15}};
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+  }
+
+  // Sends the move directly: QTest::mouseMove runs the event loop, which could fire the
+  // throttle timer depending on wall time
+  void Move(const QPoint& pos)
+  {
+    QMouseEvent ev(QEvent::MouseMove, QPointF(pos), canvas_->mapToGlobal(QPointF(pos)),
+                   Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &ev);
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasLiveWireThrottleTest, MoveWithinIntervalWaitsForTimer)
+{
+  Move(QPoint(12, 16));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(12, 16));
+
+  // The timer started by the first move has not fired: the preview keeps the old cursor
+  Move(QPoint(14, 17));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(12, 16));
+
+  canvas_->FlushLiveWirePreviewForTest();
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().front(), QPoint(35, 15));
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(14, 17));
+}
+
+TEST_F(PolygonCanvasLiveWireThrottleTest, UndoDropsStalePendingPreview)
+{
+  Move(QPoint(12, 16));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  ASSERT_FALSE(canvas_->LiveWireClosingPreview().isEmpty());
+
+  // Undo removes the last vertex while the timer runs: paths from the removed vertex go
+  ON_CALL(mock_, CanUndo()).WillByDefault(testing::Return(true));
+  EXPECT_CALL(mock_, Undo()).WillOnce([this]() { ip_.points.pop_back(); });
+  canvas_->Undo();
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+
+  // Undo uses the global keyboard modifiers (Ctrl hides the preview); a move without
+  // modifiers makes the rest independent of them
+  Move(QPoint(12, 16));
+  canvas_->FlushLiveWirePreviewForTest();
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().front(), QPoint(35, 5));
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(12, 16));
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+}
+
+TEST_F(PolygonCanvasLiveWireThrottleTest, NewAnnotationSetDropsPreview)
+{
+  Move(QPoint(12, 16));
+  Move(QPoint(14, 17));  // pending until the timer fires
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+
+  testing::NiceMock<MockAnnotationSet> other;
+  segcore::Segment other_ip;
+  other_ip.id = 2;
+  other_ip.points = {{2, 2}, {30, 2}, {30, 12}};
+  ON_CALL(other, GetSegments()).WillByDefault(testing::ReturnRef(empty_segments_));
+  ON_CALL(other, GetInProgress()).WillByDefault(testing::Return(&other_ip));
+  canvas_->SetAnnotationSet(&other);
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+
+  // The pending move of the previous set is not applied to the new set's polygon
+  canvas_->FlushLiveWirePreviewForTest();
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+  canvas_->SetAnnotationSet(nullptr);
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
+{
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetLiveWireEnabled(true);
+  canvas_->SetLiveWireEnabled(false);
+  QStringList texts;
+  for (const auto& args : messages)
+    texts << args.at(0).toString();
+  // One message per toggle: the field source is part of the "on" message, not a second one
+  ASSERT_EQ(texts.size(), 2) << texts.join('|').toStdString();
+  EXPECT_TRUE(texts[0].startsWith("Livewire edges: on (source: grey levels"))
+      << texts[0].toStdString();
+  EXPECT_EQ(texts[1], "Livewire edges: off");
+}
+
+TEST_F(PolygonCanvasTest, ApplyFitProposalRejectsMismatchedSizes)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  PolygonCanvas::FitProposal proposal;
+  proposal.ids = {1, 2};
+  proposal.before = {{{0, 0}, {10, 0}, {10, 10}}, {{20, 20}, {30, 20}, {30, 30}}};
+  proposal.after = {{{1, 0}, {10, 0}, {10, 10}}};
+
+  QSignalSpy changed(canvas_, &PolygonCanvas::PolygonsChanged);
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
+  EXPECT_EQ(changed.count(), 0);
+}

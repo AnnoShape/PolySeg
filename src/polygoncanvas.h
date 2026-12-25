@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QPoint>
+#include <QTimer>
 #include <QVector>
 
 #include <optional>
@@ -84,6 +85,14 @@ class PolygonCanvas : public QLabel
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
+  // Previewed livewire path from the last vertex to the cursor (the next click)
+  const QVector<QPoint>& LiveWirePreview() const { return livewire_preview_; }
+  // With >= 3 points, the livewire path from the last vertex to the first one: the closing
+  // edge Enter or a right click commits
+  const QVector<QPoint>& LiveWireClosingPreview() const { return livewire_closing_preview_; }
+  // Tests only: fires the running livewire preview throttle timer at once, so tests do not
+  // depend on wall time or the event loop
+  void FlushLiveWirePreviewForTest();
 
   struct FitProposal
   {
@@ -95,9 +104,9 @@ class PolygonCanvas : public QLabel
   // Proposes edge-fitted versions of the selected polygon (or all polygons).
   // Does not modify annotations.
   FitProposal ComputeFitProposal(bool selected_only, bool snap_vertices);
-  // Applies a proposal as one undoable step.
   // Applies the polygons whose points changed as one undo step. Returns how many
-  // changed; 0 leaves the annotations and the undo history untouched.
+  // changed; 0 leaves the annotations and the undo history untouched. ids, before
+  // and after are parallel: a proposal whose sizes differ is rejected (returns 0).
   int ApplyFitProposal(const FitProposal& proposal);
 
  signals:
@@ -131,7 +140,9 @@ class PolygonCanvas : public QLabel
   int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
 
   bool AnyEdgeAssistModeOn() const;
-  void PrepareEdgeAssist();
+  // Computes the edge field if needed and returns whether it is available. With report, emits
+  // its source, or (livewire on) that edges stay straight without it.
+  bool PrepareEdgeAssist(bool report = true);
   bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
   // Final position of a placed or dragged vertex. The thermal edge snap, when active, takes
   // precedence over the Canny edge snap; the preview cross uses the same function.
@@ -147,7 +158,18 @@ class PolygonCanvas : public QLabel
   // Points of ip with the livewire path from its last to its first vertex
   // appended, or ip.points if livewire does not apply.
   std::vector<segcore::Point2D> ClosedLiveWirePoints(const segcore::Segment& ip);
+  // Appends the livewire path from pts.back() to `to` (without its first point, which is
+  // pts.back(); `to` itself only if include_end).
+  void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPoint& to, bool include_end);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
+  // Sets snap_preview_ and livewire_target_ for the cursor and modifiers
+  void UpdatePreviewTargets(Qt::KeyboardModifiers modifiers);
+  // Recomputes livewire_preview_ now or, within the throttle interval, when the timer fires
+  void ScheduleLiveWirePreview();
+  void RecomputeLiveWirePreview();
+  // Throttle timer: computes the preview for the latest mouse move, if one arrived meanwhile
+  void OnLiveWirePreviewTimer();
+  void ClearLiveWirePreview();
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);
   void UpdateCursorTemperature(const QPoint& pixel);
@@ -164,6 +186,7 @@ class PolygonCanvas : public QLabel
   static constexpr int POINT_DRAW_SIZE = 5;
   static constexpr int MAX_OVERLAY_SIZE = 4096;  // long side of the cached isotherm overlay
   static constexpr int LINE_WIDTH = 1;
+  static constexpr int LIVEWIRE_PREVIEW_INTERVAL_MS = 30;
 
   segcore::IAnnotationSet* annotation_set_ = nullptr;
   polyseg::Frame<segcore::Rgb24> display_frame_;
@@ -205,6 +228,10 @@ class PolygonCanvas : public QLabel
   bool gradient_snap_enabled_ = false;
   bool livewire_enabled_ = false;
   QVector<QPoint> livewire_preview_;
+  QVector<QPoint> livewire_closing_preview_;
+  std::optional<QPoint> livewire_target_;  // where the previewed path ends (placed point)
+  QTimer livewire_timer_;                  // throttles the livewire preview
+  bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
   std::optional<QPoint> snap_preview_;
 };
 

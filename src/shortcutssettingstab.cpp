@@ -61,6 +61,7 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Snap to Thermal Edge"] = "Ctrl+G";
   default_shortcuts_["Livewire Edges"] = "Ctrl+W";
   default_shortcuts_["Fit Polygon to Edges"] = "Ctrl+Shift+F";
+  default_shortcuts_["Fit All Polygons to Edges"] = "";
 }
 
 void ShortcutsSettingsTab::LoadShortcuts()
