@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QString>
 #include <QPoint>
@@ -161,6 +162,36 @@ TEST_F(ProjectConfigTest, FailedSaveKeepsPreviousFile)
   EXPECT_FALSE(ok);
   EXPECT_TRUE(error.contains(path)) << error.toStdString();
   EXPECT_EQ(ReadAll(path), previous);
+}
+
+// Runs as root too: QSaveFile cannot replace a directory with the project file.
+TEST_F(ProjectConfigTest, SaveOverDirectoryFailsAndReportsError)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  ASSERT_TRUE(QDir().mkpath(path));
+
+  ProjectConfig config;
+  QString error;
+  EXPECT_FALSE(config.SaveToFile(path, &error));
+  EXPECT_TRUE(error.contains(path)) << error.toStdString();
+  EXPECT_TRUE(QFileInfo(path).isDir());
+}
+
+TEST_F(ProjectConfigTest, GenerateSplitFilesOverDirectoryFailsAndReportsError)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ASSERT_TRUE(QDir().mkpath(dir.filePath("splits/val.txt")));
+
+  ProjectConfig config;
+  config.GetSplitConfig().enabled = true;
+  config.SetImageSplit("a.png", "train");
+  QString error;
+  EXPECT_FALSE(config.GenerateSplitFiles(dir.path(), &error));
+  EXPECT_TRUE(error.contains("val.txt")) << error.toStdString();
+  EXPECT_TRUE(QFileInfo(dir.filePath("splits/val.txt")).isDir());
 }
 
 TEST_F(ProjectConfigTest, GenerateSplitFilesWritesOnePathPerLine)

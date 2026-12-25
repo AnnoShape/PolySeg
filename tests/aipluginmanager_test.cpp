@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -130,6 +131,19 @@ TEST_F(AIPluginManagerTest, BatchDetectWriteFailureKeepsPreviousMetaAndReportsIt
   RestoreLabelsDirectory();
 
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
+  ASSERT_EQ(status.count(), 1);
+  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+}
+
+// Runs as root too: QSaveFile cannot replace a directory with the .meta file.
+TEST_F(AIPluginManagerTest, BatchDetectMetaOverDirectoryReportsIt)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_TRUE(QFileInfo(project_ + "/labels/img.meta").isDir());
   ASSERT_EQ(status.count(), 1);
   EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
 }
