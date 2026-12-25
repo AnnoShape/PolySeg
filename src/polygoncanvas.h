@@ -90,6 +90,9 @@ class PolygonCanvas : public QLabel
   // With >= 3 points, the livewire path from the last vertex to the first one: the closing
   // edge Enter or a right click commits
   const QVector<QPoint>& LiveWireClosingPreview() const { return livewire_closing_preview_; }
+  // Tests only: fires the running livewire preview throttle timer at once, so tests do not
+  // depend on wall time or the event loop
+  void FlushLiveWirePreviewForTest();
 
   struct FitProposal
   {
@@ -164,6 +167,8 @@ class PolygonCanvas : public QLabel
   // Recomputes livewire_preview_ now or, within the throttle interval, when the timer fires
   void ScheduleLiveWirePreview();
   void RecomputeLiveWirePreview();
+  // Throttle timer: computes the preview for the latest mouse move, if one arrived meanwhile
+  void OnLiveWirePreviewTimer();
   void ClearLiveWirePreview();
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);

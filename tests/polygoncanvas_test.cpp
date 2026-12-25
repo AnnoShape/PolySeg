@@ -641,6 +641,70 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
   EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
 }
 
+class PolygonCanvasLiveWireThrottleTest : public PolygonCanvasGradientSnapTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasGradientSnapTest::SetUp();
+    canvas_->SetLiveWireEnabled(true);
+    ip_.id = 1;
+    ip_.points = {{5, 5}, {35, 5}, {35, 15}};
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+  }
+
+  // Sends the move directly: QTest::mouseMove runs the event loop, which could fire the
+  // throttle timer depending on wall time
+  void Move(const QPoint& pos)
+  {
+    QMouseEvent ev(QEvent::MouseMove, QPointF(pos), canvas_->mapToGlobal(QPointF(pos)),
+                   Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &ev);
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasLiveWireThrottleTest, MoveWithinIntervalWaitsForTimer)
+{
+  Move(QPoint(12, 16));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(12, 16));
+
+  // The timer started by the first move has not fired: the preview keeps the old cursor
+  Move(QPoint(14, 17));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(12, 16));
+
+  canvas_->FlushLiveWirePreviewForTest();
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().front(), QPoint(35, 15));
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(14, 17));
+}
+
+TEST_F(PolygonCanvasLiveWireThrottleTest, UndoDropsStalePendingPreview)
+{
+  Move(QPoint(12, 16));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  ASSERT_FALSE(canvas_->LiveWireClosingPreview().isEmpty());
+
+  // Undo removes the last vertex while the timer runs: paths from the removed vertex go
+  ON_CALL(mock_, CanUndo()).WillByDefault(testing::Return(true));
+  EXPECT_CALL(mock_, Undo()).WillOnce([this]() { ip_.points.pop_back(); });
+  canvas_->Undo();
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+
+  // Undo uses the global keyboard modifiers (Ctrl hides the preview); a move without
+  // modifiers makes the rest independent of them
+  Move(QPoint(12, 16));
+  canvas_->FlushLiveWirePreviewForTest();
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().front(), QPoint(35, 5));
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPoint(12, 16));
+  EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
+}
+
 TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
 {
   QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);

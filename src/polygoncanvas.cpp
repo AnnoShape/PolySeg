@@ -36,16 +36,7 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
   setMouseTracking(true);
   livewire_timer_.setSingleShot(true);
   livewire_timer_.setInterval(LIVEWIRE_PREVIEW_INTERVAL_MS);
-  connect(&livewire_timer_, &QTimer::timeout, this,
-          [this]()
-          {
-            if (!livewire_preview_pending_)
-              return;
-            livewire_preview_pending_ = false;
-            RecomputeLiveWirePreview();
-            livewire_timer_.start();
-            update();
-          });
+  connect(&livewire_timer_, &QTimer::timeout, this, &PolygonCanvas::OnLiveWirePreviewTimer);
 }
 
 void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
@@ -1352,6 +1343,24 @@ void PolygonCanvas::RecomputeLiveWirePreview()
   const QPoint first = qt_adapter::ToQPoint(ip->points.front());
   if (ip->points.size() >= 3 && first != last)
     livewire_closing_preview_ = edge_assist_.LiveWire(last, first);
+}
+
+void PolygonCanvas::OnLiveWirePreviewTimer()
+{
+  if (!livewire_preview_pending_)
+    return;
+  livewire_preview_pending_ = false;
+  RecomputeLiveWirePreview();
+  livewire_timer_.start();
+  update();
+}
+
+void PolygonCanvas::FlushLiveWirePreviewForTest()
+{
+  if (!livewire_timer_.isActive())
+    return;
+  livewire_timer_.stop();
+  OnLiveWirePreviewTimer();
 }
 
 void PolygonCanvas::ClearLiveWirePreview()
