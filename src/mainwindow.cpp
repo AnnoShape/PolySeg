@@ -53,6 +53,7 @@
 #include "pluginwizard.h"
 #include "importedimagename.h"
 #include "polygoncanvas.h"
+#include "projectcreator.h"
 #include "settingsdialog.h"
 #include "navigationkeys.h"
 #include "unlabeledsearch.h"
@@ -73,7 +74,7 @@ bool SaveImageAtomically(const QImage& image, const QString& path, QString* erro
 
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent)
+MainWindow::MainWindow(QWidget* parent, bool load_last_project)
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
       current_image_index_(-1),
@@ -240,8 +241,11 @@ MainWindow::MainWindow(QWidget* parent)
   LoadShortcuts();
   ApplyShortcuts();
 
-  // Load last opened project
-  LoadLastProject();
+  // Load last opened project (not for windows opened for another project)
+  if (load_last_project)
+  {
+    LoadLastProject();
+  }
 
   // Select first class if available
   const auto& classes = project_config_.GetClasses();
@@ -1067,6 +1071,7 @@ void MainWindow::CreateNewProject()
   // Project name
   QLabel* name_label = new QLabel("Project name:");
   QLineEdit* name_edit = new QLineEdit("MyDataset");
+  name_edit->setObjectName("projectNameEdit");
   layout->addWidget(name_label);
   layout->addWidget(name_edit);
   
@@ -1074,6 +1079,7 @@ void MainWindow::CreateNewProject()
   QLabel* location_label = new QLabel("Project location:");
   QHBoxLayout* location_layout = new QHBoxLayout();
   QLineEdit* location_edit = new QLineEdit();
+  location_edit->setObjectName("projectLocationEdit");
   location_edit->setPlaceholderText("Select project location...");
   QPushButton* browse_btn = new QPushButton("Browse...");
   
@@ -1112,58 +1118,52 @@ void MainWindow::CreateNewProject()
   
   QString projectName = name_edit->text().trimmed();
   QString projectDir = location_edit->text().trimmed();
-  
-  if (projectName.isEmpty() || projectDir.isEmpty())
-  {
-    QMessageBox::warning(this, "Error", "Please provide project name and location.");
-    return;
-  }
 
-  // Create project directory structure. Work on locals: the members (and so
-  // later saves) only switch to the new project once its file is written.
-  const QString project_directory = projectDir + "/" + projectName;
-  if (QDir().exists(project_directory))
+  // Build the new project locally: this window keeps its own project (PS-521).
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(projectDir, projectName, project_config_);
+  if (created.status == projectcreator::Status::kAlreadyExists ||
+      created.status == projectcreator::Status::kInvalidInput)
   {
-    QMessageBox::warning(this, "Error", "Project already exists!");
+    QMessageBox::warning(this, "Error", created.error);
     return;
   }
-
-  ProjectConfig config = project_config_;
-  QString project_file_path;
-  QString error;
-  if (!config.CreateProject(project_directory, projectName, &project_file_path, &error))
+  if (created.status != projectcreator::Status::kOk)
   {
-    QMessageBox::critical(this, "Save Failed",
-                          "The project file could not be written.\n\n" + error);
-    // Do not open (or add to recent projects) a project without a project file.
+    // Nothing is opened (or added to recent projects) without a project file.
+    QMessageBox::critical(this, "Project Not Created",
+                          "The project could not be created.\n\n" + created.error);
     return;
   }
-  project_directory_ = project_directory;
-  project_file_path_ = project_file_path;
-  project_config_ = config;
 
   // Open new project in a new window
-  MainWindow* newWindow = new MainWindow();
-  newWindow->project_directory_ = project_directory_;
-  newWindow->project_file_path_ = project_file_path_;
-  newWindow->project_config_ = project_config_;
-  
+  MainWindow* newWindow = new MainWindow(nullptr, false);
+  newWindow->project_directory_ = created.directory;
+  newWindow->project_file_path_ = created.project_file;
+  newWindow->project_config_ = created.config;
+
   // Add to recent projects
-  newWindow->AddToRecentProjects(project_file_path_);
-  
+  newWindow->AddToRecentProjects(newWindow->project_file_path_);
+
   // Select first class if available
   const auto& classes = newWindow->project_config_.GetClasses();
   if (!classes.isEmpty())
   {
     newWindow->OnClassSelected(0);
   }
-  
+
+  // As Open Project: image list and AI plugin manager of the new project.
+  newWindow->ScanProjectImages();
+  if (!newWindow->image_list_.isEmpty())
+  {
+    newWindow->LoadImageAtIndex(0);
+  }
   newWindow->UpdateWindowTitle();
   newWindow->show();
 
   QMessageBox::information(
       newWindow, "Success",
-      "Project created at:\n" + project_directory_ + "\n\nAdd images to the 'images' folder.");
+      "Project created at:\n" + created.directory + "\n\nAdd images to the 'images' folder.");
 }
 
 void MainWindow::OpenProject()
@@ -1189,7 +1189,7 @@ void MainWindow::OpenProject()
   }
 
   // Load project in a new window
-  MainWindow* newWindow = new MainWindow();
+  MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = projectDir;
   newWindow->project_file_path_ = projectFile;
 
@@ -2174,7 +2174,7 @@ void MainWindow::OpenRecentProject()
   QString projectDir = fileInfo.dir().path();
   
   // Load project in a new window
-  MainWindow* newWindow = new MainWindow();
+  MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = projectDir;
   newWindow->project_file_path_ = projectFile;
 

@@ -25,8 +25,20 @@ class MainWindow : public QMainWindow
   Q_OBJECT
 
  public:
-  MainWindow(QWidget* parent = nullptr);
+  // `load_last_project` false: the window is opened for a specific project
+  // (New/Open/Recent Project), which the caller assigns after construction.
+  // Loading the last project first would leave its images and canvas in the
+  // window while the paths point at the other project.
+  explicit MainWindow(QWidget* parent = nullptr, bool load_last_project = true);
   ~MainWindow();
+
+  // Read-only view of the open project (tests, diagnostics).
+  const QString& ProjectDirectory() const { return project_directory_; }
+  const QString& ProjectFilePath() const { return project_file_path_; }
+  const ProjectConfig& Config() const { return project_config_; }
+  const QStringList& ImageList() const { return image_list_; }
+  const QString& CurrentImagePath() const { return current_image_path_; }
+  const AIPluginManager* PluginManager() const { return ai_plugin_manager_; }
 
  public slots:
   void Load();

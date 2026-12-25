@@ -70,6 +70,7 @@ set(POLYSEG_SOURCES
     src/polygoncanvas.cpp
     src/qtadapter.cpp
     src/projectconfig.cpp
+    src/projectcreator.cpp
     src/pythonenvironmentmanager.cpp
     src/settingstabbase.cpp
     src/projectsettingstab.cpp
@@ -110,6 +111,7 @@ set(POLYSEG_HEADERS
     src/modelregistrationdialog.h
     src/polygoncanvas.h
     src/projectconfig.h
+    src/projectcreator.h
     src/pythonenvironmentmanager.h
     src/settingstabbase.h
     src/projectsettingstab.h

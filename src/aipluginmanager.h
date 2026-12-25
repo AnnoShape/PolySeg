@@ -25,6 +25,7 @@ class AIPluginManager : public QObject
   void SetCanvas(PolygonCanvas* canvas);
   void SetStatusBar(QStatusBar* status_bar);
   void SetProjectDirectory(const QString& dir);
+  const QString& ProjectDirectory() const { return project_directory_; }
   void SetImageList(const QStringList* list);
 
   // Plugin availability
