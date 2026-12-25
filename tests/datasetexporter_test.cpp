@@ -253,6 +253,32 @@ TEST_F(DatasetExporterTest, OtherProjectDirectoryIsRefused)
   EXPECT_TRUE(QFile::exists(output_ + "/labels/x.txt"));
 }
 
+TEST_F(DatasetExporterTest, ReplaceRemovesOnlyStaleFilesAfterWriting)
+{
+  ASSERT_TRUE(QDir().mkpath(output_ + "/labels"));
+  WriteFile(output_ + "/labels/a.txt", "old\n");
+  WriteFile(output_ + "/labels/stale.txt", "old\n");
+  request_.replace_previous = true;
+  const DatasetExportResult result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok) << result.error.toStdString();
+  EXPECT_EQ(result.removed_files, QStringList{output_ + "/labels/stale.txt"});
+  EXPECT_FALSE(QFile::exists(output_ + "/labels/stale.txt"));
+  EXPECT_EQ(ReadFile(output_ + "/labels/a.txt"), ReadFile(project_ + "/labels/a.txt"));
+}
+
+// A write failure must leave the previous export in place.
+TEST_F(DatasetExporterTest, FailedWriteKeepsPreviousExport)
+{
+  ASSERT_TRUE(QDir().mkpath(output_ + "/labels/b.txt"));  // a directory: cannot be written
+  WriteFile(output_ + "/labels/stale.txt", "old\n");
+  request_.replace_previous = true;
+  const DatasetExportResult result = ExportDataset(request_);
+  EXPECT_FALSE(result.ok);
+  EXPECT_FALSE(result.error.isEmpty());
+  EXPECT_TRUE(result.removed_files.isEmpty());
+  EXPECT_EQ(ReadFile(output_ + "/labels/stale.txt"), QByteArray("old\n"));
+}
+
 TEST_F(DatasetExporterTest, MissingImageIsSkippedAndReported)
 {
   QFile::remove(project_ + "/images/b.png");

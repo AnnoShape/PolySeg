@@ -94,6 +94,8 @@ QString FormatExportSkips(const QVector<DatasetExportSkip>& skips, int max_lines
 //     symlink, or <out>/labels resolves to the project's labels directory;
 //   - nothing can be exported;
 //   - previous export files exist and replace_previous is false.
+// With replace_previous the new files are written first; previous export files
+// that were not rewritten are removed only after every write succeeded.
 DatasetExportResult ExportDataset(const DatasetExportRequest& request);
 
 #endif  // DATASETEXPORTER_H

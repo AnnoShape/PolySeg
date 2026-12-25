@@ -365,23 +365,11 @@ DatasetExportResult ExportDataset(const DatasetExportRequest& request)
   }
 
   const QStringList previous = FindPreviousExportFiles(request.output_directory);
-  if (!previous.isEmpty())
+  if (!previous.isEmpty() && !request.replace_previous)
   {
-    if (!request.replace_previous)
-    {
-      result.error = QString("The output directory contains %1 file(s) of a previous export")
-                         .arg(previous.size());
-      return result;
-    }
-    for (const QString& file : previous)
-    {
-      if (!QFile::remove(file))
-      {
-        result.error = QString("Cannot remove previous export file %1").arg(file);
-        return result;
-      }
-      result.removed_files.append(file);
-    }
+    result.error = QString("The output directory contains %1 file(s) of a previous export")
+                       .arg(previous.size());
+    return result;
   }
 
   if (!QDir().mkpath(request.output_directory))
@@ -389,8 +377,25 @@ DatasetExportResult ExportDataset(const DatasetExportRequest& request)
     result.error = QString("Cannot create %1").arg(request.output_directory);
     return result;
   }
+  // New files first (each replaced atomically), then remove only the previous files
+  // this export did not rewrite: a failed write keeps the previous export usable.
   result.ok = request.options.format == DatasetExportFormat::kCocoJson
                   ? ExportCoco(request, images, &result)
                   : ExportText(request, images, &result);
+  if (!result.ok)
+    return result;
+  for (const QString& file : previous)
+  {
+    if (result.written_files.contains(QFileInfo(file).absoluteFilePath()) ||
+        result.written_files.contains(file))
+      continue;
+    if (!QFile::remove(file))
+    {
+      result.ok = false;
+      result.error = QString("Cannot remove previous export file %1").arg(file);
+      return result;
+    }
+    result.removed_files.append(file);
+  }
   return result;
 }
