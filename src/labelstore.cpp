@@ -204,9 +204,11 @@ LabelStore::Statistics LabelStore::ComputeStatistics(const QStringList& images) 
         {
           has_annotations = true;
           const QStringList parts = line.split(' ', Qt::SkipEmptyParts);
-          if (!parts.isEmpty())
+          bool is_number = false;
+          const int class_id = parts.isEmpty() ? -1 : parts[0].toInt(&is_number);
+          // A malformed line (no integer class id) is not counted as class 0
+          if (is_number && class_id >= 0)
           {
-            const int class_id = parts[0].toInt();
             stats.class_polygon_counts[class_id]++;
             stats.class_image_counts[class_id].insert(img);
           }

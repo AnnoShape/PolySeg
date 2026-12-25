@@ -262,6 +262,17 @@ TEST_F(LabelStoreTest, StatisticsCountClassesAndImages)
   EXPECT_TRUE(stats.class_image_counts.value(2).contains("b.jpg"));
 }
 
+TEST_F(LabelStoreTest, StatisticsSkipLinesWithoutClassId)
+{
+  WriteFile("labels/a.txt", "x 0.1 0.1 0.2 0.1 0.2 0.2\n-1 0.1 0.1 0.2 0.1 0.2 0.2\n"
+                            "2 0.1 0.1 0.2 0.1 0.2 0.2\n");
+  const LabelStore::Statistics stats = store_.ComputeStatistics({"a.png"});
+  EXPECT_EQ(stats.class_polygon_counts.value(0, 0), 0);
+  EXPECT_EQ(stats.class_polygon_counts.value(2, 0), 1);
+  EXPECT_EQ(stats.class_polygon_counts.size(), 1);
+  EXPECT_EQ(stats.labeled_images, 1);
+}
+
 TEST_F(LabelStoreTest, StatisticsKeepLegacyExtensionReplacement)
 {
   // Upper-case extensions are not replaced, so the label is not found.
