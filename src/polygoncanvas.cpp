@@ -1044,7 +1044,13 @@ void PolygonCanvas::PrepareEdgeAssist()
 {
   if (!edge_assist_.HasImage()) return;
   const auto t0 = std::chrono::steady_clock::now();
-  if (!edge_assist_.EnsureField()) return;
+  if (!edge_assist_.EnsureField())
+  {
+    // LiveWire() falls back to straight segments; say so instead of looking like it works
+    if (livewire_enabled_)
+      emit EdgeAssistMessage("Livewire edges: no edge field for this image, edges stay straight");
+    return;
+  }
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
@@ -1106,6 +1112,8 @@ void PolygonCanvas::SetGradientSnapEnabled(bool enabled)
 void PolygonCanvas::SetLiveWireEnabled(bool enabled)
 {
   livewire_enabled_ = enabled;
+  emit EdgeAssistMessage(enabled ? "Livewire edges: on" : "Livewire edges: off");
+  // Reports the field source, or that no edge field is available for this image
   if (enabled) PrepareEdgeAssist();
   livewire_preview_.clear();
   repaint();

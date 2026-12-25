@@ -590,3 +590,15 @@ TEST_F(PolygonCanvasVertexMoveTest, FarClickDoesNotMoveAVertex)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
                     QPoint(55, 160));
 }
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewireToggleReportsStateInStatus)
+{
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetLiveWireEnabled(true);
+  canvas_->SetLiveWireEnabled(false);
+  QStringList texts;
+  for (const auto& args : messages)
+    texts << args.at(0).toString();
+  EXPECT_EQ(texts.filter("Livewire edges: on").size(), 1) << texts.join('|').toStdString();
+  EXPECT_EQ(texts.filter("Livewire edges: off").size(), 1) << texts.join('|').toStdString();
+}
