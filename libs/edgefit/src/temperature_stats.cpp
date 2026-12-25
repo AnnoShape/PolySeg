@@ -376,10 +376,13 @@ std::string FormatTemperatureStatsCsv(const std::vector<TemperatureStatsRow>& ro
     else
       out << ",,,,";
     out << bg.count << ',';
+    // ring_mean needs only the ring; delta_t needs the inside too
+    if (bg.IsValid())
+      out << bg.mean;
+    out << ',';
     if (row.stats.HasDeltaT())
-      out << bg.mean << ',' << row.stats.DeltaT() << ',';
-    else
-      out << ",,";
+      out << row.stats.DeltaT();
+    out << ',';
     out << source << ',' << context.ring_gap_px << ',' << context.ring_width_px << '\n';
   }
   return out.str();

@@ -92,8 +92,8 @@ struct TemperatureStatsCsvContext
 // t_max,t_mean,t_std,ring_pixels,ring_mean,delta_t,temperature_source,
 // ring_gap_px,ring_width_px
 // Temperatures have 3 decimals; t_* are empty without valid samples, ring_mean
-// and delta_t are empty when the ring is empty. Text fields are quoted when
-// they contain ',', '"' or a line break.
+// is empty when the ring is empty, delta_t when the ring or the inside is.
+// Text fields are quoted when they contain ',', '"' or a line break.
 std::string FormatTemperatureStatsCsv(const std::vector<TemperatureStatsRow>& rows,
                                       const TemperatureStatsCsvContext& context);
 

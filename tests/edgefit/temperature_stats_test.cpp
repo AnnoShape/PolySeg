@@ -387,6 +387,17 @@ TEST(TemperatureStatsCsvTest, EmptyPolygonHasEmptyTemperatureColumns)
   EXPECT_EQ(lines[1], "frame_01.png,3,0,,0,0,,,,,0,,,grey,2.000,5.000");
 }
 
+TEST(TemperatureStatsCsvTest, RingMeanWithoutInsideHasNoDeltaT)
+{
+  TemperatureStatsRow row;
+  row.polygon_index = 1;
+  row.stats.ring.count = 4;
+  row.stats.ring.mean = 5.0f;
+  const auto lines = Lines(FormatTemperatureStatsCsv({row}, Context()));
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_NE(lines[1].find(",0,,,,,4,5.000,,"), std::string::npos) << lines[1];
+}
+
 TEST(TemperatureStatsCsvTest, NoRowsGivesHeaderOnly)
 {
   EXPECT_EQ(Lines(FormatTemperatureStatsCsv({}, Context())).size(), 1u);
