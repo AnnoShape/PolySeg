@@ -322,12 +322,16 @@ Plugins are started directly, without a shell (no `bash -c`), on Linux, macOS an
 - The plugin receives: `[words of Command after the first] [Script Path] [Detect/Train Args]`.
 - When **Interpreter** is set, it replaces the program (first word) of Command. It is one path and
   may contain spaces. Relative paths (Interpreter, Script Path, a program with a directory) start at
-  the project directory, which is also the plugin's working directory.
+  the project directory, which is also the plugin's working directory. A bare name such as
+  `python3` (Interpreter or program) is looked up in `PATH`.
+- An unquoted Command that names an existing file, such as `/opt/my tools/python3`, is used as one
+  path. An unbalanced double quote in Command or in the args is reported as an error.
 
 **Upgrading older projects:** the former **Env Setup** field (a shell snippet run before the plugin)
 is gone. `source X/bin/activate` or `. X/bin/activate` is converted to the interpreter
 `X/bin/python` when the project is opened. Any other Env Setup value is ignored: PolySeg logs a
-warning, shows a notice in the plugin settings, and runs the plugin with the plain command. Put the
+warning, shows a notice in the plugin settings, and runs the plugin with the plain command. The
+old value is removed when an interpreter is set and the settings are saved. Put the
 environment's interpreter into **Interpreter**, or a launcher such as `conda run -n env python` into
 **Command**.
 
