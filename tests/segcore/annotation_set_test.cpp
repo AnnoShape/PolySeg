@@ -100,6 +100,158 @@ TEST_F(AnnotationSetTest, RemovePointShrinks)
   EXPECT_EQ(seg->points.size(), 3u);
 }
 
+TEST_F(AnnotationSetTest, RemovePointKeepsMinimalCommittedPolygon)
+{
+  SegmentId id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.AddPoint(id, {5, 10});
+  set_.CommitSegment(id);
+  set_.RemovePoint(id, 0);
+  const Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  EXPECT_EQ(seg->points.size(), 3u);
+}
+
+TEST_F(AnnotationSetTest, RemovePointWorksOnInProgressAndUndoes)
+{
+  SegmentId id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.RemovePoint(id, 0);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 1u);
+  EXPECT_EQ(set_.GetInProgress()->points[0].x, 10);
+
+  set_.Undo();
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 2u);
+  EXPECT_EQ(set_.GetInProgress()->points[0].x, 0);
+}
+
+TEST_F(AnnotationSetTest, LoadSegmentsIsNotUndoable)
+{
+  Segment loaded;
+  loaded.class_id = 2;
+  loaded.points = {{0, 0}, {10, 0}, {5, 10}};
+  set_.LoadSegments({loaded, loaded});
+  ASSERT_EQ(set_.GetSegments().size(), 2u);
+  EXPECT_NE(set_.GetSegments()[0].id, set_.GetSegments()[1].id);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 2);
+  EXPECT_FALSE(set_.CanUndo());
+}
+
+TEST_F(AnnotationSetTest, LoadSegmentsReplacesStateAndClearsHistory)
+{
+  SegmentId old_id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(old_id);
+  SegmentId drawing = set_.BeginSegment(1);
+  set_.AddPoint(drawing, {1, 1});
+  ASSERT_TRUE(set_.CanUndo());
+
+  Segment loaded;
+  loaded.class_id = 4;
+  loaded.points = {{20, 20}, {30, 20}, {25, 30}};
+  set_.LoadSegments({loaded});
+
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 4);
+  EXPECT_EQ(set_.GetSegment(old_id), nullptr);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+  EXPECT_FALSE(set_.GetSegments()[0].selected);
+  EXPECT_FALSE(set_.CanUndo());
+  EXPECT_FALSE(set_.CanRedo());
+}
+
+TEST_F(AnnotationSetTest, ReplacePointsUndoesAndRedoesAsOneStep)
+{
+  SegmentId a = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  SegmentId drawing = set_.BeginSegment(0);
+  set_.AddPoint(drawing, {1, 1});
+
+  set_.ReplacePoints({{a, {{0, 0}, {20, 0}, {10, 20}, {0, 20}}}, {drawing, {{2, 2}, {3, 3}}}});
+  ASSERT_EQ(set_.GetSegment(a)->points.size(), 4u);
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 2u);
+
+  set_.Undo();
+  EXPECT_EQ(set_.GetSegment(a)->points.size(), 3u);
+  ASSERT_EQ(set_.GetInProgress()->points.size(), 1u);
+  EXPECT_EQ(set_.GetInProgress()->points[0].x, 1);
+
+  set_.Redo();
+  EXPECT_EQ(set_.GetSegment(a)->points.size(), 4u);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 2u);
+}
+
+TEST_F(AnnotationSetTest, ReplacePointsSkipsNoOpUnknownAndDegenerateUpdates)
+{
+  SegmentId a = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});  // the only undo step
+
+  set_.ReplacePoints({{a, {{0, 0}, {10, 0}, {5, 10}}}});        // identical
+  set_.ReplacePoints({{a + 100, {{0, 0}, {1, 0}, {0, 1}}}});    // unknown id
+  set_.ReplacePoints({{a, {{0, 0}, {10, 0}}}});                 // would leave 2 points
+  EXPECT_EQ(set_.GetSegment(a)->points.size(), 3u);
+
+  set_.Undo();  // undoes the AddSegment, not a ReplacePoints
+  EXPECT_EQ(set_.GetSegment(a), nullptr);
+}
+
+TEST_F(AnnotationSetTest, RedoKeepsSelectionConsistent)
+{
+  SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  set_.DeleteSegment(id);
+  set_.Undo();
+  set_.Redo();
+  EXPECT_EQ(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+}
+
+TEST_F(AnnotationSetTest, AddSegmentKeepsInProgressAndUndoesInOneStep)
+{
+  SegmentId drawing = set_.BeginSegment(0);
+  set_.AddPoint(drawing, {1, 1});
+
+  SegmentId added = set_.AddSegment(3, {{0, 0}, {10, 0}, {5, 10}});
+  ASSERT_NE(added, kInvalidSegmentId);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->id, drawing);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
+  ASSERT_NE(set_.GetSegment(added), nullptr);
+  EXPECT_EQ(set_.GetSegment(added)->class_id, 3);
+
+  set_.Undo();
+  EXPECT_EQ(set_.GetSegment(added), nullptr);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
+}
+
+TEST_F(AnnotationSetTest, AddSegmentRejectsDegeneratePolygon)
+{
+  EXPECT_EQ(set_.AddSegment(0, {{0, 0}, {10, 0}}), kInvalidSegmentId);
+  EXPECT_TRUE(set_.GetSegments().empty());
+}
+
+TEST_F(AnnotationSetTest, UndoDropsSelectionOfRemovedSegment)
+{
+  SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  set_.Undo();
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+}
+
+TEST_F(AnnotationSetTest, UndoDeleteRestoresSegmentUnselected)
+{
+  SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  set_.DeleteSegment(id);
+  set_.Undo();
+  const Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  EXPECT_FALSE(seg->selected);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+}
+
 TEST_F(AnnotationSetTest, InsertPointInsertsAtIndex)
 {
   SegmentId id = set_.BeginSegment(0);
@@ -282,4 +434,37 @@ TEST_F(AnnotationSetTest, ClearClipboardWithSetNull)
   // Clear clipboard by setting to nullptr
   set_.SetClipboard(nullptr);
   EXPECT_FALSE(set_.HasClipboard());
+}
+
+TEST_F(AnnotationSetTest, CommitSegmentWithPointsIsOneUndoStep)
+{
+  auto id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.AddPoint(id, {10, 10});
+  const std::vector<Point2D> closed = {{0, 0}, {10, 0}, {10, 10}, {5, 5}};
+
+  ASSERT_TRUE(set_.CommitSegmentWithPoints(id, closed));
+  ASSERT_NE(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSegment(id)->points, closed);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+
+  set_.Undo();
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 3u);
+  EXPECT_EQ(set_.GetSegment(id), nullptr);
+
+  set_.Redo();
+  ASSERT_NE(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSegment(id)->points, closed);
+}
+
+TEST_F(AnnotationSetTest, CommitSegmentWithPointsRejectsTooFewPoints)
+{
+  auto id = set_.BeginSegment(0);
+  set_.AddPoint(id, {0, 0});
+  set_.AddPoint(id, {10, 0});
+  set_.AddPoint(id, {10, 10});
+  EXPECT_FALSE(set_.CommitSegmentWithPoints(id, {{0, 0}, {1, 1}}));
+  EXPECT_NE(set_.GetInProgress(), nullptr);
 }

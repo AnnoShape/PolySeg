@@ -29,6 +29,9 @@ using SegmentId = uint32_t;
 constexpr ArtifactId kInvalidArtifactId = 0;
 constexpr SegmentId kInvalidSegmentId = 0;
 
+// Smallest vertex count of a valid (committable, exportable) polygon.
+constexpr int kMinPolygonPoints = 3;
+
 }  // namespace segcore
 
 #endif  // POLYSEG_SEGCORE_TYPES_H

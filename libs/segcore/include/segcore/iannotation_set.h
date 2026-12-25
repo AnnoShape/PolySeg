@@ -9,6 +9,12 @@
 namespace segcore
 {
 
+struct PointsUpdate
+{
+  SegmentId id = kInvalidSegmentId;
+  std::vector<Point2D> points;
+};
+
 class IAnnotationSet
 {
  public:
@@ -19,7 +25,24 @@ class IAnnotationSet
   virtual void InsertPoint(SegmentId id, int index, Point2D p) = 0;
   virtual void MovePoint(SegmentId id, int index, Point2D new_pos) = 0;
   virtual void RemovePoint(SegmentId id, int index) = 0;
+  // Replaces the point lists of one or more segments (committed or in progress)
+  // as a single undoable step. Updates that would leave a committed segment with
+  // fewer than kMinPolygonPoints vertices, and updates for unknown ids, are skipped.
+  virtual void ReplacePoints(const std::vector<PointsUpdate>& updates) = 0;
   virtual bool CommitSegment(SegmentId id) = 0;
+  // Commits the segment being drawn with final_points as its outline (e.g. a
+  // traced closing edge) in one undoable step: undo returns the in-progress
+  // segment with its points before the call. Returns false like CommitSegment,
+  // or if final_points has fewer than kMinPolygonPoints vertices.
+  virtual bool CommitSegmentWithPoints(SegmentId id, const std::vector<Point2D>& final_points) = 0;
+  // Adds a complete polygon as a single undoable step without touching the
+  // segment being drawn. Returns kInvalidSegmentId if points has fewer than
+  // kMinPolygonPoints vertices.
+  virtual SegmentId AddSegment(int class_id, const std::vector<Point2D>& points) = 0;
+  // Replaces all segments with loaded data (e.g. a label file). Clears the
+  // in-progress segment, the selection and the undo history: loaded data is
+  // the baseline, not an undoable edit.
+  virtual void LoadSegments(const std::vector<Segment>& segments) = 0;
   virtual void DeleteSegment(SegmentId id) = 0;
   virtual void ClearAll() = 0;
 

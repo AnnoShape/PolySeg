@@ -7,6 +7,10 @@
 #include <QPoint>
 #include <QVector>
 
+#include <optional>
+#include <vector>
+
+#include "edgeassist.h"
 #include "edgedetector.h"
 #include <imgproc/frame.h>
 #include <segcore/artifact.h>
@@ -69,11 +73,39 @@ class PolygonCanvas : public QLabel
   void SetSnapToEdges(bool enabled);
   void SetEdgeMapOnly(bool enabled);
   void ComputeEdges();
-  void setPixmap(const QPixmap& pixmap);
+  // source_path lets edge assist find a temperature file for the image; images
+  // shown this way are never cropped, so the crop offset is reset.
+  void setPixmap(const QPixmap& pixmap, const QString& source_path = QString());
+
+  // Edge assist for thermal images (all modes off by default)
+  void SetIsothermsVisible(bool visible);
+  void SetGradientSnapEnabled(bool enabled);
+  void SetLiveWireEnabled(bool enabled);
+  void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
+  void SetTemperatureCropOffset(std::optional<QPoint> offset);
+  EdgeAssist& GetEdgeAssist() { return edge_assist_; }
+
+  struct FitProposal
+  {
+    std::vector<segcore::SegmentId> ids;
+    std::vector<std::vector<segcore::Point2D>> before;
+    std::vector<std::vector<segcore::Point2D>> after;
+    bool IsEmpty() const { return ids.empty(); }
+  };
+  // Proposes edge-fitted versions of the selected polygon (or all polygons).
+  // Does not modify annotations.
+  FitProposal ComputeFitProposal(bool selected_only, bool snap_vertices);
+  // Applies a proposal as one undoable step.
+  // Applies the polygons whose points changed as one undo step. Returns how many
+  // changed; 0 leaves the annotations and the undo history untouched.
+  int ApplyFitProposal(const FitProposal& proposal);
 
  signals:
   void PolygonsChanged();
   void CurrentClassChanged(int class_id);
+  void EdgeAssistMessage(const QString& message);
+  // Temperature under the cursor while isotherms are shown; empty when there is none.
+  void CursorTemperatureChanged(const QString& text);
 
  protected:
   void mouseMoveEvent(QMouseEvent* ev) override;
@@ -81,6 +113,8 @@ class PolygonCanvas : public QLabel
   void mouseReleaseEvent(QMouseEvent* ev) override;
   void paintEvent(QPaintEvent* paint_event) override;
   void keyPressEvent(QKeyEvent* ev) override;
+  void keyReleaseEvent(QKeyEvent* ev) override;
+  void leaveEvent(QEvent* ev) override;
 
  private:
   bool IsPointNearPosition(const QPoint& point, const QPoint& position, float tolerance) const;
@@ -88,25 +122,90 @@ class PolygonCanvas : public QLabel
   void DrawEdgeOverlay(QPainter& painter);
   void DrawCompletedSegments(QPainter& painter);
   void DrawInProgressSegment(QPainter& painter);
+  QPoint DisplayPoint(const segcore::Segment& seg, int index) const;
+  QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+  void ResetDrag();
   QPoint ApplySnap(const QPoint& pos) const;
+  void UpdateSnapHighlight();
+  void UpdateCtrlHighlight();
+  int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
 
-  static constexpr int POINT_SELECT_TOLERANCE = 5;
+  bool AnyEdgeAssistModeOn() const;
+  void PrepareEdgeAssist();
+  bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
+  // Final position of a placed or dragged vertex. The thermal edge snap, when active, takes
+  // precedence over the Canny edge snap; the preview cross uses the same function.
+  QPoint ResolveSnap(const QPoint& raw_pos, std::optional<QPointF> normal,
+                     Qt::KeyboardModifiers modifiers);
+  // Normal of the segment from the last in-progress point to raw_pos, if any
+  std::optional<QPointF> DrawingNormal(const QPoint& raw_pos) const;
+  std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
+  void AddDrawingPoint(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+  // Commits the polygon being drawn (traced closing edge included in livewire
+  // mode) as one undo step and selects it. Returns false if it has < 3 points.
+  bool CommitInProgress();
+  // Points of ip with the livewire path from its last to its first vertex
+  // appended, or ip.points if livewire does not apply.
+  std::vector<segcore::Point2D> ClosedLiveWirePoints(const segcore::Segment& ip);
+  void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
+  void DrawIsotherms(QPainter& painter);
+  void DrawEdgeAssistPreview(QPainter& painter);
+  void UpdateCursorTemperature(const QPoint& pixel);
+  // Overlay render scale rounded down to half-octave steps, so zooming does not
+  // re-render the overlay on every step.
+  static float QuantizedOverlayScale(float scale);
+
+  static constexpr int POINT_SELECT_TOLERANCE = 8;
+  // Screen pixels: Ctrl+Shift+click moves the nearest vertex only if it is this close
+  static constexpr int MAX_VERTEX_MOVE_DISTANCE = 4 * POINT_SELECT_TOLERANCE;
+  // Screen pixels the mouse must travel after pressing on a vertex before it is dragged.
+  // Kept below the platform drag distance so small vertex adjustments remain possible.
+  static constexpr int DRAG_START_DISTANCE = 3;
   static constexpr int POINT_DRAW_SIZE = 5;
+  static constexpr int MAX_OVERLAY_SIZE = 4096;  // long side of the cached isotherm overlay
   static constexpr int LINE_WIDTH = 1;
 
   segcore::IAnnotationSet* annotation_set_ = nullptr;
   polyseg::Frame<segcore::Rgb24> display_frame_;
+  // Vertex hit by a left-button press. It only becomes a drag (drag_active_) once the mouse has
+  // moved past the platform drag distance; a plain click falls through to click handling.
   segcore::SegmentId drag_segment_id_ = segcore::kInvalidSegmentId;
   int drag_point_index_ = -1;
+  bool drag_active_ = false;
+  // The left press was fully handled (Ctrl+Shift vertex move); its release does nothing
+  bool press_consumed_ = false;
+  QPoint drag_press_pos_;  // widget coordinates of the press
+  QPoint drag_target_;     // image coordinates where the dragged vertex will land (after snaps)
   QVector<QColor> class_colors_;
   int drawing_class_id_ = -1;
 
   QPoint cursor_pos_;
   float scalar_ = 1.0f;
 
+  bool snap_point_mode_ = false;
+  int snap_highlight_point_index_ = -1;
+  segcore::SegmentId snap_highlight_segment_id_ = segcore::kInvalidSegmentId;
+
+  segcore::SegmentId ctrl_delete_segment_id_ = segcore::kInvalidSegmentId;
+  int ctrl_delete_point_index_ = -1;
+  segcore::SegmentId ctrl_insert_segment_id_ = segcore::kInvalidSegmentId;
+  int ctrl_insert_point_a_ = -1;
+  int ctrl_insert_point_b_ = -1;
+
   EdgeDetector::Result edges_;
   bool snap_to_edges_ = false;
   bool edge_map_only_ = false;
+
+  EdgeAssist edge_assist_;
+  std::optional<QPoint> temperature_crop_offset_;
+  bool isotherms_visible_ = false;
+  // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change
+  QPoint readout_pixel_{-1, -1};
+  bool readout_shown_ = false;
+  bool gradient_snap_enabled_ = false;
+  bool livewire_enabled_ = false;
+  QVector<QPoint> livewire_preview_;
+  std::optional<QPoint> snap_preview_;
 };
 
 #endif  // POLYGONCANVAS_H
