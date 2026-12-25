@@ -72,6 +72,11 @@ QString InterpreterFromEnvSetup(const QString& env_setup);
 // therefore ignored. Empty when `env_setup` is empty.
 QString IgnoredEnvSetupNotice(const QString& env_setup);
 
+// The env_setup value to keep when plugin settings are saved with
+// `interpreter`. A legacy value is dropped only once an interpreter replaces
+// it; otherwise it is kept, so saving unrelated settings loses nothing.
+QString EnvSetupToSave(const QString& env_setup, const QString& interpreter);
+
 }  // namespace plugincommand
 
 #endif  // PLUGINCOMMAND_H

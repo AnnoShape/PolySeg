@@ -68,12 +68,12 @@ void AIModelSettingsTab::LoadFromConfig(const ProjectConfig& config)
   ui_->plugin_name_edit_->setText(plugin.name);
   ui_->plugin_interpreter_edit_->setText(plugin.interpreter);
   // A legacy env_setup that could not be migrated is ignored when the plugin
-  // runs; say so here and drop it when these settings are saved.
+  // runs; say so here. It is dropped once an interpreter is saved.
   const QString env_setup_notice = plugincommand::IgnoredEnvSetupNotice(plugin.env_setup);
   ui_->plugin_env_setup_notice_label_->setText(
       env_setup_notice.isEmpty()
           ? QString()
-          : env_setup_notice + " It is removed when you save these settings.");
+          : env_setup_notice + " It is removed when you set an interpreter and save these settings.");
   ui_->plugin_env_setup_notice_label_->setVisible(!env_setup_notice.isEmpty());
   ui_->plugin_command_edit_->setText(plugin.command);
   ui_->plugin_script_edit_->setText(plugin.script_path);
@@ -142,7 +142,7 @@ void AIModelSettingsTab::SaveToConfig(ProjectConfig& config)
   plugin.enabled = ui_->plugin_enabled_checkbox_->isChecked();
   plugin.name = ui_->plugin_name_edit_->text();
   plugin.interpreter = ui_->plugin_interpreter_edit_->text().trimmed();
-  plugin.env_setup.clear();  // Legacy value, announced in LoadFromConfig.
+  plugin.env_setup = plugincommand::EnvSetupToSave(plugin.env_setup, plugin.interpreter);
   plugin.command = ui_->plugin_command_edit_->text();
   plugin.script_path = ui_->plugin_script_edit_->text();
   plugin.detect_args = ui_->plugin_detect_args_edit_->text();

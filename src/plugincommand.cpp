@@ -259,4 +259,9 @@ QString IgnoredEnvSetupNotice(const QString& env_setup)
       .arg(env_setup.trimmed());
 }
 
+QString EnvSetupToSave(const QString& env_setup, const QString& interpreter)
+{
+  return interpreter.trimmed().isEmpty() ? env_setup : QString();
+}
+
 }  // namespace plugincommand
