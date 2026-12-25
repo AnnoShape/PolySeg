@@ -916,7 +916,7 @@ QPoint PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const
   {
     return drag_target_ * scalar_;
   }
-  return DisplayPoint(seg, index);
+  return qt_adapter::ToQPoint(seg.points[static_cast<size_t>(index)]) * scalar_;
 }
 
 void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
