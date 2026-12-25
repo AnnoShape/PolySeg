@@ -758,13 +758,14 @@ void AIPluginManager::RunBatchDetect()
 
   emit StatusMessage("Batch detection in progress...");
 
+  const LabelStore labels = Labels();
   // Process each image
   for (const QString& image_file : *image_list_)
   {
     QString image_path = project_directory_ + "/images/" + image_file;
 
     // Skip if already has approved annotations (unless user wants to override)
-    if (HasApprovedFile(image_path))
+    if (labels.HasApprovedLabel(image_path))
     {
       skipped++;
       spdlog::info("Skipping (already approved): {}", image_file.toStdString());
@@ -776,7 +777,7 @@ void AIPluginManager::RunBatchDetect()
     processed++;
 
     // Check if meta file was created (detection found something)
-    if (HasMetaFile(image_path))
+    if (labels.HasMeta(image_path))
     {
       detected++;
     }
@@ -1065,16 +1066,6 @@ void AIPluginManager::LoadFromMetaFile(const QString& image_path)
   // Load from .meta file
   canvas_->LoadAnnotations(meta_path, class_colors);
   spdlog::info("Loaded from meta file: {}", meta_path.toStdString());
-}
-
-bool AIPluginManager::HasMetaFile(const QString& image_path) const
-{
-  return Labels().HasMeta(image_path);
-}
-
-bool AIPluginManager::HasApprovedFile(const QString& image_path) const
-{
-  return Labels().HasApprovedLabel(image_path);
 }
 
 bool AIPluginManager::PromoteMetaToApproved(const QString& image_path)
