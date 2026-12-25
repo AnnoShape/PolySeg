@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class ProjectConfig;
+class QImage;
 class QTextBrowser;
 
 // Small non-modal tool window with the annotation guideline of one class.
@@ -27,6 +28,16 @@ class ClassGuidelineWindow : public QWidget
   // empty string when there is no such class.
   static QString GuidelineHtml(const ProjectConfig& config, const QString& project_dir,
                                int class_id, int image_width);
+
+  // Same guideline for a tooltip: the example images are decoded at tooltip
+  // size and embedded as data URLs, so the tooltip never loads a full-size file
+  // on the GUI thread.
+  static QString TooltipHtml(const ProjectConfig& config, const QString& project_dir,
+                             int class_id);
+
+  // Reads `path` scaled down to fit `max_width` x `max_height` (aspect kept;
+  // never scaled up). The full-size image is not decoded. Null on failure.
+  static QImage ReadScaledImage(const QString& path, int max_width, int max_height);
 
   // Displayed rich text (tests).
   QString Html() const { return html_; }

@@ -1,5 +1,6 @@
 #include "classguidelinewindow.h"
 
+#include <QBuffer>
 #include <QImage>
 #include <QImageReader>
 #include <QTextBrowser>
@@ -53,6 +54,51 @@ QString ClassGuidelineWindow::GuidelineHtml(const ProjectConfig& config, const Q
       classguidelines::ResolveExampleImages(project_dir, pc->example_images), image_width);
 }
 
+QImage ClassGuidelineWindow::ReadScaledImage(const QString& path, int max_width, int max_height)
+{
+  QImageReader reader(path);
+  const QSize size = reader.size();
+  if (size.isValid())
+  {
+    // max_height <= 0: only the width is limited
+    const QSize box(max_width, max_height > 0 ? max_height : size.height());
+    if (size.width() > box.width() || size.height() > box.height())
+    {
+      reader.setScaledSize(size.scaled(box, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+    }
+  }
+  return reader.read();
+}
+
+QString ClassGuidelineWindow::TooltipHtml(const ProjectConfig& config, const QString& project_dir,
+                                          int class_id)
+{
+  const ProjectClass* pc = FindClass(config, class_id);
+  if (pc == nullptr)
+    return {};
+  const QStringList images = classguidelines::ResolveExampleImages(project_dir, pc->example_images);
+  QString html = classguidelines::BuildGuidelineHtml(pc->name, pc->description, images,
+                                                     classguidelines::kTooltipImageWidth);
+  for (const QString& path : images)
+  {
+    // Same src encoding as BuildGuidelineHtml
+    const QString file_src =
+        QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded).toHtmlEscaped();
+    QString data_src;
+    const QImage image = ReadScaledImage(path, classguidelines::kTooltipImageWidth, 0);
+    if (!image.isNull())
+    {
+      QByteArray png;
+      QBuffer buffer(&png);
+      buffer.open(QIODevice::WriteOnly);
+      image.save(&buffer, "PNG");
+      data_src = "data:image/png;base64," + QString::fromLatin1(png.toBase64());
+    }
+    html.replace("\"" + file_src + "\"", "\"" + data_src + "\"");
+  }
+  return html;
+}
+
 void ClassGuidelineWindow::ShowClass(const ProjectConfig& config, const QString& project_dir,
                                      int class_id)
 {
@@ -94,14 +140,7 @@ void ClassGuidelineWindow::ShowClass(const ProjectConfig& config, const QString&
     {
       // Decode at display size and register under the URL used in the HTML,
       // so the document never loads the full-size file.
-      QImageReader reader(path);
-      const QSize size = reader.size();
-      if (size.isValid() && size.width() > kWindowImageWidth)
-      {
-        reader.setScaledSize(
-            QSize(kWindowImageWidth, qMax(1, size.height() * kWindowImageWidth / size.width())));
-      }
-      const QImage image = reader.read();
+      const QImage image = ReadScaledImage(path, kWindowImageWidth, 0);
       if (!image.isNull())
         document->addResource(QTextDocument::ImageResource, QUrl::fromLocalFile(path), image);
     }

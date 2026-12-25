@@ -515,6 +515,32 @@ TEST_F(MainWindowGuidelineTest, EditShortcutsDialogAppliesProjectEdits)
   EXPECT_TRUE(ReadAll(file_a_).contains("Whole arm"));
 }
 
+// Edits from Project Settings and from Edit Shortcuts go through the same
+// path: a deleted current class must not stay selected on the canvas.
+TEST_F(MainWindowGuidelineTest, DeletingCurrentClassInSettingsSelectsFirstClass)
+{
+  ASSERT_EQ(window_->CurrentClassId(), 5);
+  ProjectConfig edited = window_->Config();
+  edited.RemoveClass(5);
+
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(edited));
+
+  ASSERT_EQ(window_->Config().GetClasses().size(), 1);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  EXPECT_FALSE(ReadAll(file_a_).contains("\"leg\""));
+}
+
+TEST_F(MainWindowGuidelineTest, KeptCurrentClassStaysSelectedAfterSettingsEdit)
+{
+  ProjectConfig edited = window_->Config();
+  edited.GetClass(5)->description = "Changed";
+
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(edited));
+
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+  EXPECT_TRUE(ReadAll(file_a_).contains("Changed"));
+}
+
 TEST_F(MainWindowGuidelineTest, NewProjectKeepsDescriptionsButNotExampleImages)
 {
   RunNewProject("ProjectB", root_.path(), DialogAction::kCreate);

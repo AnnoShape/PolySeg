@@ -11,6 +11,7 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTableWidget>
@@ -315,6 +316,45 @@ TEST_F(ProjectSettingsTabGuidelineTest, ClassNameTooltipIsBuiltOnHover)
   QApplication::sendEvent(table->viewport(), &event);
   EXPECT_TRUE(QToolTip::text().contains("Upper limb")) << QToolTip::text().toStdString();
   QToolTip::hideText();
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, ReadScaledImageFitsTheBoxWithoutUpscaling)
+{
+  QImage wide(400, 100, QImage::Format_RGB32);
+  wide.fill(Qt::red);
+  const QString path = sources_.filePath("wide.png");
+  ASSERT_TRUE(wide.save(path));
+
+  EXPECT_EQ(ClassGuidelineWindow::ReadScaledImage(path, 96, 96).size(), QSize(96, 24));
+  EXPECT_EQ(ClassGuidelineWindow::ReadScaledImage(path, 200, 0).size(), QSize(200, 50));
+  EXPECT_EQ(ClassGuidelineWindow::ReadScaledImage(path, 800, 800).size(), QSize(400, 100));
+  EXPECT_TRUE(ClassGuidelineWindow::ReadScaledImage(sources_.filePath("none.png"), 96, 96).isNull());
+}
+
+// Tooltips embed thumbnails, so showing one never decodes the full-size file.
+TEST_F(ProjectSettingsTabGuidelineTest, TooltipHtmlEmbedsScaledImages)
+{
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  QImage big(1000, 500, QImage::Format_RGB32);
+  big.fill(Qt::blue);
+  const QString source = sources_.filePath("big.png");
+  ASSERT_TRUE(big.save(source));
+  ASSERT_TRUE(tab.AddExampleImages({source}).isEmpty());
+
+  const QString html =
+      ClassGuidelineWindow::TooltipHtml(config_, project_.path(), config_.GetClasses()[0].id);
+  EXPECT_FALSE(html.contains("file:"));
+  const qsizetype start = html.indexOf("data:image/png;base64,");
+  ASSERT_GE(start, 0);
+  const qsizetype end = html.indexOf('"', start);
+  QTextDocument document;
+  const QVariant resource =
+      document.resource(QTextDocument::ImageResource, QUrl(html.mid(start, end - start)));
+  const QImage image = resource.value<QPixmap>().toImage();
+  EXPECT_EQ(image.width(), classguidelines::kTooltipImageWidth);
+  EXPECT_TRUE(ClassGuidelineWindow::TooltipHtml(config_, project_.path(), 999).isEmpty());
 }
 
 int main(int argc, char** argv)

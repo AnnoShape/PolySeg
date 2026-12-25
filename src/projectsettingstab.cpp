@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 
 #include "classguidelines.h"
+#include "classguidelinewindow.h"
 #include "projectconfig.h"
 #include "ui_projectsettingstab.h"
 
@@ -317,11 +318,7 @@ QString ProjectSettingsTab::ClassTooltip(int row) const
   const auto& classes = config_.GetClasses();
   if (row < 0 || row >= classes.size())
     return {};
-  const ProjectClass& pc = classes[row];
-  return classguidelines::BuildGuidelineHtml(
-      pc.name, pc.description,
-      classguidelines::ResolveExampleImages(project_dir_, pc.example_images),
-      classguidelines::kTooltipImageWidth);
+  return ClassGuidelineWindow::TooltipHtml(config_, project_dir_, classes[row].id);
 }
 
 bool ProjectSettingsTab::eventFilter(QObject* obj, QEvent* event)
@@ -386,11 +383,12 @@ void ProjectSettingsTab::RefreshGuideline()
       // Rich text with the path escaped: a hand-edited entry must not inject markup.
       item->setToolTip("<p>" + relative.toHtmlEscaped() +
                        (path.isEmpty() ? " (missing or outside the project)" : "") + "</p>");
-      QPixmap pixmap(path);
-      if (!pixmap.isNull())
+      // Decoded at thumbnail size: the full-size file (up to 50 MB) is never loaded here
+      const QImage thumbnail =
+          ClassGuidelineWindow::ReadScaledImage(path, kThumbnailSize, kThumbnailSize);
+      if (!thumbnail.isNull())
       {
-        item->setIcon(QIcon(pixmap.scaled(kThumbnailSize, kThumbnailSize, Qt::KeepAspectRatio,
-                                          Qt::SmoothTransformation)));
+        item->setIcon(QIcon(QPixmap::fromImage(thumbnail)));
       }
     }
   }

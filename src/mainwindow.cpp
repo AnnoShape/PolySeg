@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 
+#include <algorithm>
+
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -1488,33 +1490,7 @@ void MainWindow::ShowProjectSettings()
 
   if (dialog.exec() == QDialog::Accepted)
   {
-    project_config_ = dialog.GetConfig();
-    const bool saved = SaveProjectConfig();
-    UpdateWindowTitle();
-    UpdateStatusBar();
-    RefreshClassGuideline();
-    
-    // Auto-select class after settings dialog closes
-    const auto& classes = project_config_.GetClasses();
-    if (!classes.isEmpty())
-    {
-      // If current class is valid, keep it; otherwise select first class
-      bool current_valid = false;
-      for (const auto& pc : classes)
-      {
-        if (pc.id == current_class_id_)
-        {
-          current_valid = true;
-          break;
-        }
-      }
-      
-      if (!current_valid)
-      {
-        OnClassSelected(0);  // Select first class
-      }
-    }
-    
+    const bool saved = ApplyProjectConfigEdits(dialog.GetConfig());
     if (!saved)
     {
       QMessageBox::warning(this, "Settings Not Saved",
@@ -1526,6 +1502,28 @@ void MainWindow::ShowProjectSettings()
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
+}
+
+bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
+{
+  project_config_ = config;
+  const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
+
+  // Keep the current class if it still exists, otherwise select the first one, so the
+  // canvas never keeps drawing with the id of a deleted class.
+  const auto& classes = project_config_.GetClasses();
+  const bool current_valid =
+      std::any_of(classes.begin(), classes.end(),
+                  [this](const ProjectClass& pc) { return pc.id == current_class_id_; });
+  if (!classes.isEmpty() && !current_valid)
+  {
+    OnClassSelected(0);
+  }
+
+  UpdateWindowTitle();
+  UpdateStatusBar();
+  RefreshClassGuideline();
+  return saved;
 }
 
 void MainWindow::FitPolygonsToEdges(bool selected_only)
@@ -1713,8 +1711,7 @@ void MainWindow::UpdateStatusBar()
 
 QString MainWindow::ClassGuidelineTooltip() const
 {
-  return ClassGuidelineWindow::GuidelineHtml(project_config_, project_directory_, current_class_id_,
-                                             classguidelines::kTooltipImageWidth);
+  return ClassGuidelineWindow::TooltipHtml(project_config_, project_directory_, current_class_id_);
 }
 
 void MainWindow::RefreshClassGuideline()
@@ -2065,18 +2062,14 @@ void MainWindow::EditShortcuts()
   // otherwise class and guideline edits made here were silently lost.
   if (dialog->exec() == QDialog::Accepted)
   {
-    project_config_ = dialog->GetConfig();
     // Without an open project there is no project file to write.
-    if (!project_file_path_.isEmpty() && !SaveProjectConfig())
+    if (!ApplyProjectConfigEdits(dialog->GetConfig()) && !project_file_path_.isEmpty())
     {
       QMessageBox::warning(this, "Settings Not Saved",
                            "The settings apply to this session, but the project file could not "
                            "be saved:\n" +
                                last_save_error_);
     }
-    UpdateWindowTitle();
-    UpdateStatusBar();
-    RefreshClassGuideline();
   }
   delete dialog;
 }

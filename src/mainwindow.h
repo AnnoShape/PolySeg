@@ -93,6 +93,9 @@ class MainWindow : public QMainWindow
 
   // Settings
   void ShowProjectSettings();
+  // Takes edits from a settings dialog: saves the project file (false when there is none or
+  // the write failed), keeps the current class only if it still exists, refreshes the UI.
+  bool ApplyProjectConfigEdits(const ProjectConfig& config);
   void PromptModelRegistration();
   void RegisterModelManually();
 
