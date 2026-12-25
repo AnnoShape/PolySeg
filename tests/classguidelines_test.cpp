@@ -280,6 +280,17 @@ TEST_F(ClassGuidelinesTest, RejectsUnresolvableSymlinks)
   ASSERT_TRUE(QFile::link(locked + "/a.png", ProjectPath("locked.png")));
   ASSERT_TRUE(QFile::link(outside_.filePath("nothing/here.png"), ProjectPath("nowhere.png")));
   QFile::setPermissions(locked, QFileDevice::Permissions());
+  // Restored on every exit (also a failed ASSERT), so QTemporaryDir can clean up.
+  struct PermissionRestorer
+  {
+    QString path;
+    ~PermissionRestorer()
+    {
+      QFile::setPermissions(path,
+                            QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+  } restore_permissions{locked};
+  // Not enforced for root: the unreadable case is then not exercised.
   const bool permissions_enforced = !QFileInfo::exists(locked + "/a.png");
 
   EXPECT_FALSE(cg::IsInsideProject(project_.path(), "loop.png"));
@@ -287,8 +298,6 @@ TEST_F(ClassGuidelinesTest, RejectsUnresolvableSymlinks)
   EXPECT_FALSE(cg::IsInsideProject(project_.path(), "nowhere.png"));
   // Resolvable or not, the target is outside the project.
   EXPECT_FALSE(cg::IsInsideProject(project_.path(), "locked.png"));
-  QFile::setPermissions(locked,
-                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
   if (!permissions_enforced)
     GTEST_SKIP() << "directory permissions not enforced";
 }
@@ -394,4 +403,51 @@ TEST_F(ClassGuidelinesTest, ResolveExampleImagesSkipsUnsafeEntries)
   const QStringList paths =
       cg::ResolveExampleImages(project_.path(), {"a.png", "../a.png", "missing.png", "/a.png"});
   EXPECT_EQ(paths, QStringList{QFileInfo(ProjectPath("a.png")).canonicalFilePath()});
+}
+
+namespace
+{
+
+// Minimal stand-in for ProjectConfig: WithoutExampleImages is a template so
+// that this library does not depend on ProjectConfig.
+struct FakeClass
+{
+  int id = 0;
+  QString name;
+  QString description;
+  QStringList example_images;
+};
+
+struct FakeConfig
+{
+  QList<FakeClass> classes;
+  const QList<FakeClass>& GetClasses() const { return classes; }
+  FakeClass* GetClass(int id)
+  {
+    for (FakeClass& c : classes)
+    {
+      if (c.id == id) return &c;
+    }
+    return nullptr;
+  }
+};
+
+}  // namespace
+
+TEST(ClassGuidelinesTemplateTest, WithoutExampleImagesClearsOnlyImages)
+{
+  FakeConfig config;
+  config.classes = {{5, "leg", "Lower limb", {"guidelines/class_5/a.png"}},
+                    {2, "arm", "", {"b.png", "c.png"}}};
+
+  const FakeConfig stripped = cg::WithoutExampleImages(config);
+  ASSERT_EQ(stripped.classes.size(), 2);
+  EXPECT_EQ(stripped.classes[0].id, 5);
+  EXPECT_EQ(stripped.classes[0].name, "leg");
+  EXPECT_EQ(stripped.classes[0].description, "Lower limb");
+  EXPECT_TRUE(stripped.classes[0].example_images.isEmpty());
+  EXPECT_TRUE(stripped.classes[1].example_images.isEmpty());
+  // Taken by value: the source keeps its images.
+  EXPECT_EQ(config.classes[0].example_images.size(), 1);
+  EXPECT_EQ(config.classes[1].example_images.size(), 2);
 }
