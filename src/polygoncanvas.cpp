@@ -409,7 +409,8 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
                       true);
     UpdateEdgeAssistPreview(modifiers);
-    UpdateVertexHighlights(modifiers);
+    // Outside the canvas cursor_pos_ is where the mouse left it: no rings there
+    UpdateVertexHighlights(underMouse() ? modifiers : Qt::NoModifier);
     update();
     return;
   }
@@ -479,7 +480,7 @@ void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
     modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
                       false);
     UpdateEdgeAssistPreview(modifiers);
-    UpdateVertexHighlights(modifiers);
+    UpdateVertexHighlights(underMouse() ? modifiers : Qt::NoModifier);
     update();
   }
   QLabel::keyReleaseEvent(ev);

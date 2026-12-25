@@ -881,3 +881,59 @@ TEST_F(PolygonCanvasVertexMoveUndoTest, MovesVertexOfPolygonBeingDrawn)
   ASSERT_NE(set_.GetInProgress(), nullptr);
   EXPECT_EQ(set_.GetInProgress()->points, points_);
 }
+
+class PolygonCanvasRingTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    canvas_->SetClassColors({Qt::blue});
+    ip_.id = 1;
+    ip_.class_id = 0;
+    ip_.points = {{50, 50}, {150, 50}, {150, 150}};
+    ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip_));
+    // Events are sent directly: no event loop, so no enter or leave changes underMouse()
+    QMouseEvent move(QEvent::MouseMove, QPointF(50, 50), canvas_->mapToGlobal(QPointF(50, 50)),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &move);
+  }
+
+  void SendCtrl(QEvent::Type type)
+  {
+    QKeyEvent ev(type, Qt::Key_Control,
+                 type == QEvent::KeyPress ? Qt::ControlModifier : Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &ev);
+  }
+
+  // The Ctrl delete ring is the only red in the picture (the polygon is blue)
+  bool ShowsRing() const
+  {
+    const QImage image = canvas_->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    for (int y = 0; y < image.height(); ++y)
+      for (int x = 0; x < image.width(); ++x)
+        if (image.pixel(x, y) == qRgb(255, 0, 0))
+          return true;
+    return false;
+  }
+
+  segcore::Segment ip_;
+};
+
+TEST_F(PolygonCanvasRingTest, CtrlShowsRingUnderMouse)
+{
+  canvas_->setAttribute(Qt::WA_UnderMouse, true);
+  SendCtrl(QEvent::KeyPress);
+  EXPECT_TRUE(ShowsRing());
+  SendCtrl(QEvent::KeyRelease);
+  EXPECT_FALSE(ShowsRing());
+}
+
+TEST_F(PolygonCanvasRingTest, CtrlShowsNoRingOutsideCanvas)
+{
+  // The cursor left the canvas: its last position must not get a ring
+  canvas_->setAttribute(Qt::WA_UnderMouse, false);
+  SendCtrl(QEvent::KeyPress);
+  EXPECT_FALSE(ShowsRing());
+}
