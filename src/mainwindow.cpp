@@ -53,6 +53,7 @@
 #include "pluginwizard.h"
 #include "importedimagename.h"
 #include "polygoncanvas.h"
+#include "projectcreator.h"
 #include "settingsdialog.h"
 #include "navigationkeys.h"
 #include "unlabeledsearch.h"
@@ -1119,37 +1120,31 @@ void MainWindow::CreateNewProject()
     return;
   }
 
-  // Create project directory structure. Work on locals: the members (and so
-  // later saves) only switch to the new project once its file is written.
-  const QString project_directory = projectDir + "/" + projectName;
-  if (QDir().exists(project_directory))
+  // Build the new project locally: this window keeps its own project (PS-521).
+  const projectcreator::NewProject created =
+      projectcreator::CreateProject(projectDir, projectName, project_config_);
+  if (created.status == projectcreator::Status::kAlreadyExists ||
+      created.status == projectcreator::Status::kInvalidInput)
   {
-    QMessageBox::warning(this, "Error", "Project already exists!");
+    QMessageBox::warning(this, "Error", created.error);
     return;
   }
-
-  ProjectConfig config = project_config_;
-  QString project_file_path;
-  QString error;
-  if (!config.CreateProject(project_directory, projectName, &project_file_path, &error))
+  if (created.status != projectcreator::Status::kOk)
   {
     QMessageBox::critical(this, "Save Failed",
-                          "The project file could not be written.\n\n" + error);
+                          "The project could not be created.\n\n" + created.error);
     // Do not open (or add to recent projects) a project without a project file.
     return;
   }
-  project_directory_ = project_directory;
-  project_file_path_ = project_file_path;
-  project_config_ = config;
 
   // Open new project in a new window
   MainWindow* newWindow = new MainWindow();
-  newWindow->project_directory_ = project_directory_;
-  newWindow->project_file_path_ = project_file_path_;
-  newWindow->project_config_ = project_config_;
+  newWindow->project_directory_ = created.directory;
+  newWindow->project_file_path_ = created.project_file;
+  newWindow->project_config_ = created.config;
   
   // Add to recent projects
-  newWindow->AddToRecentProjects(project_file_path_);
+  newWindow->AddToRecentProjects(newWindow->project_file_path_);
   
   // Select first class if available
   const auto& classes = newWindow->project_config_.GetClasses();
@@ -1163,7 +1158,7 @@ void MainWindow::CreateNewProject()
 
   QMessageBox::information(
       newWindow, "Success",
-      "Project created at:\n" + project_directory_ + "\n\nAdd images to the 'images' folder.");
+      "Project created at:\n" + created.directory + "\n\nAdd images to the 'images' folder.");
 }
 
 void MainWindow::OpenProject()
