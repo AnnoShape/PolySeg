@@ -881,4 +881,3 @@ TEST_F(PolygonCanvasVertexMoveUndoTest, MovesVertexOfPolygonBeingDrawn)
   ASSERT_NE(set_.GetInProgress(), nullptr);
   EXPECT_EQ(set_.GetInProgress()->points, points_);
 }
-
