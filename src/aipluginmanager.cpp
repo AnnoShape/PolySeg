@@ -12,6 +12,7 @@
 #include <QStatusBar>
 #include <QTextStream>
 
+#include "atomicfile.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
 #include "polygoncanvas.h"
@@ -446,7 +447,13 @@ void AIPluginManager::RunTrainModel()
   // Generate split files if enabled
   if (project_config_->IsSplitEnabled())
   {
-    project_config_->GenerateSplitFiles(project_directory_);
+    QString error;
+    if (!project_config_->GenerateSplitFiles(project_directory_, &error))
+    {
+      QMessageBox::warning(nullptr, "Training Not Started",
+                           "Could not write the dataset split files.\n\n" + error);
+      return;
+    }
   }
 
   // Remove old cache files to force plugin to rescan labels
@@ -467,10 +474,9 @@ void AIPluginManager::RunTrainModel()
 
   // Generate data.yaml file
   QString data_yaml_path = project_directory_ + "/data.yaml";
-  QFile data_yaml(data_yaml_path);
-  if (data_yaml.open(QIODevice::WriteOnly | QIODevice::Text))
+  QByteArray data_yaml;
   {
-    QTextStream out(&data_yaml);
+    QTextStream out(&data_yaml, QIODevice::WriteOnly);
     out << "# Dataset Configuration\n";
     out << "path: " << project_directory_ << "\n";
     out << "train: splits/train.txt\n";
@@ -487,13 +493,17 @@ void AIPluginManager::RunTrainModel()
 
     out << "\n# Number of classes\n";
     out << "nc: " << classes.size() << "\n";
+  }  // QTextStream flushes into data_yaml here
 
-    data_yaml.close();
-    spdlog::info("Generated data.yaml with {} classes", classes.size());
+  QString yaml_error;
+  if (atomicfile::WriteFile(data_yaml_path, data_yaml, atomicfile::Mode::kText, &yaml_error))
+  {
+    spdlog::info("Generated data.yaml with {} classes", project_config_->GetClasses().size());
   }
   else
   {
-    QMessageBox::warning(nullptr, "Warning", "Could not create data.yaml file.");
+    spdlog::error("Failed to write data.yaml: {}", yaml_error.toStdString());
+    QMessageBox::warning(nullptr, "Warning", "Could not create data.yaml file.\n\n" + yaml_error);
   }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
@@ -915,14 +925,10 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
   // Save detections to .meta file (temporary, unreviewed)
   QString meta_path = Labels().MetaPath(image_path);
 
-  QFile meta_file(meta_path);
-  if (!meta_file.open(QIODevice::WriteOnly | QIODevice::Text))
-  {
-    spdlog::error("Failed to create meta file: {}", meta_path.toStdString());
-    return;
-  }
-
-  QTextStream out(&meta_file);
+  // The detections are formatted in memory and written atomically at the end, so
+  // an error half way never leaves a truncated or empty .meta behind.
+  QByteArray meta_content;
+  QTextStream out(&meta_content, QIODevice::WriteOnly);
 
   // Load image to get dimensions (for validation, dimensions already in JSON as normalized)
   QPixmap pixmap(image_path);
@@ -1004,17 +1010,30 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     out << "\n";
   }
 
-  meta_file.close();
+  out.flush();
+  QString error;
+  if (!atomicfile::WriteFile(meta_path, meta_content, atomicfile::Mode::kText, &error))
+  {
+    spdlog::error("Failed to save meta file: {}", error.toStdString());
+    emit StatusMessage("Failed to save AI detections: " + error, 5000);
+    return;
+  }
   spdlog::info("Saved {} detections to: {}", detections.size(), meta_path.toStdString());
 }
 
-void AIPluginManager::SaveToMetaFile(const QString& image_path)
+bool AIPluginManager::SaveToMetaFile(const QString& image_path)
 {
   QString meta_path = Labels().MetaPath(image_path);
 
   // Use existing ExportAnnotations logic but to .meta file
-  canvas_->ExportAnnotations(meta_path, 0);
+  QString error;
+  if (!canvas_->ExportAnnotations(meta_path, 0, &error))
+  {
+    emit StatusMessage("Failed to save AI detections: " + error, 5000);
+    return false;
+  }
   spdlog::info("Saved to meta file: {}", meta_path.toStdString());
+  return true;
 }
 
 void AIPluginManager::LoadFromMetaFile(const QString& image_path)
@@ -1048,10 +1067,11 @@ bool AIPluginManager::HasApprovedFile(const QString& image_path) const
   return Labels().HasApprovedLabel(image_path);
 }
 
-void AIPluginManager::PromoteMetaToApproved(const QString& image_path)
+bool AIPluginManager::PromoteMetaToApproved(const QString& image_path)
 {
   const QString base_name = QFileInfo(image_path).baseName();
-  switch (Labels().PromoteMetaToApproved(image_path))
+  QString error;
+  switch (Labels().PromoteMetaToApproved(image_path, &error))
   {
     case LabelStore::PromoteResult::kNoMeta:
       break;
@@ -1059,9 +1079,11 @@ void AIPluginManager::PromoteMetaToApproved(const QString& image_path)
       spdlog::info("Approved: {}", base_name.toStdString());
       break;
     case LabelStore::PromoteResult::kFailed:
-      spdlog::error("Failed to approve: {}", base_name.toStdString());
-      break;
+      spdlog::error("Failed to approve {}: {}", base_name.toStdString(), error.toStdString());
+      emit StatusMessage("Failed to approve annotations: " + error, 5000);
+      return false;
   }
+  return true;
 }
 
 void AIPluginManager::DeleteMetaFile(const QString& image_path)

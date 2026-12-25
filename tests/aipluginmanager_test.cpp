@@ -1,0 +1,179 @@
+#include <gtest/gtest.h>
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+
+#include "aipluginmanager.h"
+#include "polygoncanvas.h"
+#include "projectconfig.h"
+
+namespace
+{
+
+// Plugin output for one detection with three points, in the "array of pairs" format.
+constexpr char kPluginJson[] =
+    R"({"success": true, "detections": [{"class": "leg", )"
+    R"("points": [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]}]})";
+
+class AIPluginManagerTest : public ::testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    ASSERT_TRUE(dir_.isValid());
+    project_ = dir_.path();
+    ASSERT_TRUE(QDir().mkpath(project_ + "/images"));
+    ASSERT_TRUE(QDir().mkpath(project_ + "/labels"));
+
+    QImage image(32, 24, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    image_path_ = project_ + "/images/img.png";
+    ASSERT_TRUE(image.save(image_path_, "PNG"));
+
+    // A shell "plugin" that prints a fixed detection result.
+    WriteFile("plugin.sh", QByteArray("cat <<'EOF'\n") + kPluginJson + "\nEOF\n");
+    PluginConfig plugin;
+    plugin.enabled = true;
+    plugin.command = "sh";
+    plugin.script_path = "plugin.sh";
+    plugin.detect_args = "{image}";
+    config_.SetPluginConfig(plugin);
+
+    manager_.SetProjectConfig(&config_);
+    manager_.SetProjectDirectory(project_);
+  }
+
+  void WriteFile(const QString& relative_path, const QByteArray& bytes)
+  {
+    QFile f(project_ + "/" + relative_path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(bytes);
+  }
+
+  QByteArray ReadFile(const QString& relative_path) const
+  {
+    QFile f(project_ + "/" + relative_path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return f.readAll();
+  }
+
+  // Returns false when directory permissions are not enforced (running as root).
+  bool MakeLabelsDirectoryReadOnly()
+  {
+    const QString labels = project_ + "/labels";
+    QFile::setPermissions(labels, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+    QFile probe(labels + "/probe");
+    if (probe.open(QIODevice::WriteOnly))
+    {
+      probe.close();
+      probe.remove();
+      RestoreLabelsDirectory();
+      return false;
+    }
+    return true;
+  }
+
+  void RestoreLabelsDirectory()
+  {
+    QFile::setPermissions(project_ + "/labels", QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                                    QFileDevice::ExeOwner);
+  }
+
+  QStringList LabelsDirectoryEntries() const
+  {
+    return QDir(project_ + "/labels").entryList(QDir::Files | QDir::Hidden | QDir::System);
+  }
+
+  QTemporaryDir dir_;
+  QString project_;
+  QString image_path_;
+  ProjectConfig config_;
+  AIPluginManager manager_;
+};
+
+}  // namespace
+
+TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
+{
+  manager_.BatchDetectOnImage(image_path_);
+
+  // Format unchanged by the atomic write: class id, then QTextStream default
+  // formatting of the normalized coordinates.
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.meta"});
+  ASSERT_EQ(config_.GetClasses().size(), 1);
+  EXPECT_EQ(config_.GetClasses().first().name, "leg");
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectKeepsPreviousMetaWhenImageCannotBeLoaded)
+{
+  // Previously the .meta was truncated before the image was checked.
+  WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
+  WriteFile("images/img.png", "not an image");
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectWriteFailureKeepsPreviousMetaAndReportsIt)
+{
+  WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
+  if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  manager_.BatchDetectOnImage(image_path_);
+  RestoreLabelsDirectory();
+
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
+  ASSERT_EQ(status.count(), 1);
+  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+}
+
+TEST_F(AIPluginManagerTest, PromoteMetaToApprovedReplacesLabel)
+{
+  WriteFile("labels/img.txt", "old\n");
+  WriteFile("labels/img.meta", "0 0.1 0.2 0.3 0.4 0.5 0.6\n");
+
+  EXPECT_TRUE(manager_.PromoteMetaToApproved(image_path_));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
+}
+
+TEST_F(AIPluginManagerTest, PromoteMetaToApprovedFailureKeepsBothFilesAndReportsIt)
+{
+  WriteFile("labels/img.txt", "old\n");
+  WriteFile("labels/img.meta", "0 0.1 0.2 0.3 0.4 0.5 0.6\n");
+  if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  const bool ok = manager_.PromoteMetaToApproved(image_path_);
+  RestoreLabelsDirectory();
+
+  EXPECT_FALSE(ok);
+  EXPECT_EQ(status.count(), 1);
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray("old\n"));
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+}
+
+TEST_F(AIPluginManagerTest, SaveToMetaFileReportsCanvasFailure)
+{
+  PolygonCanvas canvas(nullptr);  // no image and no annotation set: export fails
+  manager_.SetCanvas(&canvas);
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  EXPECT_FALSE(manager_.SaveToMetaFile(image_path_));
+  EXPECT_EQ(status.count(), 1);
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+}
+
+int main(int argc, char** argv)
+{
+  QApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

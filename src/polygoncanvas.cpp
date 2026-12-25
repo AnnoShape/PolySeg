@@ -13,6 +13,7 @@
 #include <cmath>
 #include <limits>
 
+#include "atomicfile.h"
 #include "edgedetector.h"
 #include "logger.h"
 #include "qtadapter.h"
@@ -519,27 +520,35 @@ QSize PolygonCanvas::GetOriginalImageSize() const
   return QSize(0, 0);
 }
 
-void PolygonCanvas::ExportAnnotations(const QString& filename, int)
+bool PolygonCanvas::ExportAnnotations(const QString& filename, int, QString* error)
 {
-  if (annotation_set_ == nullptr) return;
+  if (annotation_set_ == nullptr)
+  {
+    if (error != nullptr) *error = "No annotations to export";
+    return false;
+  }
 
   QSize img_size = GetOriginalImageSize();
-  if (img_size.width() == 0 || img_size.height() == 0) return;
+  if (img_size.width() == 0 || img_size.height() == 0)
+  {
+    if (error != nullptr) *error = "No image loaded";
+    return false;
+  }
 
   std::string text = segcore::SegmentsToNormalizedFormat(
       annotation_set_->GetSegments(), img_size.width(), img_size.height());
 
-  QFile file(filename);
-  if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+  QString reason;
+  if (!atomicfile::WriteFile(filename, QByteArray::fromStdString(text), atomicfile::Mode::kText,
+                             &reason))
   {
-    file.write(QByteArray::fromStdString(text));
-  }
-  else
-  {
-    spdlog::error("Cannot open file for writing: {}", filename.toStdString());
+    spdlog::error("Cannot export annotations: {}", reason.toStdString());
+    if (error != nullptr) *error = reason;
+    return false;
   }
 
   spdlog::info("Annotations exported to: {}", filename.toStdString());
+  return true;
 }
 
 void PolygonCanvas::LoadAnnotations(const QString& filepath, const QVector<QColor>& class_colors)

@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QString>
 #include <QPoint>
 #include <QVector>
@@ -95,4 +98,122 @@ TEST_F(ProjectConfigTest, CoordinateNormalization) {
     EXPECT_NEAR(normalize(0, imageHeight), 0.0, 0.001);
     EXPECT_NEAR(normalize(imageHeight, imageHeight), 1.0, 0.001);
     EXPECT_NEAR(normalize(300, imageHeight), 0.5, 0.001);
+}
+
+namespace
+{
+
+QByteArray ReadAll(const QString& path)
+{
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly)) return {};
+  return f.readAll();
+}
+
+}  // namespace
+
+TEST_F(ProjectConfigTest, SaveAndLoadRoundTrip)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+
+  ProjectConfig config;
+  config.SetProjectName("Thermal");
+  config.AddClass("leg", QColor(10, 20, 30));
+  QString error;
+  ASSERT_TRUE(config.SaveToFile(path, &error)) << error.toStdString();
+  EXPECT_TRUE(error.isEmpty());
+  EXPECT_EQ(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{"project.polyseg"});
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(path));
+  EXPECT_EQ(loaded.GetProjectName(), "Thermal");
+  ASSERT_EQ(loaded.GetClasses().size(), 1);
+  EXPECT_EQ(loaded.GetClasses().first().name, "leg");
+}
+
+TEST_F(ProjectConfigTest, FailedSaveKeepsPreviousFile)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  const QByteArray previous("{\n    \"project_name\": \"Old\"\n}\n");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(previous);
+  }
+
+  // A read-only directory prevents QSaveFile from creating its temporary file.
+  QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  QFile probe(dir.filePath("probe"));
+  const bool permissions_enforced = !probe.open(QIODevice::WriteOnly);
+
+  ProjectConfig config;
+  config.SetProjectName("New");
+  QString error;
+  const bool ok = config.SaveToFile(path, &error);
+  QFile::setPermissions(dir.path(),
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  if (!permissions_enforced) GTEST_SKIP() << "directory permissions not enforced";
+
+  EXPECT_FALSE(ok);
+  EXPECT_TRUE(error.contains(path)) << error.toStdString();
+  EXPECT_EQ(ReadAll(path), previous);
+}
+
+TEST_F(ProjectConfigTest, GenerateSplitFilesWritesOnePathPerLine)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+
+  ProjectConfig config;
+  QString error;
+  EXPECT_FALSE(config.GenerateSplitFiles(dir.path(), &error));  // splits disabled
+  EXPECT_FALSE(error.isEmpty());
+
+  config.GetSplitConfig().enabled = true;
+  config.SetImageSplit("a.png", "train");
+  config.SetImageSplit("b.png", "train");
+  config.SetImageSplit("c.png", "val");
+  ASSERT_TRUE(config.GenerateSplitFiles(dir.path(), &error)) << error.toStdString();
+
+  const QString images = dir.path() + "/images/";
+  EXPECT_EQ(ReadAll(dir.filePath("splits/train.txt")),
+            (images + "a.png\n" + images + "b.png\n").toUtf8());
+  EXPECT_EQ(ReadAll(dir.filePath("splits/val.txt")), (images + "c.png\n").toUtf8());
+  EXPECT_TRUE(QFile::exists(dir.filePath("splits/test.txt")));
+  EXPECT_TRUE(ReadAll(dir.filePath("splits/test.txt")).isEmpty());
+}
+
+TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsError)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString splits = dir.filePath("splits");
+  ASSERT_TRUE(QDir().mkpath(splits));
+  const QByteArray previous("/old/train/image.png\n");
+  {
+    QFile f(splits + "/train.txt");
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(previous);
+  }
+
+  QFile::setPermissions(splits, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  QFile probe(splits + "/probe");
+  const bool permissions_enforced = !probe.open(QIODevice::WriteOnly);
+
+  ProjectConfig config;
+  config.GetSplitConfig().enabled = true;
+  config.SetImageSplit("a.png", "train");
+  QString error;
+  const bool ok = config.GenerateSplitFiles(dir.path(), &error);
+  QFile::setPermissions(splits,
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  if (!permissions_enforced) GTEST_SKIP() << "directory permissions not enforced";
+
+  EXPECT_FALSE(ok);
+  EXPECT_TRUE(error.contains("train.txt")) << error.toStdString();
+  EXPECT_EQ(ReadAll(splits + "/train.txt"), previous);
 }

@@ -43,6 +43,36 @@ class LabelStoreTest : public ::testing::Test
     return f.readAll();
   }
 
+  // Makes the labels directory read-only so that no file can be created in it.
+  // Returns false when the permissions are not enforced (e.g. running as root),
+  // in which case the caller skips the test.
+  bool MakeLabelsDirectoryReadOnly()
+  {
+    const QString labels = project_ + "/labels";
+    QDir().mkpath(labels);
+    QFile::setPermissions(labels, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+    QFile probe(labels + "/probe");
+    if (probe.open(QIODevice::WriteOnly))
+    {
+      probe.close();
+      probe.remove();
+      RestoreLabelsDirectory();
+      return false;
+    }
+    return true;
+  }
+
+  void RestoreLabelsDirectory()
+  {
+    QFile::setPermissions(project_ + "/labels", QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                                    QFileDevice::ExeOwner);
+  }
+
+  QStringList LabelsDirectoryEntries() const
+  {
+    return QDir(project_ + "/labels").entryList(QDir::Files | QDir::Hidden | QDir::System);
+  }
+
   bool Exists(const QString& relative_path) const
   {
     return QFile::exists(project_ + "/" + relative_path);
@@ -99,7 +129,7 @@ TEST_F(LabelStoreTest, ReadEmptyLabelFileIsNullopt)
 TEST_F(LabelStoreTest, WriteCreatesLabelsDirectory)
 {
   ASSERT_FALSE(QDir(project_ + "/labels").exists());
-  store_.WriteLabelText("img.png", kLabelText);
+  EXPECT_TRUE(store_.WriteLabelText("img.png", kLabelText));
   EXPECT_TRUE(QDir(project_ + "/labels").exists());
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
 }
@@ -107,13 +137,13 @@ TEST_F(LabelStoreTest, WriteCreatesLabelsDirectory)
 TEST_F(LabelStoreTest, WriteEmptyTextRemovesLabelFile)
 {
   WriteFile("labels/img.txt", kLabelText);
-  store_.WriteLabelText("img.png", "");
+  EXPECT_TRUE(store_.WriteLabelText("img.png", ""));
   EXPECT_FALSE(Exists("labels/img.txt"));
 }
 
 TEST_F(LabelStoreTest, WriteEmptyTextDoesNotCreateLabelsDirectory)
 {
-  store_.WriteLabelText("img.png", "");
+  EXPECT_TRUE(store_.WriteLabelText("img.png", ""));
   EXPECT_FALSE(QDir(project_ + "/labels").exists());
 }
 
@@ -280,4 +310,53 @@ TEST_F(LabelStoreTest, StatisticsKeepLegacyExtensionReplacement)
   const LabelStore::Statistics stats = store_.ComputeStatistics({"A.PNG"});
   EXPECT_EQ(stats.labeled_images, 0);
   EXPECT_EQ(stats.unlabeled_images, 1);
+}
+
+TEST_F(LabelStoreTest, WriteReplacesLabelWithoutLeavingTemporaryFiles)
+{
+  WriteFile("labels/img.txt", "old\n");
+  QString error;
+  ASSERT_TRUE(store_.WriteLabelText("img.png", kLabelText, &error)) << error.toStdString();
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
+}
+
+TEST_F(LabelStoreTest, FailedWriteKeepsPreviousLabelAndReportsError)
+{
+  WriteFile("labels/img.txt", kLabelText);
+  if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
+
+  QString error;
+  const bool ok = store_.WriteLabelText("img.png", "1 0.5 0.5 0.6 0.6 0.7 0.5\n", &error);
+  RestoreLabelsDirectory();
+
+  EXPECT_FALSE(ok);
+  EXPECT_TRUE(error.contains("img.txt")) << error.toStdString();
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
+}
+
+TEST_F(LabelStoreTest, PromoteCopiesMetaBytesUnchanged)
+{
+  const QByteArray meta_bytes("0 0.1 0.2 0.3 0.4 0.5 0.6\r\n1 0.7 0.8 0.9 0.1 0.2 0.3");
+  WriteFile("labels/img.meta", meta_bytes);
+  EXPECT_EQ(store_.PromoteMetaToApproved("img.png"), LabelStore::PromoteResult::kPromoted);
+  EXPECT_EQ(ReadFile("labels/img.txt"), meta_bytes);
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.txt"});
+}
+
+TEST_F(LabelStoreTest, FailedPromoteKeepsBothFiles)
+{
+  WriteFile("labels/img.txt", "old\n");
+  WriteFile("labels/img.meta", kLabelText);
+  if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
+
+  QString error;
+  const LabelStore::PromoteResult result = store_.PromoteMetaToApproved("img.png", &error);
+  RestoreLabelsDirectory();
+
+  EXPECT_EQ(result, LabelStore::PromoteResult::kFailed);
+  EXPECT_FALSE(error.isEmpty());
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray("old\n"));
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray(kLabelText));
 }

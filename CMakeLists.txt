@@ -190,6 +190,18 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(spdlog)
 
+# Atomic (QSaveFile based) writes of user data files; QtCore only
+add_library(atomicfile STATIC
+    src/atomicfile.cpp
+    src/atomicfile.h
+)
+
+target_include_directories(atomicfile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(atomicfile PUBLIC
+    Qt6::Core
+)
+
 # Label file I/O and review state; QtCore only so it can be tested without widgets
 add_library(labelstore STATIC
     src/labelstore.cpp
@@ -201,6 +213,7 @@ target_include_directories(labelstore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(labelstore PUBLIC
     Qt6::Core
     segcore
+    atomicfile
 )
 
 # Create a library with core functionality (excluding main.cpp for testability)
@@ -230,6 +243,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     segcore
     edgefit
     labelstore
+    atomicfile
     spdlog::spdlog
 )
 
@@ -303,6 +317,8 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 # Apply compile options to both library and executable
+target_compile_options(atomicfile PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+target_compile_definitions(atomicfile PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(labelstore PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(labelstore PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_OPTIONS})
