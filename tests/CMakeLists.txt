@@ -5,6 +5,7 @@ set(POLYSEG_TEST_SOURCES
     metadataimporter_test.cpp
     edgeassist_lookup_test.cpp
     unlabeledsearch_test.cpp
+    viewtransform_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})
