@@ -453,6 +453,23 @@ TemperatureMatrix LoadTemperatureFile(const std::string& path, int expected_widt
   return ParseTemperatureText(ss.str(), expected_width, expected_height, error);
 }
 
+bool CropTemperature(const TemperatureMatrix& m, int x, int y, int width, int height,
+                     std::vector<float>* out)
+{
+  if (!m.IsValid() || out == nullptr || width <= 0 || height <= 0 || x < 0 || y < 0 ||
+      x > m.width - width || y > m.height - height)
+    return false;
+  out->resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+  for (int row = 0; row < height; ++row)
+  {
+    const auto src = m.values.begin() +
+                     static_cast<std::ptrdiff_t>(static_cast<size_t>(y + row) * m.width + x);
+    std::copy(src, src + width,
+              out->begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(row) * width));
+  }
+  return true;
+}
+
 std::vector<float> GrayToTemperature(const std::vector<unsigned char>& gray, float t_min,
                                      float t_max)
 {

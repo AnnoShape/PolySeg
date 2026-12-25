@@ -1,4 +1,7 @@
 add_library(edgefit STATIC
+    src/edge_field.cpp
+    src/isolines.cpp
+    src/livewire.cpp
     src/temperature_file.cpp
 )
 

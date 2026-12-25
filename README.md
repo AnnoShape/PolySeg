@@ -22,11 +22,12 @@ A secure offline desktop application for creating polygon annotations for comput
 8. [Batch Detection Workflow](#batch-detection-workflow)
 9. [Available Plugins](#available-plugins)
 10. [Usage Guide](#usage-guide)
-11. [Keyboard Shortcuts](#keyboard-shortcuts)
-12. [Annotation Format](#annotation-format)
-13. [Troubleshooting](#troubleshooting)
-14. [License](#license)
-15. [Contributing](#contributing)
+11. [Edge Assist (Thermal Images)](#edge-assist-thermal-images)
+12. [Keyboard Shortcuts](#keyboard-shortcuts)
+13. [Annotation Format](#annotation-format)
+14. [Troubleshooting](#troubleshooting)
+15. [License](#license)
+16. [Contributing](#contributing)
 
 ---
 
@@ -765,6 +766,69 @@ if __name__ == "__main__":
 
 ---
 
+## Edge Assist (Thermal Images)
+
+Tools that help place polygon edges exactly on thermal edges (dense isotherms).
+All modes are **off by default** and are toggled from the **Edge Assist** menu.
+Existing annotations are never changed automatically, and the label format is
+unchanged: a fitted polygon is still one `class_id x1 y1 x2 y2 ...` line, only
+with more vertices. Old label files open and save exactly as before.
+
+### Temperature source
+
+For each image PolySeg looks for a temperature matrix with the same base name
+(`<image>.txt`, `<image>.asc`, upper-case variants too) in:
+
+1. the folder set in *Edge Assist Settings > Temperature folder* (optional),
+2. the image folder (`<project>/images/`),
+3. `<project>/thermal/` and `<project>/temperature/`.
+
+For images created with *Import Data as Image* (`metadata_<name>_<W>x<H>.png`)
+the original `<name>` is tried as well. The parser accepts whitespace, tab, `;`
+or `,` separators, decimal comma, free-text header lines (e.g. `[Settings]`
+blocks of ASC exports), an optional `width height` header row and a leading
+row-index column. If the project crops imported images, the crop offset is
+applied to the matrix. If no matrix is found (or its size does not match), the
+grey level is mapped back linearly: grey 0..255 -> 10..35 C (configurable).
+The status bar shows which source is used.
+
+### Modes and commands
+
+| Action | Shortcut | Description |
+|---|---|---|
+| Show Isotherms | `Ctrl+I` | Lines of constant temperature every *step* C (default 0.5 C), every 4th line bold, computed on the Gaussian-smoothed field (sigma 1 px). Opacity is configurable. With isotherms on, the status bar shows the temperature under the cursor. |
+| Snap Vertices to Thermal Edge | `Ctrl+G` (toggle), `Shift` (one click) | When a vertex is added or dragged, it moves to the nearest maximum of the temperature-gradient magnitude within radius R (default 4 px). The search runs along the contour normal (direction perpendicular to the previous edge or to the neighbouring vertices), or in a disk for the first vertex. Holding `Shift` inverts the toggle for that click/drag. A green cross shows where the vertex will land. |
+| Livewire Edges | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (0.5 px). The closing edge is traced on Enter / right click. A whole click is one undo step. |
+| Fit Selected Polygon to Edges... | `Ctrl+Shift+F` | Re-traces every edge of the selected polygon with livewire between its two vertices, limited to max offset (default 6 px) from the original edge. Opens a before/after preview with statistics (vertex count, offset, area change) and an option to snap the original vertices first. Nothing changes until **Apply**; Apply is one undo step (`Ctrl+Z`). |
+| Fit All Polygons to Edges... | - | Same for all polygons of the current image. |
+| Edge Assist Settings... | - | All parameters below. |
+
+Edges along the image border (an object cut by the frame) and edges with no thermal
+gradient along them are kept straight.
+
+Note: PolySeg auto-saves labels when annotations change. The fit command
+therefore writes the label file only after you confirm with Apply in the preview.
+
+### Parameters (Edge Assist Settings)
+
+| Parameter | Default | Notes |
+|---|---|---|
+| Isotherm step | 0.5 C | |
+| Bold every N-th line | 4 | |
+| Opacity | 0.6 | |
+| Gaussian sigma | 1.0 px | smoothing before isotherms / gradient |
+| Grey 0 / 255 maps to | 10 C / 35 C | fallback without TXT/ASC |
+| Snap radius R | 4 px | |
+| Livewire epsilon / length penalty | 0.05 / 0.05 | gradient is normalised by its 99th percentile |
+| Livewire corridor | 10 px | while drawing |
+| Simplify tolerance | 0.5 px | Douglas-Peucker |
+| Fit max offset | 6 px | |
+| Scale pixel parameters with image width | on, reference 320 px | values apply as given to 320x240 images and are doubled for 640x480 images; the dialog shows the effective values |
+
+Settings are stored per user (QSettings, group `EdgeAssist`), not in the project.
+
+---
+
 ## Keyboard Shortcuts
 
 ### Navigation
@@ -787,6 +851,16 @@ if __name__ == "__main__":
 | `Ctrl+Y` | Redo |
 | `Ctrl+C` | Copy selected polygon |
 | `Ctrl+V` | Paste polygon |
+
+### Edge Assist
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+I` | Show/hide isotherms |
+| `Ctrl+G` | Snap vertices to thermal edge (toggle) |
+| `Shift+Click` / `Shift+Drag` | Snap this vertex (inverts the toggle) |
+| `Ctrl+W` | Livewire edges (toggle) |
+| `Ctrl+Shift+F` | Fit selected polygon to edges (preview) |
 
 ### Classes
 
