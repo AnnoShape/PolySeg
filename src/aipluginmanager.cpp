@@ -758,13 +758,14 @@ void AIPluginManager::RunBatchDetect()
 
   emit StatusMessage("Batch detection in progress...");
 
+  const LabelStore labels = Labels();
   // Process each image
   for (const QString& image_file : *image_list_)
   {
     QString image_path = project_directory_ + "/images/" + image_file;
 
     // Skip if already has approved annotations (unless user wants to override)
-    if (HasApprovedFile(image_path))
+    if (labels.HasApprovedLabel(image_path))
     {
       skipped++;
       spdlog::info("Skipping (already approved): {}", image_file.toStdString());
@@ -776,7 +777,7 @@ void AIPluginManager::RunBatchDetect()
     processed++;
 
     // Check if meta file was created (detection found something)
-    if (HasMetaFile(image_path))
+    if (labels.HasMeta(image_path))
     {
       detected++;
     }
@@ -1048,7 +1049,7 @@ bool AIPluginManager::SaveToMetaFile(const QString& image_path)
 
 void AIPluginManager::LoadFromMetaFile(const QString& image_path)
 {
-  QString meta_path = Labels().MetaPath(image_path);
+  QString meta_path = Labels().ReadableMetaPath(image_path);
 
   if (!QFile::exists(meta_path))
   {
@@ -1067,29 +1068,19 @@ void AIPluginManager::LoadFromMetaFile(const QString& image_path)
   spdlog::info("Loaded from meta file: {}", meta_path.toStdString());
 }
 
-bool AIPluginManager::HasMetaFile(const QString& image_path) const
-{
-  return Labels().HasMeta(image_path);
-}
-
-bool AIPluginManager::HasApprovedFile(const QString& image_path) const
-{
-  return Labels().HasApprovedLabel(image_path);
-}
-
 bool AIPluginManager::PromoteMetaToApproved(const QString& image_path)
 {
-  const QString base_name = QFileInfo(image_path).baseName();
+  const QString image_name = QFileInfo(image_path).fileName();
   QString error;
   switch (Labels().PromoteMetaToApproved(image_path, &error))
   {
     case LabelStore::PromoteResult::kNoMeta:
       break;
     case LabelStore::PromoteResult::kPromoted:
-      spdlog::info("Approved: {}", base_name.toStdString());
+      spdlog::info("Approved: {}", image_name.toStdString());
       break;
     case LabelStore::PromoteResult::kFailed:
-      spdlog::error("Failed to approve {}: {}", base_name.toStdString(), error.toStdString());
+      spdlog::error("Failed to approve {}: {}", image_name.toStdString(), error.toStdString());
       emit StatusMessage("Failed to approve annotations: " + error, 5000);
       return false;
   }
@@ -1100,7 +1091,7 @@ void AIPluginManager::DeleteMetaFile(const QString& image_path)
 {
   if (Labels().DeleteMeta(image_path))
   {
-    spdlog::info("Rejected meta file: {}", QFileInfo(image_path).baseName().toStdString());
+    spdlog::info("Rejected meta file: {}", QFileInfo(image_path).fileName().toStdString());
   }
 }
 

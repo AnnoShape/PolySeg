@@ -26,14 +26,20 @@
 //   <project>/labels/<image base name>.txt   approved annotations
 //   <project>/labels/<image base name>.meta  unreviewed AI detections
 //
+// The base name is QFileInfo::completeBaseName(): only the last extension is
+// dropped, whatever its case ("a.b.png" -> "a.b.txt", "A.PNG" -> "A.txt").
+// Every component (editor, AI review, batch detection, statistics) derives
+// label names through this class, so they all use this one rule.
+//
 // Both files use the normalized format `class_id x1 y1 x2 y2 ...` (one polygon
 // per line, coordinates in [0, 1]); see segcore/normalized_format_serializer.h.
 //
-// Naming caveat kept for compatibility: the annotation editor derives the label
-// name from QFileInfo::completeBaseName() ("a.b.png" -> "a.b.txt"), while the AI
-// review workflow uses QFileInfo::baseName() ("a.b.png" -> "a.txt", "a.meta").
-// Both agree for image names that contain a single dot. The two families of
-// functions below keep the two conventions apart until they are unified.
+// Legacy .meta names: before PS-015 the AI review derived .meta names from
+// QFileInfo::baseName() ("a.b.png" -> "a.meta"). Such a file is still read,
+// approved and rejected when the new name does not exist and the legacy name
+// is unambiguous, i.e. no other image in <project>/images starts with "a.".
+// Approved labels were always written under the editor name, so .txt files
+// need no fallback.
 class LabelStore
 {
  public:
@@ -66,7 +72,7 @@ class LabelStore
   QString LabelsDirectory() const;
   QString ImagePath(const QString& image_file) const;
 
-  // Editor convention (completeBaseName).
+  // Approved label (.txt).
   QString LabelPath(const QString& image) const;
   QString RelativeLabelPath(const QString& image) const;
   bool HasLabel(const QString& image) const;
@@ -88,9 +94,12 @@ class LabelStore
   bool WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
                    int height, QString* error = nullptr) const;
 
-  // Review convention (baseName).
+  // AI detections awaiting review (.meta). MetaPath() is where new detections
+  // are written; ReadableMetaPath() is the file that holds the detections of
+  // `image` now: MetaPath() if it exists, otherwise an unambiguous legacy name
+  // if that exists, otherwise MetaPath().
   QString MetaPath(const QString& image) const;
-  QString ApprovedLabelPath(const QString& image) const;
+  QString ReadableMetaPath(const QString& image) const;
   bool HasMeta(const QString& image) const;
   bool HasApprovedLabel(const QString& image) const;
   // An image is unreviewed until it has an approved label, whether or not AI
@@ -103,7 +112,8 @@ class LabelStore
   // .meta cannot be removed after a successful write the result is still
   // kPromoted (the image counts as approved; the stale .meta is harmless).
   PromoteResult PromoteMetaToApproved(const QString& image, QString* error = nullptr) const;
-  // Removes the .meta file. Returns true when a .meta file existed.
+  // Removes the .meta file (and an unambiguous legacy .meta). Returns true when
+  // a .meta file existed.
   bool DeleteMeta(const QString& image) const;
 
   // Image list queries. `images` are file names relative to <project>/images.
@@ -115,11 +125,15 @@ class LabelStore
   int CountApproved(const QStringList& images) const;
   int CountUnreviewed(const QStringList& images) const;
 
-  // Per-class polygon and image counts read from the label files.
+  // Per-class polygon and image counts read from the label files (LabelPath()).
   Statistics ComputeStatistics(const QStringList& images) const;
 
  private:
-  QString StatisticsLabelPath(const QString& image_file) const;
+  // Legacy (pre PS-015) .meta path of `image` if that file exists and belongs
+  // unambiguously to `image`; empty otherwise.
+  QString LegacyMetaPath(const QString& image) const;
+  // Removes the current and the legacy .meta file. True when one existed.
+  bool RemoveMetaFiles(const QString& image) const;
 
   QString project_directory_;
 };

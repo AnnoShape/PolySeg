@@ -87,22 +87,48 @@ bool LabelStore::WriteLabels(const QString& image, const std::vector<segcore::Se
 
 QString LabelStore::MetaPath(const QString& image) const
 {
-  return LabelsDirectory() + "/" + QFileInfo(image).baseName() + ".meta";
+  return LabelsDirectory() + "/" + QFileInfo(image).completeBaseName() + ".meta";
 }
 
-QString LabelStore::ApprovedLabelPath(const QString& image) const
+QString LabelStore::LegacyMetaPath(const QString& image) const
 {
-  return LabelsDirectory() + "/" + QFileInfo(image).baseName() + ".txt";
+  const QFileInfo info(image);
+  const QString legacy_base = info.baseName();
+  if (legacy_base == info.completeBaseName()) return {};
+
+  const QString legacy_path = LabelsDirectory() + "/" + legacy_base + ".meta";
+  if (!QFile::exists(legacy_path)) return {};
+
+  // Under the old rule every image whose name starts with "<legacy_base>."
+  // wrote to the same file, so it is only used when no other image could have
+  // written it. This also excludes "<legacy_base>.png", whose current .meta
+  // name is the legacy path itself. Known limit: if "<legacy_base>.png" is
+  // imported only later, it then sees this file as its own .meta (it is not
+  // renamed on import); approving either image consumes it.
+  const QStringList entries = QDir(project_directory_ + "/images").entryList(QDir::Files);
+  for (const QString& entry : entries)
+  {
+    if (entry != info.fileName() && QFileInfo(entry).baseName() == legacy_base) return {};
+  }
+  return legacy_path;
+}
+
+QString LabelStore::ReadableMetaPath(const QString& image) const
+{
+  const QString path = MetaPath(image);
+  if (QFile::exists(path)) return path;
+  const QString legacy_path = LegacyMetaPath(image);
+  return legacy_path.isEmpty() ? path : legacy_path;
 }
 
 bool LabelStore::HasMeta(const QString& image) const
 {
-  return QFile::exists(MetaPath(image));
+  return QFile::exists(ReadableMetaPath(image));
 }
 
 bool LabelStore::HasApprovedLabel(const QString& image) const
 {
-  return QFile::exists(ApprovedLabelPath(image));
+  return HasLabel(image);
 }
 
 bool LabelStore::IsUnreviewed(const QString& image) const
@@ -113,8 +139,8 @@ bool LabelStore::IsUnreviewed(const QString& image) const
 LabelStore::PromoteResult LabelStore::PromoteMetaToApproved(const QString& image,
                                                             QString* error) const
 {
-  const QString meta_path = MetaPath(image);
-  const QString label_path = ApprovedLabelPath(image);
+  const QString meta_path = ReadableMetaPath(image);
+  const QString label_path = LabelPath(image);
 
   if (!QFile::exists(meta_path)) return PromoteResult::kNoMeta;
 
@@ -134,16 +160,31 @@ LabelStore::PromoteResult LabelStore::PromoteMetaToApproved(const QString& image
   if (!atomicfile::WriteFile(label_path, content, atomicfile::Mode::kBinary, error))
     return PromoteResult::kFailed;
 
-  QFile::remove(meta_path);
+  RemoveMetaFiles(image);
   return PromoteResult::kPromoted;
+}
+
+bool LabelStore::RemoveMetaFiles(const QString& image) const
+{
+  const QString legacy_path = LegacyMetaPath(image);
+  const QString path = MetaPath(image);
+  bool existed = false;
+  if (QFile::exists(path))
+  {
+    QFile::remove(path);
+    existed = true;
+  }
+  if (!legacy_path.isEmpty())
+  {
+    QFile::remove(legacy_path);
+    existed = true;
+  }
+  return existed;
 }
 
 bool LabelStore::DeleteMeta(const QString& image) const
 {
-  const QString meta_path = MetaPath(image);
-  if (!QFile::exists(meta_path)) return false;
-  QFile::remove(meta_path);
-  return true;
+  return RemoveMetaFiles(image);
 }
 
 int LabelStore::FindNextUnreviewed(const QStringList& images, int current_index) const
@@ -193,29 +234,12 @@ int LabelStore::CountUnreviewed(const QStringList& images) const
   return count;
 }
 
-// The statistics view has always derived the label name by replacing known
-// image extensions anywhere in the file name. This differs from LabelPath() for
-// unusual names (upper-case extensions, an extension-like part in the middle of
-// the name); it is kept as is so that this refactor does not change the
-// numbers the dialog shows.
-QString LabelStore::StatisticsLabelPath(const QString& image_file) const
-{
-  QString label_path = LabelsDirectory() + "/" + image_file;
-  label_path.replace(".bmp", ".txt")
-      .replace(".jpg", ".txt")
-      .replace(".png", ".txt")
-      .replace(".jpeg", ".txt")
-      .replace(".tiff", ".txt")
-      .replace(".tif", ".txt");
-  return label_path;
-}
-
 LabelStore::Statistics LabelStore::ComputeStatistics(const QStringList& images) const
 {
   Statistics stats;
   for (const QString& img : images)
   {
-    QFile file(StatisticsLabelPath(img));
+    QFile file(LabelPath(img));
     if (file.exists() && file.open(QIODevice::ReadOnly | QIODevice::Text))
     {
       QTextStream in(&file);

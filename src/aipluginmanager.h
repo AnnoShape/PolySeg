@@ -52,8 +52,6 @@ class AIPluginManager : public QObject
   // Return false (and emit StatusMessage) when the file could not be written.
   bool SaveToMetaFile(const QString& image_path);
   void LoadFromMetaFile(const QString& image_path);
-  bool HasMetaFile(const QString& image_path) const;
-  bool HasApprovedFile(const QString& image_path) const;
   bool PromoteMetaToApproved(const QString& image_path);
   void DeleteMetaFile(const QString& image_path);
   int CountUnreviewedImages() const;
