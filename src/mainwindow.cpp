@@ -1072,34 +1072,28 @@ void MainWindow::CreateNewProject()
     return;
   }
 
-  // Create project directory structure
-  project_directory_ = projectDir + "/" + projectName;
-  QDir dir;
-
-  if (dir.exists(project_directory_))
+  // Create project directory structure. Work on locals: the members (and so
+  // later saves) only switch to the new project once its file is written.
+  const QString project_directory = projectDir + "/" + projectName;
+  if (QDir().exists(project_directory))
   {
     QMessageBox::warning(this, "Error", "Project already exists!");
     return;
   }
 
-  dir.mkpath(project_directory_);
-  dir.mkpath(project_directory_ + "/images");
-  dir.mkpath(Labels().LabelsDirectory());
-  dir.mkpath(project_directory_ + "/models");
-
-  // Initialize project config
-  project_config_.SetProjectName(projectName);
-  project_config_.SetProjectDirectory(project_directory_);
-  project_config_.UpdateStatistics(0, 0, 0);
-
-  project_file_path_ = project_directory_ + "/" + projectName + ".polyseg";
-  if (!SaveProjectConfig())
+  ProjectConfig config = project_config_;
+  QString project_file_path;
+  QString error;
+  if (!config.CreateProject(project_directory, projectName, &project_file_path, &error))
   {
     QMessageBox::critical(this, "Save Failed",
-                          "The project file could not be written.\n\n" + last_save_error_);
+                          "The project file could not be written.\n\n" + error);
     // Do not open (or add to recent projects) a project without a project file.
     return;
   }
+  project_directory_ = project_directory;
+  project_file_path_ = project_file_path;
+  project_config_ = config;
 
   // Open new project in a new window
   MainWindow* newWindow = new MainWindow();

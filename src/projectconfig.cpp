@@ -340,6 +340,45 @@ bool ProjectConfig::SaveToFile(const QString& filepath, QString* error)
   return true;
 }
 
+bool ProjectConfig::CreateProject(const QString& directory, const QString& name,
+                                  QString* project_file_path, QString* error)
+{
+  const QStringList subdirs = {directory + "/images", directory + "/labels",
+                               directory + "/models"};
+  // rmdir() only removes empty directories: nothing written by others is lost.
+  const auto remove_empty_dirs = [&]()
+  {
+    QDir dir;
+    for (const QString& subdir : subdirs)
+      dir.rmdir(subdir);
+    dir.rmdir(directory);
+  };
+
+  QDir dir;
+  for (const QString& subdir : subdirs)
+  {
+    if (!dir.mkpath(subdir))
+    {
+      remove_empty_dirs();
+      if (error != nullptr) *error = QString("Cannot create directory %1").arg(subdir);
+      return false;
+    }
+  }
+
+  SetProjectName(name);
+  SetProjectDirectory(directory);
+  UpdateStatistics(0, 0, 0);
+
+  const QString file_path = directory + "/" + name + ".polyseg";
+  if (!SaveToFile(file_path, error))
+  {
+    remove_empty_dirs();
+    return false;
+  }
+  if (project_file_path != nullptr) *project_file_path = file_path;
+  return true;
+}
+
 void ProjectConfig::AddClass(const QString& name, const QColor& color, int index)
 {
   ProjectClass pc;

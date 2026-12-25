@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QColor>
 #include <QTemporaryDir>
 #include <QString>
 #include <QPoint>
@@ -192,6 +193,64 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesOverDirectoryFailsAndReportsError)
   EXPECT_FALSE(config.GenerateSplitFiles(dir.path(), &error));
   EXPECT_TRUE(error.contains("val.txt")) << error.toStdString();
   EXPECT_TRUE(QFileInfo(dir.filePath("splits/val.txt")).isDir());
+}
+
+TEST_F(ProjectConfigTest, CreateProjectWritesLayoutAndProjectFile)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString project = dir.filePath("Thermal");
+
+  ProjectConfig config;
+  config.AddClass("leg", QColor(10, 20, 30));
+  QString file;
+  QString error;
+  ASSERT_TRUE(config.CreateProject(project, "Thermal", &file, &error)) << error.toStdString();
+  EXPECT_EQ(file, project + "/Thermal.polyseg");
+  for (const char* sub : {"images", "labels", "models"})
+    EXPECT_TRUE(QFileInfo(project + "/" + sub).isDir()) << sub;
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(file));
+  EXPECT_EQ(loaded.GetProjectName(), "Thermal");
+  ASSERT_EQ(loaded.GetClasses().size(), 1);
+}
+
+// A failed project file write must not leave the folders behind: a retry with
+// the same name would otherwise report "Project already exists".
+TEST_F(ProjectConfigTest, CreateProjectFailureRemovesCreatedFolders)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  // A name with a path separator puts the project file into a folder that
+  // does not exist (<loc>/a/b/a/b.polyseg); this fails as root too.
+  const QString project = dir.filePath("a/b");
+
+  ProjectConfig config;
+  QString file = "unchanged";
+  QString error;
+  EXPECT_FALSE(config.CreateProject(project, "a/b", &file, &error));
+  EXPECT_FALSE(error.isEmpty());
+  EXPECT_EQ(file, "unchanged");
+  EXPECT_FALSE(QFile::exists(project));
+}
+
+TEST_F(ProjectConfigTest, CreateProjectFailureKeepsForeignFiles)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString project = dir.filePath("P");
+  ASSERT_TRUE(QDir().mkpath(project + "/images"));
+  {
+    QFile f(project + "/images/keep.png");
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+  }
+  ASSERT_TRUE(QDir().mkpath(project + "/P.polyseg"));  // project file cannot be written
+
+  ProjectConfig config;
+  EXPECT_FALSE(config.CreateProject(project, "P", nullptr));
+  EXPECT_TRUE(QFile::exists(project + "/images/keep.png"));
+  EXPECT_FALSE(QFile::exists(project + "/labels"));
 }
 
 TEST_F(ProjectConfigTest, GenerateSplitFilesWritesOnePathPerLine)
