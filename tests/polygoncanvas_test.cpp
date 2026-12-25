@@ -82,6 +82,33 @@ TEST_F(PolygonCanvasTest, SetAnnotationSetDelegatesToMock)
   EXPECT_TRUE(canvas_->CanUndo());
 }
 
+TEST_F(PolygonCanvasTest, PaintsCompletedAndInProgressPolygons)
+{
+  // Regression: DisplayPoint() called itself when no vertex was dragged, so painting any
+  // polygon never returned.
+  std::vector<segcore::Segment> segments(1);
+  segments[0].id = 1;
+  segments[0].points = {{10, 10}, {60, 10}, {60, 60}, {10, 60}};
+  segcore::Segment in_progress;
+  in_progress.id = 2;
+  in_progress.points = {{100, 100}, {150, 100}};
+  ON_CALL(mock_, GetSegments()).WillByDefault(testing::ReturnRef(segments));
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&in_progress));
+  canvas_->SetAnnotationSet(&mock_);
+  QPixmap image(200, 200);
+  image.fill(Qt::black);
+  canvas_->setPixmap(image);
+
+  const QImage frame = canvas_->grab().toImage();
+  ASSERT_FALSE(frame.isNull());
+  // Something other than the black image was drawn along the first polygon's top edge.
+  bool drawn = false;
+  for (int x = 15; x < 55 && !drawn; ++x)
+    for (int y = 8; y <= 12 && !drawn; ++y)
+      drawn = frame.pixelColor(x, y) != QColor(Qt::black);
+  EXPECT_TRUE(drawn);
+}
+
 TEST_F(PolygonCanvasTest, MouseReleaseInDrawingModeCallsAddPoint)
 {
   canvas_->SetAnnotationSet(&mock_);
