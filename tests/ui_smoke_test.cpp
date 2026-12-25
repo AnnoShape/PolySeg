@@ -572,9 +572,9 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
     return overlay;
   };
 
-  EdgeFitPreviewDialog dialog(image, isotherms, before, recompute, "labels/a.txt");
-  EXPECT_EQ(calls, 1);
-  EXPECT_FALSE(last_snap);
+  // The caller passes the snap-off proposal, so opening does not run the fit again.
+  EdgeFitPreviewDialog dialog(image, isotherms, before, after, recompute, "labels/a.txt");
+  EXPECT_EQ(calls, 0);
   EXPECT_EQ(isotherm_calls, 1);
   EXPECT_FALSE(dialog.SnapVertices());
   EXPECT_EQ(dialog.GetAfter(), after);
@@ -589,7 +589,7 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
   }
   ASSERT_NE(snap, nullptr);
   snap->setChecked(true);
-  EXPECT_EQ(calls, 2);
+  EXPECT_EQ(calls, 1);
   EXPECT_TRUE(last_snap);
   EXPECT_TRUE(dialog.SnapVertices());
 }
@@ -599,7 +599,7 @@ TEST(EdgeFitPreviewDialogTest, WithoutCallbacksAfterEqualsBefore)
   QImage image(32, 32, QImage::Format_Grayscale8);
   image.fill(0);
   const EdgeFitPreviewDialog::Polygons before = {{{2, 2}, {20, 2}, {20, 20}}};
-  EdgeFitPreviewDialog dialog(image, nullptr, before, nullptr, QString());
+  EdgeFitPreviewDialog dialog(image, nullptr, before, before, nullptr, QString());
   EXPECT_EQ(dialog.GetAfter(), before);
 }
 
