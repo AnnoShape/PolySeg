@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
+#include <new>
+
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
@@ -327,6 +330,8 @@ TEST(ShortcutsSettingsTabTest, DefaultsAreValidAndUnique)
   QMap<QString, QString> owner;
   for (auto it = defaults.begin(); it != defaults.end(); ++it)
   {
+    // An empty default means the action is unbound until the user assigns a key.
+    if (it.value().isEmpty()) continue;
     EXPECT_FALSE(QKeySequence(it.value()).isEmpty()) << it.key().toStdString();
     EXPECT_FALSE(owner.contains(it.value()))
         << it.value().toStdString() << " used by " << owner.value(it.value()).toStdString()
@@ -556,11 +561,12 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
 
   int calls = 0;
   bool last_snap = true;
+  const EdgeFitPreviewDialog::Polygons snapped = {{{12, 12}, {28, 12}, {28, 28}, {12, 28}}};
   auto recompute = [&](bool snap)
   {
     ++calls;
     last_snap = snap;
-    return after;
+    return snap ? snapped : after;
   };
   int isotherm_calls = 0;
   auto isotherms = [&](const QRect& roi, float scale)
@@ -576,7 +582,6 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
   EdgeFitPreviewDialog dialog(image, isotherms, before, after, recompute, "labels/a.txt");
   EXPECT_EQ(calls, 0);
   EXPECT_EQ(isotherm_calls, 1);
-  EXPECT_FALSE(dialog.SnapVertices());
   EXPECT_EQ(dialog.GetAfter(), after);
 
   QCheckBox* snap = nullptr;
@@ -591,7 +596,8 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
   snap->setChecked(true);
   EXPECT_EQ(calls, 1);
   EXPECT_TRUE(last_snap);
-  EXPECT_TRUE(dialog.SnapVertices());
+  // The recomputed proposal replaces the initial one.
+  EXPECT_EQ(dialog.GetAfter(), snapped);
 }
 
 TEST(EdgeFitPreviewDialogTest, WithoutCallbacksAfterEqualsBefore)
@@ -627,6 +633,49 @@ TEST(PluginWizardTest, ConstructsAllPagesWithoutInitializingThem)
   EXPECT_EQ(wizard.GetContext(), WizardContext::ExistingProject);
   EXPECT_EQ(wizard.GetProjectDir(), "/tmp/project");
   EXPECT_TRUE(wizard.page(Page_Welcome)->validatePage());
+}
+
+namespace
+{
+
+// Default-initializes T in memory filled with 0xFF, so a member without an initializer keeps
+// garbage instead of the zero a fresh heap page would give it.
+template <typename T, typename Check>
+void CheckDefaultsOnDirtyMemory(Check check)
+{
+  alignas(T) unsigned char buffer[sizeof(T)];
+  std::memset(buffer, 0xFF, sizeof(buffer));
+  T* value = new (buffer) T;
+  check(*value);
+  value->~T();
+}
+
+}  // namespace
+
+TEST(PluginWizardTest, DataStructsInitializeFlagsAndCounts)
+{
+  CheckDefaultsOnDirtyMemory<PluginInfo>(
+      [](const PluginInfo& v)
+      {
+        EXPECT_FALSE(v.gpu_recommended);
+        EXPECT_FALSE(v.is_custom);
+      });
+  CheckDefaultsOnDirtyMemory<CustomPluginConfig>(
+      [](const CustomPluginConfig& v) { EXPECT_FALSE(v.use_project_venv); });
+  CheckDefaultsOnDirtyMemory<PretrainedModel>(
+      [](const PretrainedModel& v)
+      {
+        EXPECT_EQ(v.size_bytes, 0);
+        EXPECT_EQ(v.num_classes, 0);
+      });
+  CheckDefaultsOnDirtyMemory<PluginWizard::PythonInfo>(
+      [](const PluginWizard::PythonInfo& v)
+      {
+        EXPECT_FALSE(v.has_venv);
+        EXPECT_FALSE(v.has_pip);
+        EXPECT_FALSE(v.has_cuda);
+        EXPECT_FALSE(v.has_mps);
+      });
 }
 
 TEST(PluginWizardTest, FreshWizardHasNoVenvOrGpu)
