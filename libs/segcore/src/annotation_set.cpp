@@ -237,18 +237,29 @@ bool AnnotationSet::CommitSegment(SegmentId id)
   {
     return false;
   }
-  if (static_cast<int>(in_progress_.points.size()) < kMinPolygonPoints)
+  return CommitSegmentWithPoints(id, in_progress_.points);
+}
+
+bool AnnotationSet::CommitSegmentWithPoints(SegmentId id, const std::vector<Point2D>& final_points)
+{
+  if (!has_in_progress_ || in_progress_.id != id)
   {
     return false;
   }
+  if (static_cast<int>(final_points.size()) < kMinPolygonPoints)
+  {
+    return false;
+  }
+  const Segment before = in_progress_;
   Segment to_commit = in_progress_;
+  to_commit.points = final_points;
   undo_stack_.Push(
-      {[this, to_commit]()
+      {[this, before]()
        {
          segments_.erase(std::remove_if(segments_.begin(), segments_.end(),
-                                        [&](const Segment& s) { return s.id == to_commit.id; }),
+                                        [&](const Segment& s) { return s.id == before.id; }),
                          segments_.end());
-         in_progress_ = to_commit;
+         in_progress_ = before;
          has_in_progress_ = true;
        },
        [this, to_commit]()

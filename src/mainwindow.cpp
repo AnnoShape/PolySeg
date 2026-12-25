@@ -1,5 +1,8 @@
 #include "mainwindow.h"
 
+#include <QAbstractItemView>
+#include <QAbstractSpinBox>
+#include <QApplication>
 #include <QBrush>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -23,8 +26,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -37,6 +42,7 @@
 #include <QVBoxLayout>
 
 #include "aipluginmanager.h"
+#include "edgeassistdialogs.h"
 #include "logger.h"
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
@@ -44,6 +50,8 @@
 #include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "settingsdialog.h"
+#include "navigationkeys.h"
+#include "unlabeledsearch.h"
 #include "ui_mainwindow.h"
 
 static std::string ReadFileAsString(const QString& path)
@@ -126,6 +134,27 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionEdgeMapOnly, &QAction::toggled, ui->label,
           &PolygonCanvas::SetEdgeMapOnly);
 
+  // Edge assist (all modes off by default)
+  connect(ui->actionShowIsotherms, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetIsothermsVisible);
+  connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetGradientSnapEnabled);
+  connect(ui->actionLiveWire, &QAction::toggled, ui->label, &PolygonCanvas::SetLiveWireEnabled);
+  connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
+          [this]() { FitPolygonsToEdges(true); });
+  connect(ui->actionFitAllToEdges, &QAction::triggered, this,
+          [this]() { FitPolygonsToEdges(false); });
+  connect(ui->actionEdgeAssistSettings, &QAction::triggered, this,
+          &MainWindow::ShowEdgeAssistSettings);
+  ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
+  connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
+          [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
+  // Cursor temperature goes to a permanent label, so it never overwrites status messages
+  cursor_temperature_label_ = new QLabel(this);
+  statusBar()->addPermanentWidget(cursor_temperature_label_);
+  connect(ui->label, &PolygonCanvas::CursorTemperatureChanged, cursor_temperature_label_,
+          &QLabel::setText);
+
   // Class navigation shortcuts (Ctrl+] and Ctrl+[)
   QShortcut* next_class_shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_BracketRight), this);
   connect(next_class_shortcut, &QShortcut::activated, this, &MainWindow::NextClass);
@@ -152,6 +181,9 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionPreviousImage, &QAction::triggered, this, &MainWindow::PreviousImage);
   connect(ui->actionFirstImage, &QAction::triggered, this, &MainWindow::FirstImage);
   connect(ui->actionLastImage, &QAction::triggered, this, &MainWindow::LastImage);
+  connect(ui->actionNextUnlabeled, &QAction::triggered, this, &MainWindow::NextUnlabeledImage);
+  connect(ui->actionPreviousUnlabeled, &QAction::triggered, this,
+          &MainWindow::PreviousUnlabeledImage);
 
   connect(ui->actionPluginWizard, &QAction::triggered, this, &MainWindow::ShowPluginWizard);
   connect(ui->actionAutoDetect, &QAction::triggered, this, &MainWindow::RunAutoDetect);
@@ -172,11 +204,10 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionEditShortcuts, &QAction::triggered, this, &MainWindow::EditShortcuts);
   connect(ui->actionAbout, &QAction::triggered, this, &MainWindow::ShowAboutDialog);
 
-  // Install event filter on canvas and scroll area to intercept arrow key navigation
-  // regardless of which widget has focus (QScrollArea would otherwise consume these keys)
-  ui->label->installEventFilter(this);
-  ui->scrollArea->installEventFilter(this);
-  ui->scrollArea->viewport()->installEventFilter(this);
+  // Image navigation keys are routed through a single application-wide filter (see
+  // eventFilter). The scroll area must never take focus, otherwise it scrolls on arrow keys.
+  ui->scrollArea->setFocusPolicy(Qt::NoFocus);
+  qApp->installEventFilter(this);
 
   // Load keyboard shortcuts
   LoadShortcuts();
@@ -195,6 +226,7 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+  qApp->removeEventFilter(this);
   delete ui;
 }
 
@@ -229,23 +261,51 @@ void MainWindow::keyPressEvent(QKeyEvent* event)
   QMainWindow::keyPressEvent(event);
 }
 
+QAction* MainWindow::NavigationActionFor(const QKeyEvent* key) const
+{
+  const Qt::KeyboardModifiers mods = key->modifiers() & ~Qt::KeypadModifier;
+  const QKeySequence pressed(QKeyCombination(mods, static_cast<Qt::Key>(key->key())));
+  for (QAction* action : {ui->actionNextImage, ui->actionPreviousImage, ui->actionFirstImage,
+                          ui->actionLastImage, ui->actionNextUnlabeled,
+                          ui->actionPreviousUnlabeled})
+  {
+    if (action->isEnabled() && !action->shortcut().isEmpty() && action->shortcut() == pressed)
+    {
+      return action;
+    }
+  }
+  return nullptr;
+}
+
 bool MainWindow::eventFilter(QObject* obj, QEvent* event)
 {
-  if (event->type() == QEvent::KeyPress)
+  // Qt first sends ShortcutOverride to the focus widget; accepting it here suppresses the
+  // QAction shortcut path so the KeyPress is delivered and handled below in exactly one place,
+  // independent of which widget inside the main window currently has focus.
+  if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
   {
-    QKeyEvent* key = static_cast<QKeyEvent*>(event);
-    if (key->modifiers() == Qt::NoModifier)
+    auto* key = static_cast<QKeyEvent*>(event);
+    QAction* action = NavigationActionFor(key);
+    const NavigationKeyRoute route =
+        action != nullptr ? RouteNavigationKey(obj, this) : NavigationKeyRoute::kIgnore;
+    if (route == NavigationKeyRoute::kWidget && event->type() == QEvent::ShortcutOverride)
     {
-      if (key->key() == Qt::Key_Right)
+      // Accepting the override hands the key to the widget (text field, list, combo box)
+      // and keeps the QAction shortcut from switching images behind it
+      event->accept();
+      return false;
+    }
+    if (route == NavigationKeyRoute::kNavigate)
+    {
+      event->accept();
+      // Holding Ctrl+L would rescan the label folder for every auto-repeat
+      const bool unlabeled_search =
+          action == ui->actionNextUnlabeled || action == ui->actionPreviousUnlabeled;
+      if (event->type() == QEvent::KeyPress && !(unlabeled_search && key->isAutoRepeat()))
       {
-        NextImage();
-        return true;
+        action->trigger();
       }
-      if (key->key() == Qt::Key_Left)
-      {
-        PreviousImage();
-        return true;
-      }
+      return true;
     }
   }
   return QMainWindow::eventFilter(obj, event);
@@ -264,7 +324,7 @@ void MainWindow::Load()
   }
 
   auto pixmap = QPixmap(filename);
-  ui->label->setPixmap(pixmap);
+  ui->label->setPixmap(pixmap, filename);
   ui->label->setFixedSize(pixmap.size());
   current_image_path_ = filename;
 }
@@ -629,6 +689,18 @@ void MainWindow::LoadImageAtIndex(int index)
 
   current_image_path_ = imagePath;
 
+  // Temperature matrices are not cropped on import; tell edge assist where the
+  // (possibly cropped) image sits inside them.
+  if (project_config_.IsCropEnabled())
+  {
+    const CropConfig& crop = project_config_.GetCropConfig();
+    ui->label->SetTemperatureCropOffset(QPoint(crop.x, crop.y));
+  }
+  else
+  {
+    ui->label->SetTemperatureCropOffset(std::nullopt);
+  }
+
   segcore::Artifact artifact;
   artifact.payload = segcore::ImageArtifact{qt_adapter::QImageToFrame(qimg), imagePath.toStdString()};
   current_artifact_id_ = project_core_.AddArtifact(std::move(artifact));
@@ -715,6 +787,39 @@ void MainWindow::PreviousImage()
   }
 
   LoadImageAtIndex(prev_index);
+}
+
+void MainWindow::NextUnlabeledImage()
+{
+  GoToUnlabeledImage(1);
+}
+
+void MainWindow::PreviousUnlabeledImage()
+{
+  GoToUnlabeledImage(-1);
+}
+
+void MainWindow::GoToUnlabeledImage(int step)
+{
+  if (image_list_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+
+  ui->label->FinishCurrentPolygon();
+  const int idx = FindUnlabeledImage(image_list_, project_directory_ + "/labels",
+                                     current_image_index_, step);
+  if (idx < 0)
+  {
+    // Status message, not a modal box: Ctrl+L is pressed repeatedly
+    statusBar()->showMessage("All other images in the project have annotations", 4000);
+    return;
+  }
+  LoadImageAtIndex(idx);
+  if (current_image_index_ == idx)
+    statusBar()->showMessage(
+        QString("Unlabeled image %1/%2").arg(idx + 1).arg(image_list_.size()), 3000);
 }
 
 void MainWindow::FirstImage()
@@ -1210,6 +1315,88 @@ void MainWindow::ShowProjectSettings()
   }
 }
 
+void MainWindow::FitPolygonsToEdges(bool selected_only)
+{
+  PolygonCanvas* canvas = ui->label;
+  if (!canvas->GetEdgeAssist().HasImage() || canvas->GetAnnotationSet() == nullptr)
+  {
+    QMessageBox::information(this, "Fit to Edges", "Load an image first.");
+    return;
+  }
+  if (canvas->GetAnnotationSet()->GetInProgress() != nullptr)
+  {
+    QMessageBox::information(this, "Fit to Edges",
+                             "Finish (Enter) or cancel (Esc) the polygon being drawn first.");
+    return;
+  }
+  if (selected_only &&
+      canvas->GetAnnotationSet()->GetSelectedSegmentId() == segcore::kInvalidSegmentId)
+  {
+    QMessageBox::information(this, "Fit to Edges",
+                             "Select a polygon first, or use Fit All Polygons to Edges.");
+    return;
+  }
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  PolygonCanvas::FitProposal proposal = canvas->ComputeFitProposal(selected_only, false);
+  QApplication::restoreOverrideCursor();
+  if (proposal.IsEmpty())
+  {
+    QMessageBox::information(this, "Fit to Edges", "No polygons to fit.");
+    return;
+  }
+
+  QString label_path;
+  if (!project_directory_.isEmpty() && !current_image_path_.isEmpty())
+    label_path = "labels/" + QFileInfo(current_image_path_).completeBaseName() + ".txt";
+
+  EdgeFitPreviewDialog dialog(
+      canvas->GetPixmap().toImage(),
+      [canvas](const QRect& roi, float scale)
+      { return canvas->GetEdgeAssist().RenderIsotherms(roi, scale); },
+      proposal.before, proposal.after,
+      [canvas, selected_only](bool snap_vertices)
+      { return canvas->ComputeFitProposal(selected_only, snap_vertices).after; },
+      label_path, this);
+  dialog.resize(1000, 800);
+  if (dialog.exec() != QDialog::Accepted)
+  {
+    statusBar()->showMessage("Fit to edges cancelled - annotations unchanged", 3000);
+    canvas->update();
+    return;
+  }
+
+  proposal.after = dialog.GetAfter();
+  const int changed = canvas->ApplyFitProposal(proposal);
+  statusBar()->showMessage(
+      changed > 0 ? QString("Fitted %1 polygon(s) to edges (Ctrl+Z to undo)").arg(changed)
+                  : QString("Fit to edges: no polygon changed"),
+      5000);
+}
+
+void MainWindow::ShowEdgeAssistSettings()
+{
+  PolygonCanvas* canvas = ui->label;
+  const EdgeAssistSettings original = canvas->GetEdgeAssist().Settings();
+  EdgeAssistSettingsDialog dialog(original, canvas->GetOriginalImageSize().width(), this);
+  bool applied = false;
+  connect(&dialog, &EdgeAssistSettingsDialog::Applied, this,
+          [canvas, &applied](const EdgeAssistSettings& preview)
+          {
+            canvas->SetEdgeAssistSettings(preview);
+            applied = true;
+          });
+  if (dialog.exec() != QDialog::Accepted)
+  {
+    // Cancel undoes any preview made with Apply
+    if (applied) canvas->SetEdgeAssistSettings(original);
+    return;
+  }
+  const EdgeAssistSettings settings = dialog.GetSettings();
+  settings.Save();
+  canvas->SetEdgeAssistSettings(settings);
+}
+
 void MainWindow::ShowProjectStatistics()
 {
   QString stats = GetProjectStatistics();
@@ -1585,6 +1772,15 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Ctrl+0</b></td><td>Reset Zoom</td></tr>
 </table>
 
+<h3>Edge Assist (thermal images)</h3>
+<table width='100%' cellpadding='4'>
+<tr><td width='30%'><b>Ctrl+I</b></td><td>Show/hide isotherms</td></tr>
+<tr><td><b>Ctrl+G</b></td><td>Snap vertices to thermal edge (toggle)</td></tr>
+<tr><td><b>Shift+Click / Shift+Drag</b></td><td>Snap this vertex (inverts the toggle for one click)</td></tr>
+<tr><td><b>Ctrl+W</b></td><td>Livewire edges between vertices (toggle)</td></tr>
+<tr><td><b>Ctrl+Shift+F</b></td><td>Fit selected polygon to edges (preview, undoable)</td></tr>
+</table>
+
 <h3>Classes</h3>
 <table width='100%' cellpadding='4'>
 <tr><td width='30%'><b>Tab</b></td><td>Next Class</td></tr>
@@ -1717,12 +1913,18 @@ void MainWindow::ApplyShortcuts()
   action_map["Previous Image"] = ui->actionPreviousImage;
   action_map["First Image"] = ui->actionFirstImage;
   action_map["Last Image"] = ui->actionLastImage;
+  action_map["Next Unlabeled"] = ui->actionNextUnlabeled;
+  action_map["Previous Unlabeled"] = ui->actionPreviousUnlabeled;
   action_map["Auto Detect"] = ui->actionAutoDetect;
   action_map["Batch Detect"] = ui->actionBatchDetect;
   action_map["Next Unreviewed"] = ui->actionNextUnreviewed;
   action_map["Approve & Save"] = ui->actionApproveAnnotations;
   action_map["Reject & Clear"] = ui->actionRejectAnnotations;
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
+  action_map["Show Isotherms"] = ui->actionShowIsotherms;
+  action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
+  action_map["Livewire Edges"] = ui->actionLiveWire;
+  action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
 
   // Apply shortcuts
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)
@@ -1736,13 +1938,6 @@ void MainWindow::ApplyShortcuts()
       }
     }
   }
-
-  // Set application-wide shortcut context for navigation actions
-  // This ensures arrow keys work even when QScrollArea or PolygonCanvas has focus
-  ui->actionNextImage->setShortcutContext(Qt::ApplicationShortcut);
-  ui->actionPreviousImage->setShortcutContext(Qt::ApplicationShortcut);
-  ui->actionFirstImage->setShortcutContext(Qt::ApplicationShortcut);
-  ui->actionLastImage->setShortcutContext(Qt::ApplicationShortcut);
 }
 
 void MainWindow::AddToRecentProjects(const QString& projectPath)
