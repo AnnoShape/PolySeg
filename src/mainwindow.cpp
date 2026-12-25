@@ -621,9 +621,8 @@ void MainWindow::AutoSaveCurrentImage()
   const auto* art = project_core_.GetArtifact(current_artifact_id_);
   if (!art) return;
 
-  QFileInfo fileInfo(current_image_path_);
   QString labelsDir = project_directory_ + "/labels";
-  QString labelPath = labelsDir + "/" + fileInfo.completeBaseName() + ".txt";
+  QString labelPath = LabelPathForImage(current_image_path_);
 
   std::string text = segcore::SegmentsToNormalizedFormat(anns.GetSegments(), art->width(), art->height());
   if (!text.empty())
@@ -633,6 +632,11 @@ void MainWindow::AutoSaveCurrentImage()
       dir.mkpath(labelsDir);
   }
   WriteStringToFile(labelPath, text);
+}
+
+QString MainWindow::LabelPathForImage(const QString& image_path) const
+{
+  return project_directory_ + "/labels/" + QFileInfo(image_path).completeBaseName() + ".txt";
 }
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
@@ -726,8 +730,7 @@ void MainWindow::LoadImageAtIndex(int index)
 
   ui->label->SetClassColors(BuildClassColorTable());
 
-  QFileInfo fileInfo(imagePath);
-  QString labelPath = project_directory_ + "/labels/" + fileInfo.completeBaseName() + ".txt";
+  QString labelPath = LabelPathForImage(imagePath);
 
   disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
@@ -1348,7 +1351,7 @@ void MainWindow::FitPolygonsToEdges(bool selected_only)
 
   QString label_path;
   if (!project_directory_.isEmpty() && !current_image_path_.isEmpty())
-    label_path = "labels/" + QFileInfo(current_image_path_).completeBaseName() + ".txt";
+    label_path = QDir(project_directory_).relativeFilePath(LabelPathForImage(current_image_path_));
 
   EdgeFitPreviewDialog dialog(
       canvas->GetPixmap().toImage(),
@@ -1467,7 +1470,7 @@ void MainWindow::UpdateStatusBar()
   if (!image_list_.isEmpty() && current_image_index_ >= 0)
   {
     QString img_name = image_list_[current_image_index_];
-    QString labelPath = project_directory_ + "/labels/" + QFileInfo(img_name).completeBaseName() + ".txt";
+    QString labelPath = LabelPathForImage(img_name);
     QString annotated = QFile::exists(labelPath) ? " - Annotated" : "";
     QPixmap pixmap = ui->label->GetPixmap();
     status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)")

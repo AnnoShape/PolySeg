@@ -112,6 +112,8 @@ class MainWindow : public QMainWindow
   void LoadLastProject();
   QString GetProjectStatistics() const;
   QVector<QColor> BuildClassColorTable() const;
+  // Absolute path of the label file of an image: <project>/labels/<base name>.txt
+  QString LabelPathForImage(const QString& image_path) const;
 
   Ui::MainWindow* ui;
   QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar
