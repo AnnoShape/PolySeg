@@ -3,6 +3,7 @@ add_library(edgefit STATIC
     src/isolines.cpp
     src/livewire.cpp
     src/temperature_file.cpp
+    src/temperature_stats.cpp
 )
 
 target_include_directories(edgefit PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
