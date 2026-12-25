@@ -42,6 +42,8 @@
 #include <QVBoxLayout>
 
 #include "aipluginmanager.h"
+#include "datasetexporter.h"
+#include "datasetexportrequest.h"
 #include "edgeassistdialogs.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -105,6 +107,7 @@ MainWindow::MainWindow(QWidget* parent)
   connect(ui->actionAddImages, &QAction::triggered, this, &MainWindow::AddImagesToProject);
   connect(ui->actionImportDataAsImage, &QAction::triggered, this, &MainWindow::ImportDataAsImage);
   connect(ui->actionSave, &QAction::triggered, this, &MainWindow::Save);
+  connect(ui->actionExportDataset, &QAction::triggered, this, &MainWindow::ExportDataset);
   connect(ui->actionExit, &QAction::triggered, this, &QMainWindow::close);
 
   connect(ui->actionZoomIn, &QAction::triggered, this, &MainWindow::Increase);
@@ -587,6 +590,117 @@ void MainWindow::Save()
 
   ui->label->ExportAnnotations(filename, 0);  // Export all polygons
   QMessageBox::information(this, "Success", "Annotations saved successfully!");
+}
+
+namespace
+{
+
+// Shows the wait cursor for the lifetime of the object.
+class WaitCursorGuard
+{
+ public:
+  WaitCursorGuard() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+  ~WaitCursorGuard() { QApplication::restoreOverrideCursor(); }
+  WaitCursorGuard(const WaitCursorGuard&) = delete;
+  WaitCursorGuard& operator=(const WaitCursorGuard&) = delete;
+};
+
+}  // namespace
+
+void MainWindow::ExportDataset()
+{
+  if (project_directory_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+
+  // The export reads label files: commit the polygon being drawn (as navigation
+  // does) and save the open image, but only when its label file would change.
+  ui->label->FinishCurrentPolygon();
+  if (current_artifact_id_ != segcore::kInvalidArtifactId && !current_image_path_.isEmpty())
+  {
+    const auto* art = project_core_.GetArtifact(current_artifact_id_);
+    if (art != nullptr && Labels().ReadLabelText(current_image_path_) !=
+                              segcore::SegmentsToNormalizedFormat(
+                                  project_core_.GetAnnotations(current_artifact_id_).GetSegments(),
+                                  art->width(), art->height()))
+    {
+      AutoSaveCurrentImage();
+    }
+  }
+
+  const QString output_dir = QFileDialog::getExistingDirectory(
+      this, "Export Dataset To", QFileInfo(project_directory_).absolutePath());
+  if (output_dir.isEmpty())
+    return;
+
+  DatasetExportRequest request =
+      BuildDatasetExportRequest(project_config_, project_directory_, image_list_, output_dir);
+
+  const QStringList previous = FindPreviousExportFiles(output_dir);
+  if (!previous.isEmpty())
+  {
+    const auto answer = QMessageBox::question(
+        this, "Replace Previous Export",
+        QString("The output directory contains %1 file(s) of a previous export "
+                "(labels/*.txt, instances*.json).\n\nDelete them and export again? "
+                "No other files are touched.")
+            .arg(previous.size()));
+    if (answer != QMessageBox::Yes)
+      return;
+    request.replace_previous = true;
+  }
+
+  DatasetExportResult result;
+  {
+    WaitCursorGuard wait_cursor;
+    result = ::ExportDataset(request);
+  }
+
+  QString skipped;
+  if (!result.skipped_images.isEmpty())
+  {
+    skipped = QString("\n\nSkipped %1 labeled image(s):\n%2")
+                  .arg(result.skipped_images.size())
+                  .arg(FormatExportSkips(result.skipped_images, 10));
+  }
+  if (result.skipped_polygons > 0)
+  {
+    skipped += QString("\n\nSkipped %1 polygon(s) with fewer than %2 vertices or zero area.")
+                   .arg(result.skipped_polygons)
+                   .arg(segcore::kMinPolygonPoints);
+  }
+
+  if (!result.ok)
+  {
+    spdlog::error("Dataset export failed: {}", result.error.toStdString());
+    QString message = result.error;
+    if (!result.removed_files.isEmpty() || !result.written_files.isEmpty())
+    {
+      message += QString(
+                     "\n\n%1 previous file(s) were removed and %2 file(s) were written "
+                     "before the failure.")
+                     .arg(result.removed_files.size())
+                     .arg(result.written_files.size());
+    }
+    QMessageBox::critical(this, "Export Failed", message + skipped);
+    return;
+  }
+
+  spdlog::info("Exported {} images, {} polygons ({}) to {}", result.exported_images,
+               result.exported_polygons,
+               DatasetExportFormatToString(request.options.format).toStdString(),
+               output_dir.toStdString());
+  const QString message = QString(
+                              "Exported %1 images with %2 polygons to\n%3\n\n%4 file(s) "
+                              "written, %5 previous file(s) removed.")
+                              .arg(result.exported_images)
+                              .arg(result.exported_polygons)
+                              .arg(output_dir)
+                              .arg(result.written_files.size())
+                              .arg(result.removed_files.size());
+  QMessageBox::information(this, "Export Dataset", message + skipped);
 }
 
 void MainWindow::SaveProjectConfig()

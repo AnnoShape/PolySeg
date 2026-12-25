@@ -6,6 +6,7 @@ set(POLYSEG_TEST_SOURCES
     edgeassist_lookup_test.cpp
     unlabeledsearch_test.cpp
     viewtransform_test.cpp
+    projectconfig_export_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})

@@ -1,6 +1,7 @@
 #ifndef IMPORTEXPORTSETTINGSTAB_H
 #define IMPORTEXPORTSETTINGSTAB_H
 
+#include "datasetexportoptions.h"
 #include "settingstabbase.h"
 
 class ProjectConfig;
@@ -17,8 +18,7 @@ class ImportExportSettingsTab;
  * - Image crop preprocessing settings
  * - Import path configuration (base path, skip folders)
  * - Image extensions
- * - Export format selection
- * - Coordinate normalization and precision
+ * - Dataset export format and coordinate precision (File > Export Dataset)
  */
 class ImportExportSettingsTab : public BaseSettingsTab
 {
@@ -35,8 +35,11 @@ class ImportExportSettingsTab : public BaseSettingsTab
   void OnBrowseImportBasePath();
   void OnAddSkipFolder();
   void OnRemoveSkipFolder();
+  void UpdateExportControls();
 
  private:
+  DatasetExportFormat SelectedExportFormat() const;
+
   Ui::ImportExportSettingsTab* ui_;
   ProjectConfig& config_;
 };

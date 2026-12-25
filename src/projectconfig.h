@@ -9,6 +9,8 @@
 #include <QString>
 #include <QVector>
 
+#include "datasetexportoptions.h"
+
 struct ProjectClass
 {
   int id;
@@ -173,6 +175,12 @@ class ProjectConfig
   const ImportPathConfig& GetImportPathConfig() const { return import_path_config_; }
   void SetImportPathConfig(const ImportPathConfig& config) { import_path_config_ = config; }
 
+  // Dataset export options (Import/Export Settings). The precision is clamped
+  // by segcore::ClampNormalizedPrecision(). They only affect
+  // File > Export Dataset; the project's labels/*.txt always use six decimals.
+  const DatasetExportOptions& GetExportOptions() const { return export_options_; }
+  void SetExportOptions(const DatasetExportOptions& options);
+
   const QMap<QString, QString>& GetImageSplits() const { return image_splits_; }
   QString GetImageSplit(const QString& filename) const;
   void SetImageSplit(const QString& filename, const QString& split);
@@ -215,6 +223,9 @@ class ProjectConfig
 
   // Import Path Configuration
   ImportPathConfig import_path_config_;
+
+  // Dataset Export Options
+  DatasetExportOptions export_options_;
 
   // Train/Val/Test Splits
   SplitConfig split_config_;

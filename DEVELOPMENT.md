@@ -96,7 +96,8 @@ Annotation and project management:
 - `Segment` - Single polygon definition
 - `Geometry` - Point-in-polygon, hit testing utilities
 - `Project` - Multi-image annotation project management
-- `NormalizedFormatSerializer` - Format export/import
+- `NormalizedFormatSerializer` - Native label format read/write (precision), YOLO box export
+- `CocoSerializer` - COCO instance segmentation JSON export
 
 Pure C++ without Qt dependencies - can be used independently.
 
