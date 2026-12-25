@@ -4,8 +4,10 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <memory>
 
@@ -170,6 +172,61 @@ TEST(PluginCommandTest, RelativeProgramPathIsResolvedBareNameIsNot)
   EXPECT_EQ(Build(plugin, "", {}, "/proj").program, "/opt/a b/run");
   plugin.command = "python3";
   EXPECT_EQ(Build(plugin, "", {}, "/proj").program, "python3");
+}
+
+TEST(PluginCommandTest, ExistingProgramPathWithSpacesIsOneWord)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ASSERT_TRUE(QDir(dir.path()).mkpath("my tools"));
+  const QString program = dir.filePath("my tools/python3");
+  QFile file(program);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.close();
+
+  PluginConfig plugin = MakePlugin();
+  plugin.command = program;
+  Invocation inv = Build(plugin, "detect", {}, "/proj");
+  ASSERT_TRUE(inv.IsValid());
+  EXPECT_EQ(inv.program, program);
+  EXPECT_EQ(inv.arguments, (QStringList{"/proj/plugins/detector.py", "detect"}));
+
+  // Relative to the project directory.
+  plugin.command = "my tools/python3";
+  inv = Build(plugin, "", {}, dir.path());
+  EXPECT_EQ(inv.program, program);
+  EXPECT_EQ(inv.arguments, QStringList{dir.filePath("plugins/detector.py")});
+
+  // Not an existing file: split into words as usual.
+  plugin.command = dir.filePath("my tools/missing");
+  inv = Build(plugin, "", {}, "/proj");
+  EXPECT_EQ(inv.program, dir.filePath("my"));
+  ASSERT_FALSE(inv.arguments.isEmpty());
+  EXPECT_EQ(inv.arguments.first(), "tools/missing");
+}
+
+TEST(PluginCommandTest, UnbalancedQuoteIsAnErrorNamingTheField)
+{
+  PluginConfig plugin = MakePlugin();
+  Invocation inv = Build(plugin, R"(detect --title "a b)", {}, "/proj", "detect_args");
+  EXPECT_FALSE(inv.IsValid());
+  EXPECT_TRUE(inv.error.contains("detect_args"));
+  EXPECT_TRUE(inv.program.isEmpty());
+
+  inv = Build(plugin, R"(detect --title a")", {}, "/proj", "train_args");
+  EXPECT_FALSE(inv.IsValid());
+  EXPECT_TRUE(inv.error.contains("train_args"));
+
+  plugin.command = R"("/opt/a b/python)";
+  inv = Build(plugin, "detect", {}, "/proj", "detect_args");
+  EXPECT_FALSE(inv.IsValid());
+  EXPECT_TRUE(inv.error.contains("command"));
+
+  // Balanced quotes and the """ literal quote are fine.
+  plugin = MakePlugin();
+  inv = Build(plugin, R"(detect --title "a b" --q """)", {}, "/proj", "detect_args");
+  ASSERT_TRUE(inv.IsValid());
+  EXPECT_EQ(inv.arguments.mid(1), (QStringList{"detect", "--title", "a b", "--q", "\""}));
 }
 
 TEST(PluginCommandTest, ScriptPathIsResolvedAgainstProject)

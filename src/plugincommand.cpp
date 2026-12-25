@@ -1,6 +1,7 @@
 #include "plugincommand.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 
@@ -25,6 +26,55 @@ bool NeedsQuotingForLog(const QString& word)
   }
   static const QRegularExpression kSpecial(QStringLiteral("[\\s\"'\\\\$`;&|<>(){}*?!#~]"));
   return word.contains(kSpecial);
+}
+
+// True when `text` ends inside a double-quoted group, following the quoting
+// rules of QProcess::splitCommand (`"""` is a literal quote).
+bool HasUnbalancedQuote(const QString& text)
+{
+  bool in_quote = false;
+  int quote_count = 0;
+  for (const QChar c : text)
+  {
+    if (c == '"')
+    {
+      ++quote_count;
+      if (quote_count == 3)
+      {
+        quote_count = 0;
+      }
+      continue;
+    }
+    if (quote_count == 1)
+    {
+      in_quote = !in_quote;
+    }
+    quote_count = 0;
+  }
+  if (quote_count == 1)
+  {
+    in_quote = !in_quote;
+  }
+  return in_quote;
+}
+
+QString UnbalancedQuoteError(const QString& field, const QString& value)
+{
+  return QStringLiteral("The plugin setting %1 has an unbalanced double quote: %2")
+      .arg(field, value);
+}
+
+// Words of `command`. An unquoted command naming an existing file is one word
+// even when it contains spaces ("/opt/my tools/python3").
+QStringList SplitCommand(const QString& command, const QString& project_dir)
+{
+  const QString trimmed = command.trimmed();
+  if (!trimmed.contains('"') && HasDirectorySeparator(trimmed) &&
+      QFileInfo(ResolveProjectPath(trimmed, project_dir)).isFile())
+  {
+    return QStringList{trimmed};
+  }
+  return QProcess::splitCommand(command);
 }
 
 }  // namespace
@@ -82,10 +132,22 @@ QStringList ExpandArguments(const QString& args_template, const QMap<QString, QS
 }
 
 Invocation Build(const PluginConfig& plugin, const QString& args_template,
-                 const QMap<QString, QString>& variables, const QString& project_dir)
+                 const QMap<QString, QString>& variables, const QString& project_dir,
+                 const QString& args_field)
 {
   Invocation invocation;
-  QStringList command_words = QProcess::splitCommand(plugin.command);
+  if (HasUnbalancedQuote(plugin.command))
+  {
+    invocation.error = UnbalancedQuoteError(QStringLiteral("command"), plugin.command);
+    return invocation;
+  }
+  if (HasUnbalancedQuote(args_template))
+  {
+    invocation.error = UnbalancedQuoteError(args_field, args_template);
+    return invocation;
+  }
+
+  QStringList command_words = SplitCommand(plugin.command, project_dir);
   const QString interpreter = plugin.interpreter.trimmed();
 
   if (!interpreter.isEmpty())

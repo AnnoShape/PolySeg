@@ -19,6 +19,10 @@ struct PluginConfig;
 //   backslashes in an image path never create or join arguments.
 // - Substitution is a single pass per word: a value that itself contains
 //   `{name}` is not expanded again. Unknown placeholders are left as they are.
+// - Exception: an unquoted `command` that names an existing file (absolute,
+//   or relative to the project and containing a directory separator) is one
+//   word even when it contains spaces, e.g. `/opt/my tools/python3`.
+// - An unbalanced double quote in `command` or in the template is an error.
 // - The first word of `command` is the program, the remaining words are
 //   passed before the script. When `interpreter` is set it replaces that
 //   program (the other words of `command` are kept). `interpreter` is a single
@@ -50,8 +54,10 @@ QString SubstituteVariables(const QString& word, const QMap<QString, QString>& v
 QStringList ExpandArguments(const QString& args_template, const QMap<QString, QString>& variables);
 
 // Builds the plugin invocation for detect, batch detect or train.
+// `args_field` names the setting `args_template` comes from in error messages.
 Invocation Build(const PluginConfig& plugin, const QString& args_template,
-                 const QMap<QString, QString>& variables, const QString& project_dir);
+                 const QMap<QString, QString>& variables, const QString& project_dir,
+                 const QString& args_field = QStringLiteral("arguments"));
 
 // Human-readable command line for logs (words with special characters quoted).
 QString FormatForLog(const Invocation& invocation);
