@@ -1741,6 +1741,7 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td><b>Del</b></td><td>Delete selected polygon</td></tr>
 <tr><td><b>Drag point</b></td><td>Move point</td></tr>
 <tr><td><b>Ctrl+Click</b></td><td>Insert/Remove point</td></tr>
+<tr><td><b>Ctrl+Shift+Click</b></td><td>Move the nearest vertex here (drawn or selected polygon)</td></tr>
 </table>
 
 <h3>Undo/Redo & Clipboard</h3>
