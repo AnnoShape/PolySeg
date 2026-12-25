@@ -138,6 +138,8 @@ class PolygonCanvas : public QLabel
   void UpdateSnapHighlight();
   void UpdateCtrlHighlight();
   int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
+  // Polygon a vertex gesture edits: the one being drawn, else the selected one (or nullptr)
+  const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
   // Computes the edge field if needed and returns whether it is available. With report, emits

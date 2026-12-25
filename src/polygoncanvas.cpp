@@ -260,25 +260,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
 
   if (ctrl && shift)
   {
-    const segcore::Segment* seg = nullptr;
-    segcore::SegmentId seg_id = segcore::kInvalidSegmentId;
-
-    const auto* ip = annotation_set_->GetInProgress();
-    if (ip != nullptr)
-    {
-      seg = ip;
-      seg_id = ip->id;
-    }
-    else
-    {
-      auto sel_id = annotation_set_->GetSelectedSegmentId();
-      if (sel_id != segcore::kInvalidSegmentId)
-      {
-        seg = annotation_set_->GetSegment(sel_id);
-        seg_id = sel_id;
-      }
-    }
-
+    const segcore::Segment* seg = ResolveEditTarget();
     press_consumed_ = true;
     if (seg != nullptr && !seg->points.empty())
     {
@@ -291,7 +273,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
         emit EdgeAssistMessage("Ctrl+Shift+click: no vertex close enough to move");
         return;
       }
-      annotation_set_->MovePoint(seg_id, idx, qt_adapter::FromQPoint(pos));
+      annotation_set_->MovePoint(seg->id, idx, qt_adapter::FromQPoint(pos));
       emit PolygonsChanged();
       repaint();
     }
@@ -739,25 +721,7 @@ void PolygonCanvas::UpdateSnapHighlight()
     return;
   }
 
-  const segcore::Segment* seg = nullptr;
-  segcore::SegmentId seg_id = segcore::kInvalidSegmentId;
-
-  const auto* ip = annotation_set_->GetInProgress();
-  if (ip != nullptr)
-  {
-    seg = ip;
-    seg_id = ip->id;
-  }
-  else
-  {
-    auto sel_id = annotation_set_->GetSelectedSegmentId();
-    if (sel_id != segcore::kInvalidSegmentId)
-    {
-      seg = annotation_set_->GetSegment(sel_id);
-      seg_id = sel_id;
-    }
-  }
-
+  const segcore::Segment* seg = ResolveEditTarget();
   if (seg == nullptr || seg->points.empty())
   {
     snap_highlight_point_index_ = -1;
@@ -765,8 +729,20 @@ void PolygonCanvas::UpdateSnapHighlight()
     return;
   }
 
-  snap_highlight_segment_id_ = seg_id;
+  snap_highlight_segment_id_ = seg->id;
   snap_highlight_point_index_ = FindNearestPointIndex(*seg, cursor_pos_);
+}
+
+const segcore::Segment* PolygonCanvas::ResolveEditTarget() const
+{
+  if (annotation_set_ == nullptr)
+    return nullptr;
+  if (const segcore::Segment* ip = annotation_set_->GetInProgress())
+    return ip;
+  const segcore::SegmentId sel_id = annotation_set_->GetSelectedSegmentId();
+  if (sel_id == segcore::kInvalidSegmentId)
+    return nullptr;
+  return annotation_set_->GetSegment(sel_id);
 }
 
 void PolygonCanvas::UpdateCtrlHighlight()
