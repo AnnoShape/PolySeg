@@ -49,6 +49,8 @@ void ShortcutsSettingsTab::InitializeDefaultShortcuts()
   default_shortcuts_["Previous Image"] = "Left";
   default_shortcuts_["First Image"] = "Home";
   default_shortcuts_["Last Image"] = "End";
+  default_shortcuts_["Next Unlabeled"] = "Ctrl+L";
+  default_shortcuts_["Previous Unlabeled"] = "Ctrl+Shift+L";
   default_shortcuts_["Auto Detect"] = "Ctrl+D";
   default_shortcuts_["Batch Detect"] = "Ctrl+Shift+D";
   default_shortcuts_["Next Unreviewed"] = "Ctrl+U";
