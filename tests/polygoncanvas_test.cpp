@@ -532,3 +532,34 @@ TEST_F(PolygonCanvasTest, ApplyFitProposalSkipsUnchangedPolygons)
   EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
   EXPECT_EQ(changed.count(), 0);
 }
+
+class PolygonCanvasVertexMoveTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    seg_.id = 1;
+    seg_.points = {{10, 10}, {100, 10}, {100, 100}};
+    ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{1}));
+    ON_CALL(mock_, GetSegment(segcore::SegmentId{1})).WillByDefault(testing::Return(&seg_));
+  }
+  segcore::Segment seg_;
+};
+
+TEST_F(PolygonCanvasVertexMoveTest, ShiftReleasedFirstDoesNotInsertExtraVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{15, 12}));
+  EXPECT_CALL(mock_, InsertPoint(testing::_, testing::_, testing::_)).Times(0);
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
+                    QPoint(15, 12));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(15, 12));
+}
+
+TEST_F(PolygonCanvasVertexMoveTest, FarClickDoesNotMoveAVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
+                    QPoint(55, 160));
+}
