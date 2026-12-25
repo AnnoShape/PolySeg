@@ -81,6 +81,8 @@ set(POLYSEG_SOURCES
     src/aipluginmanager.cpp
     src/pluginwizard.cpp
     src/edgedetector.cpp
+    src/edgeassist.cpp
+    src/edgeassistdialogs.cpp
     src/metadataimporter.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
@@ -117,6 +119,11 @@ set(POLYSEG_HEADERS
     src/aipluginmanager.h
     src/pluginwizard.h
     src/edgedetector.h
+    src/edgeassist.h
+    src/edgeassistdialogs.h
+    src/importedimagename.h
+    src/navigationkeys.h
+    src/unlabeledsearch.h
     src/metadataimporter.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h
@@ -206,6 +213,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     Qt6::Network
     imgproc
     segcore
+    edgefit
     spdlog::spdlog
 )
 

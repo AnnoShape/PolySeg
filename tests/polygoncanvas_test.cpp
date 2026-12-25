@@ -25,6 +25,8 @@ class MockAnnotationSet : public segcore::IAnnotationSet
   MOCK_METHOD(void, RemovePoint, (segcore::SegmentId, int), (override));
   MOCK_METHOD(void, ReplacePoints, (const std::vector<segcore::PointsUpdate>&), (override));
   MOCK_METHOD(bool, CommitSegment, (segcore::SegmentId), (override));
+  MOCK_METHOD(bool, CommitSegmentWithPoints,
+              (segcore::SegmentId, const std::vector<segcore::Point2D>&), (override));
   MOCK_METHOD(segcore::SegmentId, AddSegment, (int, const std::vector<segcore::Point2D>&),
               (override));
   MOCK_METHOD(void, LoadSegments, (const std::vector<segcore::Segment>&), (override));
@@ -135,6 +137,22 @@ TEST_F(PolygonCanvasTest, ClickOnVertexWithoutMoveDoesNotMovePoint)
   EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
 
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(50, 20));
+}
+
+TEST_F(PolygonCanvasTest, ClickOnFirstVertexWhileDrawingCommitsPolygon)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{10, 20}, {50, 20}, {30, 50}};
+
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegment(segcore::SegmentId{1})).WillOnce(testing::Return(true));
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(11, 21));
 }
 
 TEST_F(PolygonCanvasTest, RightClickNearVertexCommitsInsteadOfDragging)
@@ -362,4 +380,186 @@ int main(int argc, char** argv)
   QApplication app(argc, argv);
   testing::InitGoogleMock(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+class PolygonCanvasIsothermTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    QPixmap pixmap(20, 20);
+    pixmap.fill(Qt::black);
+    canvas_->setPixmap(pixmap);
+  }
+};
+
+TEST_F(PolygonCanvasIsothermTest, ReadoutGoesToItsOwnSignalOncePerPixel)
+{
+  QSignalSpy readout(canvas_, &PolygonCanvas::CursorTemperatureChanged);
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetIsothermsVisible(true);
+  const qsizetype messages_after_toggle = messages.count();
+
+  QTest::mouseMove(canvas_, QPoint(3, 4));
+  ASSERT_GE(readout.count(), 1);
+  const QString text = readout.last().at(0).toString();
+  EXPECT_TRUE(text.startsWith("(3, 4)")) << text.toStdString();
+  // No temperature file: the value is marked as an estimate
+  EXPECT_TRUE(text.contains("~")) << text.toStdString();
+  EXPECT_TRUE(text.contains("grey estimate")) << text.toStdString();
+
+  const qsizetype count = readout.count();
+  QTest::mouseMove(canvas_, QPoint(3, 4));
+  EXPECT_EQ(readout.count(), count);
+  EXPECT_EQ(messages.count(), messages_after_toggle);
+}
+
+TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
+{
+  // Qt drops a move to the cursor's current position, so use a point other tests do not use
+  canvas_->SetIsothermsVisible(true);
+  QTest::mouseMove(canvas_, QPoint(7, 8));
+  QSignalSpy readout(canvas_, &PolygonCanvas::CursorTemperatureChanged);
+  canvas_->SetIsothermsVisible(false);
+  ASSERT_EQ(readout.count(), 1);
+  EXPECT_TRUE(readout.last().at(0).toString().isEmpty());
+
+  // Showing them again restores the readout for the same pixel without a mouse move
+  canvas_->SetIsothermsVisible(true);
+  ASSERT_EQ(readout.count(), 2);
+  EXPECT_TRUE(readout.last().at(0).toString().startsWith("(7, 8)"));
+}
+
+class PolygonCanvasGradientSnapTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    // Vertical step edge between x = 19 and x = 20
+    QImage image(40, 20, QImage::Format_Grayscale8);
+    for (int y = 0; y < image.height(); ++y)
+      for (int x = 0; x < image.width(); ++x) image.scanLine(y)[x] = x < 20 ? 0 : 255;
+    canvas_->setPixmap(QPixmap::fromImage(image));
+    EdgeAssistSettings settings;
+    settings.scale_with_image = false;
+    settings.snap_radius = 6.0;
+    canvas_->SetEdgeAssistSettings(settings);
+    canvas_->SetDrawingMode(0);
+  }
+
+  // Clicks at (15, 10) and returns the point passed to AddPoint
+  segcore::Point2D ClickAndCapture(Qt::KeyboardModifiers modifiers)
+  {
+    segcore::Point2D added{-1, -1};
+    EXPECT_CALL(mock_, AddPoint(testing::_, testing::_))
+        .WillOnce(testing::SaveArg<1>(&added));
+    QTest::mouseClick(canvas_, Qt::LeftButton, modifiers, QPoint(15, 10));
+    testing::Mock::VerifyAndClearExpectations(&mock_);
+    return added;
+  }
+};
+
+TEST_F(PolygonCanvasGradientSnapTest, EnabledSnapMovesPointToEdge)
+{
+  canvas_->SetGradientSnapEnabled(true);
+  const segcore::Point2D p = ClickAndCapture(Qt::NoModifier);
+  EXPECT_GE(p.x, 19);
+  EXPECT_LE(p.x, 20);
+  EXPECT_EQ(p.y, 10);
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, ShiftInvertsSnapForOneClick)
+{
+  canvas_->SetGradientSnapEnabled(true);
+  EXPECT_EQ(ClickAndCapture(Qt::ShiftModifier).x, 15);
+
+  canvas_->SetGradientSnapEnabled(false);
+  EXPECT_EQ(ClickAndCapture(Qt::NoModifier).x, 15);
+  const segcore::Point2D p = ClickAndCapture(Qt::ShiftModifier);
+  EXPECT_GE(p.x, 19);
+  EXPECT_LE(p.x, 20);
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, ToggleReportsStateInStatus)
+{
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetGradientSnapEnabled(true);
+  canvas_->SetGradientSnapEnabled(false);
+  QStringList texts;
+  for (const auto& args : messages) texts << args.at(0).toString();
+  EXPECT_TRUE(texts.filter("thermal edge: on").size() == 1) << texts.join('|').toStdString();
+  EXPECT_TRUE(texts.filter("thermal edge: off").size() == 1) << texts.join('|').toStdString();
+}
+
+TEST_F(PolygonCanvasGradientSnapTest, LivewireCloseCommitsInOneStep)
+{
+  canvas_->SetLiveWireEnabled(true);
+  segcore::Segment ip;
+  ip.id = 1;
+  ip.points = {{5, 5}, {35, 5}, {35, 15}};
+  ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
+
+  // The closing edge is traced and committed with the polygon, not applied separately
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegmentWithPoints(segcore::SegmentId{1}, testing::_))
+      .WillOnce(testing::Return(true));
+  canvas_->FinishCurrentPolygon();
+}
+
+TEST_F(PolygonCanvasTest, ApplyFitProposalSkipsUnchangedPolygons)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  PolygonCanvas::FitProposal proposal;
+  proposal.ids = {1, 2};
+  proposal.before = {{{0, 0}, {10, 0}, {10, 10}}, {{20, 20}, {30, 20}, {30, 30}}};
+  proposal.after = {proposal.before[0], {{21, 20}, {30, 20}, {30, 30}}};
+
+  std::vector<segcore::PointsUpdate> applied;
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).WillOnce(testing::SaveArg<0>(&applied));
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 1);
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].id, segcore::SegmentId{2});
+
+  // Nothing changed: no undo step, no change signal
+  proposal.after = proposal.before;
+  QSignalSpy changed(canvas_, &PolygonCanvas::PolygonsChanged);
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).Times(0);
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 0);
+  EXPECT_EQ(changed.count(), 0);
+}
+
+class PolygonCanvasVertexMoveTest : public PolygonCanvasTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasTest::SetUp();
+    canvas_->SetAnnotationSet(&mock_);
+    seg_.id = 1;
+    seg_.points = {{10, 10}, {100, 10}, {100, 100}};
+    ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{1}));
+    ON_CALL(mock_, GetSegment(segcore::SegmentId{1})).WillByDefault(testing::Return(&seg_));
+  }
+  segcore::Segment seg_;
+};
+
+TEST_F(PolygonCanvasVertexMoveTest, ShiftReleasedFirstDoesNotInsertExtraVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{1}, 0, segcore::Point2D{15, 12}));
+  EXPECT_CALL(mock_, InsertPoint(testing::_, testing::_, testing::_)).Times(0);
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
+                    QPoint(15, 12));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(15, 12));
+}
+
+TEST_F(PolygonCanvasVertexMoveTest, FarClickDoesNotMoveAVertex)
+{
+  EXPECT_CALL(mock_, MovePoint(testing::_, testing::_, testing::_)).Times(0);
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier,
+                    QPoint(55, 160));
 }
