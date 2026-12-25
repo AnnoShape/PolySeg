@@ -32,11 +32,12 @@ class ProjectSettingsTabGuidelineTest : public ::testing::Test
     config_.AddClass("arm", QColor(Qt::blue));
   }
 
-  // Writes a small PNG outside the project and returns its path.
+  // Writes a small PNG outside the project and returns its path. The color
+  // depends on the name, so that different names give different files.
   QString MakeImage(const QString& name) const
   {
     QImage image(8, 4, QImage::Format_RGB32);
-    image.fill(Qt::green);
+    image.fill(QColor::fromRgb(qHash(name) & 0xffffff));
     const QString path = sources_.filePath(name);
     EXPECT_TRUE(image.save(path));
     return path;
@@ -176,6 +177,24 @@ TEST_F(ProjectSettingsTabGuidelineTest, GuidelineHtmlIncludesProjectImages)
   EXPECT_TRUE(html.contains("<img"));
   EXPECT_TRUE(html.contains("a.png"));
   EXPECT_TRUE(html.contains("width=\"50\""));
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, WithoutExampleImagesKeepsDescriptions)
+{
+  ProjectClass* leg = config_.GetClass(config_.GetClasses()[0].id);
+  leg->description = "limb";
+  leg->example_images = {"guidelines/class_0/a.png"};
+  config_.GetClass(config_.GetClasses()[1].id)->example_images = {"b.png"};
+
+  const ProjectConfig stripped = classguidelines::WithoutExampleImages(config_);
+  ASSERT_EQ(stripped.GetClasses().size(), 2);
+  EXPECT_EQ(stripped.GetClasses()[0].description, "limb");
+  EXPECT_EQ(stripped.GetClasses()[0].id, config_.GetClasses()[0].id);
+  EXPECT_EQ(stripped.GetClasses()[0].index, config_.GetClasses()[0].index);
+  EXPECT_TRUE(stripped.GetClasses()[0].example_images.isEmpty());
+  EXPECT_TRUE(stripped.GetClasses()[1].example_images.isEmpty());
+  // The source is not modified.
+  EXPECT_EQ(config_.GetClasses()[0].example_images.size(), 1);
 }
 
 int main(int argc, char** argv)
