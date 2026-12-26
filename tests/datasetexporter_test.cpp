@@ -340,6 +340,24 @@ TEST_F(DatasetExporterTest, ZeroAreaPolygonsSkippedForBoxesAndCoco)
   EXPECT_EQ(ReadJson(output_ + "/instances.json")["annotations"].toArray().size(), 1);
 }
 
+// IsZeroArea only absorbs the 6-decimal resolution of the label file: a real
+// polygon 0.01 px wide and 100 px long is exported.
+TEST_F(DatasetExporterTest, ThinPolygonIsNotZeroArea)
+{
+  store_.WriteLabels("b.png", {MakeSegment(0, {{10, 10}, {10.01, 10}, {10.01, 110}, {10, 110}})},
+                     320, 240);
+  request_.images = {"b.png"};
+  for (const QString& format : {QString("bbox"), QString("coco")})
+  {
+    request_.options.format = Format(format);
+    request_.replace_previous = true;
+    const DatasetExportResult result = ExportDataset(request_);
+    ASSERT_TRUE(result.ok) << format.toStdString();
+    EXPECT_EQ(result.exported_polygons, 1) << format.toStdString();
+    EXPECT_EQ(result.skipped_polygons, 0) << format.toStdString();
+  }
+}
+
 TEST_F(DatasetExporterTest, LabelNameCollisionSkipsSecondImage)
 {
   AddImage("a.bmp", 320, 240, "BMP");  // uses labels/a.txt like a.png
