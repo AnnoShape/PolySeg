@@ -506,7 +506,13 @@ Positions use the pixel-edge convention described in [Annotation Format](#annota
 (the right image edge is `1.0`, the centre of pixel `i` is `(i + 0.5) / image_width`). Values are
 used as floats; PolySeg does not round them to whole pixels. Values outside `[0, 1]` are clamped
 to the image edge, non-finite points are dropped, and a detection with a coordinate beyond
-`2^20` pixels is skipped as a whole.
+`2^20` pixels is skipped as a whole, as is a detection that has no area after clamping (for
+example one lying fully outside the image) or fewer than 3 valid points. Interactive and batch
+detection apply the same rules; batch detection writes the `.meta` file with 6 decimals.
+
+JSON has no `NaN` or `Infinity`: output containing them is not valid JSON and is rejected
+as a whole by Qt's JSON parser. Interactive detection then reports that the plugin did not
+return valid JSON, and batch detection skips the image.
 
 **Error:**
 ```json
@@ -962,8 +968,10 @@ normalized coordinates are `x / w` and `y / h`:
 | right / bottom image edge (`x = w`) | `1.0` |
 
 Coordinates are not rounded to whole pixels: a click at zoom > 1 and plugin results keep their
-sub-pixel position. Loading a label file and saving it again reproduces it exactly (6 decimals),
-including files written by earlier PolySeg versions.
+sub-pixel position. Loading a label file written by PolySeg (6 decimals, including earlier
+versions) and saving it again reproduces it exactly. Files with other precision, such as
+hand-written files or batch `.meta` files from older versions (written in shortest form, e.g.
+`0.1`), are rewritten with 6 decimals on the next save.
 
 **Example:**
 ```
@@ -986,7 +994,7 @@ open image, the project's `labels/` are never modified.
 - If the output directory holds files of a previous export (`labels/*.txt`, `instances.json`,
   `instances_*.json`), PolySeg asks before deleting exactly those files; other files are never
   touched. Answering No cancels the export.
-- Vertices are clamped to the image (`0..width-1`, `0..height-1`), as in the editor.
+- Vertices are clamped to the image (`0..width`, `0..height`), as in the editor.
 - Polygons with fewer than 3 vertices are skipped; the Bounding Box and COCO formats also skip
   polygons with zero area or a zero-width/height box. The number of skipped polygons is shown.
 - Labeled images that cannot be exported are skipped and listed with a reason: image size
@@ -1010,7 +1018,11 @@ first, as the editor does when it opens them.
 **COCO JSON:**
 - `images`: `id`, `file_name` (relative to the project's `images/`), `width`, `height`
 - `annotations`: one per polygon, `segmentation` `[[x1, y1, ...]]` and `bbox` `[x, y, width, height]`
-  in integer pixels, `area`, `iscrowd: 0`, `category_id` = class id
+  in pixels, `area`, `iscrowd: 0`, `category_id` = class id
+- Pixel values are rounded to the resolution of the 6-decimal label file
+  (`6 - ceil(log10(size))` decimals, e.g. 3 for a 640 or 1000 px wide image) and written without trailing zeros or exponent;
+  whole-pixel positions are written as integers. `bbox` and `area` are computed from the
+  rounded vertices
 - `area` is the shoelace polygon area: exact for simple polygons, too small for
   self-intersecting ones
 - `categories`: the project classes (`id` = class id, `name`); class ids found in labels but
