@@ -110,6 +110,32 @@ TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
   EXPECT_EQ(config_.GetClasses().first().name, "leg");
 }
 
+TEST_F(AIPluginManagerTest, BatchDetectOnImageDoesNotRepeatEnvSetupNotice)
+{
+  // RunBatchDetect announces an ignored env_setup once per batch; the
+  // per-image step must stay silent.
+  PluginConfig plugin = config_.GetPluginConfig();
+  plugin.env_setup = "conda activate thermal";
+  config_.SetPluginConfig(plugin);
+  QSignalSpy status_spy(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(status_spy.count(), 0);
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectWithUnbalancedQuoteRunsNothing)
+{
+  PluginConfig plugin = config_.GetPluginConfig();
+  plugin.detect_args = "\"{image}";
+  config_.SetPluginConfig(plugin);
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_TRUE(LabelsDirectoryEntries().isEmpty());
+}
+
 TEST_F(AIPluginManagerTest, BatchDetectKeepsPreviousMetaWhenImageCannotBeLoaded)
 {
   // Previously the .meta was truncated before the image was checked.

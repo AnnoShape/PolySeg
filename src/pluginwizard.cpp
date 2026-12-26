@@ -1,8 +1,8 @@
 #include "pluginwizard.h"
 
-#include <QDir>
 #include <QVBoxLayout>
 
+#include "pythonenvironmentmanager.h"
 #include "wizardpages/configurationpage.h"
 #include "wizardpages/customconfigurationpage.h"
 #include "wizardpages/custompluginpage.h"
@@ -138,7 +138,7 @@ PluginConfig PluginWizard::BuildPluginConfig() const
     // Custom plugin configuration
     config.name = custom_plugin_config_.name.isEmpty() ? "Custom Plugin" : custom_plugin_config_.name;
     config.command = custom_plugin_config_.command;
-    config.env_setup = custom_plugin_config_.env_setup;
+    config.interpreter = custom_plugin_config_.interpreter;
     config.detect_args = detect_args_;
     config.train_args = train_args_;
 
@@ -165,13 +165,6 @@ PluginConfig PluginWizard::BuildPluginConfig() const
     config.detect_args = QString("detect --image {image} --model {model} --conf %1")
                              .arg(confidence_threshold_, 0, 'f', 2);
 
-    // Set env_setup for venv if used
-    if (config.use_project_venv)
-    {
-      QString venv_path = QDir(project_dir_).filePath(".venv");
-      config.env_setup = QString("source \"%1/bin/activate\"").arg(venv_path);
-    }
-
     // Store settings
     config.settings["confidence"] = QString::number(confidence_threshold_, 'f', 2);
     config.settings["nms_iou"] = QString::number(nms_iou_threshold_, 'f', 2);
@@ -183,6 +176,14 @@ PluginConfig PluginWizard::BuildPluginConfig() const
     {
       config.settings[it.key()] = it.value();
     }
+  }
+
+  // The project venv runs the plugin through its own interpreter (no shell
+  // activation). An interpreter entered explicitly for a custom plugin wins.
+  if (config.use_project_venv && config.interpreter.isEmpty())
+  {
+    config.interpreter = PythonEnvironmentManager::GetVenvPythonPath(
+        PythonEnvironmentManager::GetVenvPath(project_dir_));
   }
 
   return config;

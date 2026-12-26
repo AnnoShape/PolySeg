@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include "labelstore.h"
+#include "plugincommand.h"
 
 class ProjectConfig;
 class PolygonCanvas;
@@ -64,9 +65,15 @@ class AIPluginManager : public QObject
   void ClassesUpdated();
 
  private:
-  QString BuildPluginCommand(const QString& args_template,
-                             const QMap<QString, QString>& variables) const;
-  void ExecutePluginCommand(const QString& command, const QStringList& args);
+  // Program and arguments for the configured plugin (see plugincommand.h).
+  // `args_field` names the template's setting in error messages.
+  plugincommand::Invocation BuildInvocation(const QString& args_template,
+                                            const QString& args_field,
+                                            const QMap<QString, QString>& variables) const;
+  // Logs and shows the notice for an ignored legacy env_setup, if any. Called
+  // once per user action (one detect, one training, one batch).
+  void AnnounceIgnoredEnvSetup();
+  void ExecutePluginCommand(const plugincommand::Invocation& invocation);
   void ParseDetectionResults(const QString& json_output);
   LabelStore Labels() const { return LabelStore(project_directory_); }
 

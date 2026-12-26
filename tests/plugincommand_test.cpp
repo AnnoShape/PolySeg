@@ -350,3 +350,12 @@ TEST(PluginCommandTest, IgnoredEnvSetupNoticeNamesTheValue)
   EXPECT_TRUE(notice.contains("conda activate x"));
   EXPECT_TRUE(notice.contains("interpreter"));
 }
+
+TEST(PluginCommandTest, EnvSetupIsDroppedOnlyWhenInterpreterIsSet)
+{
+  using plugincommand::EnvSetupToSave;
+  EXPECT_EQ(EnvSetupToSave("conda activate x", ""), "conda activate x");
+  EXPECT_EQ(EnvSetupToSave("conda activate x", "  "), "conda activate x");
+  EXPECT_EQ(EnvSetupToSave("conda activate x", "venv/bin/python"), "");
+  EXPECT_EQ(EnvSetupToSave("", ""), "");
+}

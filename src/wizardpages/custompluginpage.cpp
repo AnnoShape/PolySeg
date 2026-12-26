@@ -38,7 +38,7 @@ void CustomPluginPage::initializePage()
   CustomPluginConfig config = wizard_->GetCustomPluginConfig();
   ui_->command_edit_->setText(config.command);
   ui_->requirements_edit_->setText(config.requirements_file);
-  ui_->env_setup_edit_->setText(config.env_setup);
+  ui_->interpreter_edit_->setText(config.interpreter);
   ui_->plugin_name_edit_->setText(config.name);
   ui_->use_venv_checkbox_->setChecked(config.use_project_venv);
 }
@@ -90,7 +90,7 @@ bool CustomPluginPage::validatePage()
   CustomPluginConfig config;
   config.command = command;
   config.requirements_file = requirements;
-  config.env_setup = ui_->env_setup_edit_->text().trimmed();
+  config.interpreter = ui_->interpreter_edit_->text().trimmed();
   config.name = ui_->plugin_name_edit_->text().trimmed();
   if (config.name.isEmpty())
   {

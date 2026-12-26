@@ -68,11 +68,11 @@ QString SummaryPage::GenerateSummary() const
                   .arg(config.requirements_file);
     }
 
-    if (!config.env_setup.isEmpty())
+    if (!config.interpreter.isEmpty())
     {
       html += QString("<tr><td>%1</td><td><code>%2</code></td></tr>")
-                  .arg(tr("Env Setup:"))
-                  .arg(config.env_setup);
+                  .arg(tr("Interpreter:"))
+                  .arg(config.interpreter);
     }
 
     QString detect_args = wizard_->GetDetectArgs();

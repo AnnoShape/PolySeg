@@ -95,13 +95,13 @@ Will be installed via: pip install -r requirements.txt</string>
    <item>
     <widget class="QGroupBox" name="env_group_">
      <property name="title">
-      <string>Environment Setup (optional)</string>
+      <string>Interpreter (optional)</string>
      </property>
      <layout class="QVBoxLayout" name="env_layout">
       <item>
-       <widget class="QLineEdit" name="env_setup_edit_">
+       <widget class="QLineEdit" name="interpreter_edit_">
         <property name="placeholderText">
-         <string>e.g., source /path/to/venv/bin/activate</string>
+         <string>e.g., /path/to/venv/bin/python</string>
         </property>
        </widget>
       </item>
@@ -111,7 +111,7 @@ Will be installed via: pip install -r requirements.txt</string>
          <string notr="true">color: #666; font-size: 11px;</string>
         </property>
         <property name="text">
-         <string>Command to run before plugin execution</string>
+         <string>Program that runs the plugin instead of the first word of the command (no shell is used)</string>
         </property>
        </widget>
       </item>
