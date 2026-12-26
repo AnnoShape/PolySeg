@@ -92,6 +92,17 @@ TEST(PluginPointsTest, HugeCoordinateDropsWholeDetection)
   // Beyond segcore::kMaxPixelCoordinate: a broken detection, not clamped onto the image edge
   EXPECT_TRUE(NormalizedToImagePolygon({{1e308, 0.2}, {0.3, 0.4}, {0.5, 0.6}}, 100, 100).empty());
   EXPECT_TRUE(NormalizedToImagePolygon({{0.1, 0.2}, {0.3, -1e7}, {0.5, 0.6}}, 100, 100).empty());
-  // 10 x the image is far off the image but not broken: clamped
+  // 10 x the image is far off the image but not broken: clamped (the polygon keeps an area)
   EXPECT_EQ(NormalizedToImagePolygon({{0.1, 0.2}, {0.3, 10.0}, {0.5, 0.6}}, 100, 100).size(), 3u);
+}
+
+TEST(PluginPointsTest, DetectionOutsideImageIsDropped)
+{
+  // Pixel coordinates by mistake: every point clamps onto the corner (640, 480)
+  EXPECT_TRUE(NormalizedToImagePolygon({{120, 45}, {300, 50}, {310, 200}}, 640, 480).empty());
+  // Right of the image: collapsed onto the right edge
+  EXPECT_TRUE(NormalizedToImagePolygon({{1.5, 0.2}, {2.0, 0.5}, {1.7, 0.3}}, 640, 480).empty());
+  EXPECT_TRUE(NormalizedToImagePolygon({{0.1, -0.5}, {0.9, -0.2}, {0.5, -0.9}}, 640, 480).empty());
+  // Partly outside: clamped, kept
+  EXPECT_EQ(NormalizedToImagePolygon({{0.9, 0.1}, {1.5, 0.1}, {0.9, 0.5}}, 640, 480).size(), 3u);
 }

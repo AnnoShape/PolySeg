@@ -1,5 +1,6 @@
 #include "pluginpoints.h"
 
+#include <segcore/geometry.h>
 #include <segcore/normalized_format_serializer.h>
 
 #include <QJsonValue>
@@ -50,7 +51,10 @@ std::vector<segcore::Point2D> NormalizedToImagePolygon(const QVector<QPointF>& n
     out.push_back({std::clamp(p.x(), 0.0, 1.0) * width, std::clamp(p.y(), 0.0, 1.0) * height});
   }
   if (static_cast<int>(out.size()) < segcore::kMinPolygonPoints)
-    out.clear();
+    return {};
+  // A detection outside the image collapses onto its edge: no area, nothing detected
+  if (segcore::PolygonDoubleArea(out) <= 0.0)
+    return {};
   return out;
 }
 

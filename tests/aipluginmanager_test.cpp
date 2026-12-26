@@ -174,6 +174,37 @@ TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
             QByteArray("0 1.000000 0.200000 0.500000 0.250000 0.500000 0.500000\n"));
 }
 
+TEST_F(AIPluginManagerTest, BatchDetectDropsDetectionOutsideImage)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]},)"
+            R"({"class": "leg", "points": [[0.1, 0.2], [0.3, 0.4]]},)"
+            R"({"class": "leg", "points": [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectWithOnlyInvalidDetectionsWritesNothing)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+}
+
 TEST_F(AIPluginManagerTest, BatchDetectWithUnbalancedQuoteRunsNothing)
 {
   PluginConfig plugin = config_.GetPluginConfig();
@@ -329,6 +360,42 @@ TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
   ASSERT_EQ(points.size(), 3u);
   EXPECT_EQ(points[1].x, 32);
   EXPECT_EQ(points[1].y, 12);
+}
+
+// A detection fully outside the image collapses onto the border after the
+// clamp; it has no area and is not added.
+TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionOutsideImage)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]},)"
+            R"({"class": "leg", "points": [[0.5, 0.5], [1.0, 0.5], [1.0, 1.0]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(done.count(), 1);
+  EXPECT_EQ(done.first().first().toInt(), 1);
+  ASSERT_EQ(annotations.GetSegments().size(), 1u);
+  EXPECT_EQ(annotations.GetSegments().front().points[1].x, 32);
 }
 
 // Answers modal dialogs: clicks the button labelled `trust_answer` in the

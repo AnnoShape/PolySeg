@@ -24,7 +24,8 @@ QVector<QPointF> ParseNormalizedPoints(const QJsonArray& points);
 // [0, width] x [0, height] so the label file stays within [0, 1]. Points with a non-finite
 // coordinate are dropped. Returns an empty vector if fewer than segcore::kMinPolygonPoints valid
 // points remain, the image size is not positive, or any point lies beyond
-// segcore::kMaxPixelCoordinate (a broken detection, e.g. 1e308, is dropped as a whole).
+// segcore::kMaxPixelCoordinate (a broken detection, e.g. 1e308, is dropped as a whole), or the
+// clamped polygon has no area (a detection outside the image collapses onto its edge).
 std::vector<segcore::Point2D> NormalizedToImagePolygon(const QVector<QPointF>& normalized,
                                                        int width, int height);
 
