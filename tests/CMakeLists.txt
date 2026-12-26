@@ -116,6 +116,23 @@ target_include_directories(datasetexport_tests PRIVATE
 
 add_test(NAME datasetexport_unit_tests COMMAND datasetexport_tests)
 
+# Class guideline paths and example image copies: QtCore only.
+add_executable(classguidelines_tests
+    classguidelines_test.cpp
+)
+
+target_link_libraries(classguidelines_tests PRIVATE gtest_main classguidelines)
+
+target_include_directories(classguidelines_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+    target_link_libraries(classguidelines_tests PRIVATE ${COVERAGE_FLAGS})
+endif()
+
+add_test(NAME classguidelines_unit_tests COMMAND classguidelines_tests)
+
 find_package(Qt6 COMPONENTS Test REQUIRED)
 
 add_executable(polygoncanvas_tests

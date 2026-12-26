@@ -1271,3 +1271,136 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesReportsUncreatableDirectory)
   EXPECT_FALSE(config.GenerateSplitFiles(not_a_dir, &error));
   EXPECT_TRUE(error.contains("splits")) << error.toStdString();
 }
+
+// ---------------------------------------------------------------------------
+// PS-021: class annotation guidelines (description + example images).
+// Kept as one block at the end of the file; path validation and copying of the
+// example images are tested in classguidelines_test.cpp.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+QJsonArray SavedClasses(const QString& path)
+{
+  return QJsonDocument::fromJson(ReadAll(path)).object()["classes"].toArray();
+}
+
+}  // namespace
+
+TEST_F(ProjectConfigTest, GuidelineRoundTrip)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+
+  ProjectConfig config;
+  config.AddClass("leg", QColor(10, 20, 30));
+  config.AddClass("arm", QColor(40, 50, 60));
+  ProjectClass* leg = config.GetClass(config.GetClasses().first().id);
+  ASSERT_NE(leg, nullptr);
+  leg->description = "Whole lower limb.\nExclude shoes, \"socks\" & <tape>.";
+  leg->example_images = {"guidelines/class_0/a.png", "guidelines/class_0/b b.jpg"};
+  ASSERT_TRUE(config.SaveToFile(path));
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(path));
+  ASSERT_EQ(loaded.GetClasses().size(), 2);
+  EXPECT_EQ(loaded.GetClasses()[0].description, leg->description);
+  EXPECT_EQ(loaded.GetClasses()[0].example_images, leg->example_images);
+  EXPECT_TRUE(loaded.GetClasses()[1].description.isEmpty());
+  EXPECT_TRUE(loaded.GetClasses()[1].example_images.isEmpty());
+
+  // A class without a guideline is written without the optional keys.
+  const QJsonArray classes = SavedClasses(path);
+  ASSERT_EQ(classes.size(), 2);
+  EXPECT_TRUE(classes[0].toObject().contains("description"));
+  EXPECT_TRUE(classes[0].toObject().contains("example_images"));
+  EXPECT_FALSE(classes[1].toObject().contains("description"));
+  EXPECT_FALSE(classes[1].toObject().contains("example_images"));
+}
+
+TEST_F(ProjectConfigTest, GuidelineOldProjectOpensAndSavesWithoutNewKeys)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"version": "1.0", "name": "Old", "annotation_type": "polygon",
+                "classes": [{"id": 3, "index": 0, "name": "leg", "color": "#ff0000"}]})");
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_EQ(config.GetClasses()[0].id, 3);
+  EXPECT_EQ(config.GetClasses()[0].name, "leg");
+  EXPECT_TRUE(config.GetClasses()[0].description.isEmpty());
+  EXPECT_TRUE(config.GetClasses()[0].example_images.isEmpty());
+
+  ASSERT_TRUE(config.SaveToFile(path));
+  const QJsonArray classes = SavedClasses(path);
+  ASSERT_EQ(classes.size(), 1);
+  QStringList keys = classes[0].toObject().keys();
+  keys.sort();
+  EXPECT_EQ(keys, (QStringList{"color", "id", "index", "name"}));
+}
+
+TEST_F(ProjectConfigTest, GuidelineIgnoresMalformedExampleEntries)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"classes": [{"id": 0, "index": 0, "name": "leg", "color": "#ff0000",
+                "description": 7, "example_images": ["a.png", 5, null, "b.png"]}]})");
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_TRUE(config.GetClasses()[0].description.isEmpty());
+  EXPECT_EQ(config.GetClasses()[0].example_images, (QStringList{"a.png", "b.png"}));
+}
+
+TEST_F(ProjectConfigTest, GuidelineExampleImagesNotAnArrayIsIgnored)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"classes": [{"id": 0, "index": 0, "name": "leg", "color": "#ff0000",
+                "example_images": "guidelines/class_0/a.png"}]})");
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_TRUE(config.GetClasses()[0].example_images.isEmpty());
+}
+
+TEST_F(ProjectConfigTest, GuidelineMoreThanMaxImagesAreKeptOnLoad)
+{
+  // The limit of example images is applied when adding images in the UI, not
+  // on load: a hand-edited project keeps all of its entries.
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  {
+    QFile f(path);
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+    f.write(R"({"classes": [{"id": 0, "index": 0, "name": "leg", "color": "#ff0000",
+                "example_images": ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png"]}]})");
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(path));
+  ASSERT_EQ(config.GetClasses().size(), 1);
+  EXPECT_EQ(config.GetClasses()[0].example_images.size(), 7);
+}
