@@ -870,23 +870,8 @@ void PolygonCanvas::ClearAllPolygons()
   update();
 }
 
-void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPointF>& points, int class_id,
-                                         const QColor&)
-{
-  if (points.size() < segcore::kMinPolygonPoints || annotation_set_ == nullptr) return;
-  // One undoable step that leaves a polygon the user is drawing untouched
-  std::vector<segcore::Point2D> pts;
-  pts.reserve(static_cast<size_t>(points.size()));
-  for (const auto& p : points)
-    pts.push_back(qt_adapter::FromQPointF(p));
-  if (annotation_set_->AddSegment(class_id, pts) == segcore::kInvalidSegmentId) return;
-  emit PolygonsChanged();
-  repaint();
-  spdlog::info("Added plugin polygon with {} points (class_id={})", points.size(), class_id);
-}
-
 bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id,
-                                             const QColor& color)
+                                             const QColor&)
 {
   if (annotation_set_ == nullptr)
     return false;
@@ -895,13 +880,13 @@ bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized,
       plugin_points::NormalizedToImagePolygon(normalized, size.width(), size.height());
   if (pts.empty())
     return false;
-  QVector<QPointF> points;
-  points.reserve(static_cast<qsizetype>(pts.size()));
-  for (const auto& p : pts)
-    points.append(qt_adapter::ToQPointF(p));
-  const size_t before = annotation_set_->GetSegments().size();
-  AddPolygonFromPlugin(points, class_id, color);
-  return annotation_set_->GetSegments().size() > before;
+  // One undoable step that leaves a polygon the user is drawing untouched
+  if (annotation_set_->AddSegment(class_id, pts) == segcore::kInvalidSegmentId)
+    return false;
+  emit PolygonsChanged();
+  repaint();
+  spdlog::info("Added plugin polygon with {} points (class_id={})", pts.size(), class_id);
+  return true;
 }
 
 void PolygonCanvas::SelectPolygon(const QPointF& pos)

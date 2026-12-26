@@ -1614,6 +1614,26 @@ TEST(PolygonCanvasFileTest, NormalizedPluginPolygonNeedsImageAndThreeValidPoints
   EXPECT_EQ(set.GetSegments().size(), 1u);
 }
 
+TEST(PolygonCanvasFileTest, NormalizedPluginPolygonIsOneUndoableStep)
+{
+  PolygonCanvas canvas;
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  canvas.setPixmap(GrayPixmap(100, 100));
+  QSignalSpy changed(&canvas, &PolygonCanvas::PolygonsChanged);
+  // Outside the image: nothing added, no change signal
+  EXPECT_FALSE(canvas.AddPolygonFromNormalized(
+      {QPointF(1.2, 0.1), QPointF(1.5, 0.2), QPointF(1.3, 0.6)}, 0, Qt::red));
+  EXPECT_EQ(changed.count(), 0);
+  ASSERT_TRUE(canvas.AddPolygonFromNormalized(
+      {QPointF(0.1, 0.1), QPointF(0.9, 0.1), QPointF(0.5, 0.9)}, 2, Qt::red));
+  EXPECT_EQ(changed.count(), 1);
+  ASSERT_EQ(set.GetSegments().size(), 1u);
+  EXPECT_EQ(set.GetSegments().front().class_id, 2);
+  set.Undo();
+  EXPECT_TRUE(set.GetSegments().empty());
+}
+
 class PolygonCanvasPanTest : public PolygonCanvasTest
 {
  protected:
