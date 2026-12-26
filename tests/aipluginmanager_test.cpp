@@ -6,7 +6,12 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QSignalSpy>
+#include <QMessageBox>
+#include <QPixmap>
 #include <QTemporaryDir>
+#include <QTimer>
+
+#include <segcore/annotation_set.h>
 
 #include "aipluginmanager.h"
 #include "polygoncanvas.h"
@@ -202,6 +207,46 @@ TEST_F(AIPluginManagerTest, SaveToMetaFileReportsCanvasFailure)
   EXPECT_FALSE(manager_.SaveToMetaFile(image_path_));
   EXPECT_EQ(status.count(), 1);
   EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+}
+
+// A plugin printing a huge (valid JSON) coordinate used to produce INT_MIN
+// vertices through an out-of-range int cast; that detection is now dropped.
+TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1e308, 0.2], [0.3, 0.4], [0.5, 0.6]]},)"
+            R"({"class": "leg", "points": [0.1, 0.2, 0.3, -1e308, 0.5, 0.6]},)"
+            R"({"class": "leg", "points": [[0.5, 0.5], [1.0, 0.5], [1.0, 1.0]]}]})"
+            "\nEOF\n");
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+
+  // Dismisses the detection summary box
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(done.count(), 1);
+  EXPECT_EQ(done.first().first().toInt(), 1);
+  ASSERT_EQ(annotations.GetSegments().size(), 1u);
+  const auto& points = annotations.GetSegments().front().points;
+  ASSERT_EQ(points.size(), 3u);
+  EXPECT_EQ(points[1].x, 32);
+  EXPECT_EQ(points[1].y, 12);
 }
 
 int main(int argc, char** argv)

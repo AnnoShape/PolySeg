@@ -18,6 +18,29 @@
 #include "polygoncanvas.h"
 #include "projectconfig.h"
 
+#include <segcore/normalized_format_serializer.h>
+
+#include <cmath>
+
+namespace
+{
+
+// Pixel coordinate of a normalized plugin value. False for values whose pixel
+// coordinate is beyond segcore::kMaxPixelCoordinate: casting them to int is
+// undefined (a plugin printing 1e308 gave INT_MIN vertices).
+bool PluginPointToPixel(double normalized, int size, int& pixel)
+{
+  const double scaled = normalized * size;
+  if (!(std::fabs(scaled) <= segcore::kMaxPixelCoordinate))
+  {
+    return false;
+  }
+  pixel = static_cast<int>(scaled);
+  return true;
+}
+
+}  // namespace
+
 AIPluginManager::AIPluginManager(QObject* parent)
     : QObject(parent),
       project_config_(nullptr),
@@ -304,6 +327,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
     // 1. Array of pairs: [[x1, y1], [x2, y2], ...]
     // 2. Flat array: [x1, y1, x2, y2, ...]
     QVector<QPoint> polygon_points;
+    bool points_valid = true;
 
     bool is_flat_array = false;
     if (points_array.size() > 0 && points_array[0].isDouble())
@@ -318,8 +342,14 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       {
         double x_norm = points_array[i].toDouble();
         double y_norm = points_array[i + 1].toDouble();
-        int x = static_cast<int>(x_norm * img_width);
-        int y = static_cast<int>(y_norm * img_height);
+        int x = 0;
+        int y = 0;
+        if (!PluginPointToPixel(x_norm, img_width, x) ||
+            !PluginPointToPixel(y_norm, img_height, y))
+        {
+          points_valid = false;
+          break;
+        }
         polygon_points.append(QPoint(x, y));
       }
     }
@@ -333,14 +363,20 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
         {
           double x_norm = point[0].toDouble();
           double y_norm = point[1].toDouble();
-          int x = static_cast<int>(x_norm * img_width);
-          int y = static_cast<int>(y_norm * img_height);
+          int x = 0;
+          int y = 0;
+          if (!PluginPointToPixel(x_norm, img_width, x) ||
+              !PluginPointToPixel(y_norm, img_height, y))
+          {
+            points_valid = false;
+            break;
+          }
           polygon_points.append(QPoint(x, y));
         }
       }
     }
 
-    if (polygon_points.size() >= 3)
+    if (points_valid && polygon_points.size() >= 3)
     {
       canvas_->AddPolygonFromPlugin(polygon_points, class_id, class_color);
       added++;
