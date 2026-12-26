@@ -1,5 +1,8 @@
 #include "aipluginmanager.h"
 
+#include <segcore/normalized_format_serializer.h>
+#include <segcore/segment.h>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -11,6 +14,8 @@
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTextStream>
+
+#include <vector>
 
 #include "atomicfile.h"
 #include "logger.h"
@@ -867,25 +872,25 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
 
   // The detections are formatted in memory and written atomically at the end, so
   // an error half way never leaves a truncated or empty .meta behind.
-  QByteArray meta_content;
-  QTextStream out(&meta_content, QIODevice::WriteOnly);
-
-  // Load image to get dimensions (for validation, dimensions already in JSON as normalized)
+  // The image size places the normalized plugin points on the image (same rules
+  // as interactive detection: clamped, non-finite or degenerate polygons dropped)
   QPixmap pixmap(image_path);
   if (pixmap.isNull())
   {
     spdlog::error("Failed to load image: {}", image_path.toStdString());
     return;
   }
+  const int width = pixmap.width();
+  const int height = pixmap.height();
 
-  // Write detections in normalized format to .meta
+  std::vector<segcore::Segment> segments;
   for (const QJsonValue& det_val : detections)
   {
     QJsonObject det = det_val.toObject();
     QString class_name = det["class"].toString();
-    QJsonArray points_array = det["points"].toArray();
-
-    if (points_array.isEmpty())
+    const std::vector<segcore::Point2D> points = plugin_points::NormalizedToImagePolygon(
+        plugin_points::ParseNormalizedPoints(det["points"].toArray()), width, height);
+    if (points.empty())
     {
       continue;
     }
@@ -911,46 +916,19 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
       emit ClassesUpdated();
     }
 
-    // Write polygon in normalized format
-    // Support both formats:
-    // 1. Array of pairs: [[x1, y1], [x2, y2], ...]
-    // 2. Flat array: [x1, y1, x2, y2, ...]
-    out << class_id;
-
-    bool is_flat_array = false;
-    if (points_array.size() > 0 && points_array[0].isDouble())
-    {
-      is_flat_array = true;
-    }
-
-    if (is_flat_array)
-    {
-      // Flat array format: [x1, y1, x2, y2, ...]
-      for (int i = 0; i + 1 < points_array.size(); i += 2)
-      {
-        double x_norm = points_array[i].toDouble();
-        double y_norm = points_array[i + 1].toDouble();
-        out << " " << x_norm << " " << y_norm;
-      }
-    }
-    else
-    {
-      // Array of pairs format: [[x1, y1], [x2, y2], ...]
-      for (const QJsonValue& point_val : points_array)
-      {
-        QJsonArray point = point_val.toArray();
-        if (point.size() >= 2)
-        {
-          double x_norm = point[0].toDouble();
-          double y_norm = point[1].toDouble();
-          out << " " << x_norm << " " << y_norm;
-        }
-      }
-    }
-    out << "\n";
+    segcore::Segment segment;
+    segment.class_id = class_id;
+    segment.points = points;
+    segments.push_back(std::move(segment));
   }
-
-  out.flush();
+  if (segments.empty())
+  {
+    spdlog::info("No valid detections for: {}", image_path.toStdString());
+    return;
+  }
+  // Native label format (6 decimals), like every other label file PolySeg writes
+  const QByteArray meta_content =
+      QByteArray::fromStdString(segcore::SegmentsToNormalizedFormat(segments, width, height));
   QString error;
   if (!atomicfile::WriteFile(meta_path, meta_content, atomicfile::Mode::kText, &error))
   {
@@ -958,7 +936,7 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     emit StatusMessage("Failed to save AI detections: " + error, 5000);
     return;
   }
-  spdlog::info("Saved {} detections to: {}", detections.size(), meta_path.toStdString());
+  spdlog::info("Saved {} detections to: {}", segments.size(), meta_path.toStdString());
 }
 
 bool AIPluginManager::SaveToMetaFile(const QString& image_path)

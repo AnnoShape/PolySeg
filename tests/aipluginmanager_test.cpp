@@ -134,9 +134,10 @@ TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
 {
   manager_.BatchDetectOnImage(image_path_);
 
-  // Format unchanged by the atomic write: class id, then QTextStream default
-  // formatting of the normalized coordinates.
-  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+  // Same format as a saved label file: class id, then normalized
+  // coordinates with 6 decimals.
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
   EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.meta"});
   ASSERT_EQ(config_.GetClasses().size(), 1);
   EXPECT_EQ(config_.GetClasses().first().name, "leg");
@@ -154,7 +155,23 @@ TEST_F(AIPluginManagerTest, BatchDetectOnImageDoesNotRepeatEnvSetupNotice)
   manager_.BatchDetectOnImage(image_path_);
 
   EXPECT_EQ(status_spy.count(), 0);
-  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.05, 0.2], [0.5, 0.25], [0.5, 0.5]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 1.000000 0.200000 0.500000 0.250000 0.500000 0.500000\n"));
 }
 
 TEST_F(AIPluginManagerTest, BatchDetectWithUnbalancedQuoteRunsNothing)
