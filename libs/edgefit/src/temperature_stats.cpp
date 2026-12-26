@@ -272,7 +272,10 @@ std::vector<PolygonTemperatureStats> Compute(
   for (size_t p = 0; p < compute_count; ++p)
   {
     const auto& polygon = polygons[p];
-    if (polygon.empty())
+    // A non-finite vertex has no pixel (and must not reach the int conversions below)
+    if (polygon.empty() ||
+        !std::all_of(polygon.begin(), polygon.end(),
+                     [](const segcore::Point2D& vertex) { return segcore::IsFinite(vertex); }))
       continue;
     double min_x = polygon[0].x;
     double max_x = polygon[0].x;

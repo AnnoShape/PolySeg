@@ -129,6 +129,29 @@ TEST(RasterizePolygonTest, NonFiniteVertexCoversNothing)
   EXPECT_EQ(CountCovered(RasterizePolygon({{1, 1}, {nan, 1}, {3, 3}}, 5, 5)), 0);
 }
 
+TEST(TemperatureStatsTest, PolygonWithNonFiniteVertexHasEmptyStats)
+{
+  const int w = 20;
+  const int h = 20;
+  const std::vector<float> field(w * h, 7.0f);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  // NaN first: it would become the bounding box start (and an int conversion of NaN)
+  for (const std::vector<Point2D>& poly : {std::vector<Point2D>{{nan, 5}, {15, 5}, {15, 15}},
+                                           std::vector<Point2D>{{5, 5}, {15, inf}, {5, 15}}})
+  {
+    const auto single = ComputePolygonTemperatureStats(field, w, h, poly);
+    EXPECT_EQ(single.covered_pixels, 0);
+    EXPECT_FALSE(single.inside.IsValid());
+    EXPECT_FALSE(single.ring.IsValid());
+    const auto batch = ComputeTemperatureStats(field, w, h, {poly, Rect(2, 2, 4, 4)});
+    ASSERT_EQ(batch.size(), 2u);
+    EXPECT_FALSE(batch[0].inside.IsValid());
+    EXPECT_FALSE(batch[0].ring.IsValid());
+    EXPECT_EQ(batch[1].inside.count, 9);  // the valid polygon is unaffected
+  }
+}
+
 TEST(TemperatureStatsTest, HotRectangleOnColdBackground)
 {
   const int w = 40;

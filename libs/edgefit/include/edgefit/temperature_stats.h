@@ -59,7 +59,8 @@ std::vector<unsigned char> RasterizePolygon(const std::vector<segcore::Point2D>&
 // Statistics of `field` (row-major, width x height, e.g. degrees C) for every
 // polygon: inside the polygon, and in its background ring. Pixels covered by
 // any other polygon of `polygons` are left out of the ring (e.g. the other leg).
-// Returns one entry per polygon, in order; all empty for invalid input.
+// Returns one entry per polygon, in order; all empty for invalid input, empty
+// for a polygon with a non-finite vertex.
 std::vector<PolygonTemperatureStats> ComputeTemperatureStats(
     const std::vector<float>& field, int width, int height,
     const std::vector<std::vector<segcore::Point2D>>& polygons, const RingParams& ring = {});
