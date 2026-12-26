@@ -721,7 +721,10 @@ QVector<QPointF> EdgeAssist::LiveWire(const QPointF& a, const QPointF& b)
       static_cast<float>(settings_.simplify_tolerance));
   for (const auto& p : path)
     out << SampleToImageF(p);
-  // The endpoints are the exact inputs (edgefit keeps them; undo the shift without rounding)
+  // The endpoints are the exact inputs (edgefit keeps them; undo the shift without rounding).
+  // Two different points that clamp to the same sample (outside the grid) still give a segment.
+  if (out.size() == 1 && a != b)
+    out << b;
   if (!out.isEmpty())
   {
     out.front() = a;

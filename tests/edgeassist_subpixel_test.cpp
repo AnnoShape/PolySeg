@@ -121,6 +121,35 @@ TEST_F(EdgeAssistTest, FitPolygonKeepsSubPixelVertices)
   }
 }
 
+TEST_F(EdgeAssistTest, FitPolygonKeepsImageBorderVertices)
+{
+  // Border vertices lie half a pixel outside the sample grid; fitting must not move them inward
+  const std::vector<segcore::Point2D> polygon{
+      {0, 0}, {31.75, 0}, {kWidth, 0}, {kWidth, kHeight}, {0, kHeight}};
+  const auto fitted = assist_.FitPolygon(polygon, false);
+  for (const auto& v : polygon)
+    EXPECT_NE(std::find(fitted.begin(), fitted.end(), v), fitted.end()) << v.x << "," << v.y;
+  for (const auto& v : fitted)
+  {
+    EXPECT_GE(v.x, 0.0);
+    EXPECT_GE(v.y, 0.0);
+    EXPECT_LE(v.x, kWidth);
+    EXPECT_LE(v.y, kHeight);
+  }
+}
+
+TEST_F(EdgeAssistTest, LiveWireBetweenPointsInSameClampedSampleIsASegment)
+{
+  // Image x 0.1 and 0.3 are samples -0.4 and -0.2: both clamp to sample 0
+  const QPointF a(0.1, 10.5);
+  const QPointF b(0.3, 10.5);
+  const QVector<QPointF> path = assist_.LiveWire(a, b);
+  ASSERT_EQ(path.size(), 2);
+  EXPECT_EQ(path.front(), a);
+  EXPECT_EQ(path.back(), b);
+  EXPECT_EQ(assist_.LiveWire(a, a).size(), 1);
+}
+
 TEST_F(EdgeAssistTest, IsothermsAreCentredOnThePixelEdge)
 {
   // All isotherms of a sharp step lie between the centres of pixels 31 and 32, i.e. around the
