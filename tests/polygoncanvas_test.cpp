@@ -1457,6 +1457,64 @@ TEST_F(PolygonCanvasTest, VertexPickToleranceIsInScreenPixels)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(47, 41));
 }
 
+TEST_F(PolygonCanvasTest, SelectedPolygonPickToleranceIsInScreenPixels)
+{
+  // POINT_SELECT_TOLERANCE (selected polygon) is 8 screen pixels at every zoom
+  canvas_->setPixmap(GrayPixmap(100, 100));
+  canvas_->SetAnnotationSet(&mock_);
+  segcore::Segment seg;
+  seg.id = 5;
+  ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{5}));
+  ON_CALL(mock_, GetSegment(segcore::SegmentId{5})).WillByDefault(testing::Return(&seg));
+  EXPECT_CALL(mock_, InsertPoint(testing::_, testing::_, testing::_)).Times(testing::AnyNumber());
+
+  struct Case
+  {
+    double zoom;
+    segcore::Point2D vertex;  // drawn at view (41, 41) and (26, 26)
+    QPoint view;
+  };
+  for (const Case& c :
+       {Case{4.0, {10.25, 10.25}, QPoint(41, 41)}, Case{2.5, {10.4, 10.4}, QPoint(26, 26)}})
+  {
+    canvas_->SetZoom(c.zoom);
+    seg.points = {c.vertex, {60, 10}, {60, 60}, {10, 60}};
+    // 7 screen pixels away removes the vertex, 9 pixels away does not
+    EXPECT_CALL(mock_, RemovePoint(segcore::SegmentId{5}, 0)).Times(1);
+    QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, c.view + QPoint(7, 0));
+    testing::Mock::VerifyAndClearExpectations(&mock_);
+    EXPECT_CALL(mock_, RemovePoint(testing::_, testing::_)).Times(0);
+    EXPECT_CALL(mock_, InsertPoint(testing::_, testing::_, testing::_)).Times(testing::AnyNumber());
+    QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, c.view + QPoint(9, 0));
+    testing::Mock::VerifyAndClearExpectations(&mock_);
+    EXPECT_CALL(mock_, InsertPoint(testing::_, testing::_, testing::_)).Times(testing::AnyNumber());
+  }
+}
+
+TEST_F(PolygonCanvasTest, DragOutsideWidgetClampsToImageEdges)
+{
+  canvas_->setPixmap(GrayPixmap(100, 50));
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetZoom(2.0);
+  segcore::Segment seg;
+  seg.id = 5;
+  seg.points = {{10.25, 10.25}, {60, 10}, {60, 40}, {10, 40}};
+  ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{5}));
+  ON_CALL(mock_, GetSegment(segcore::SegmentId{5})).WillByDefault(testing::Return(&seg));
+
+  // Beyond the right/bottom border: the image edge (w, h); beyond the left/top: 0
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{5}, 0, segcore::Point2D{100, 50}));
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(21, 21));
+  QTest::mouseMove(canvas_, QPoint(500, 600));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(500, 600));
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+
+  EXPECT_CALL(mock_, MovePoint(segcore::SegmentId{5}, 0, segcore::Point2D{0, 0}));
+  QTest::mousePress(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(21, 21));
+  QTest::mouseMove(canvas_, QPoint(-40, -30));
+  QTest::mouseRelease(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(-40, -30));
+}
+
 TEST_F(PolygonCanvasTest, SelectPolygonUsesSubPixelHitTest)
 {
   canvas_->setPixmap(GrayPixmap(100, 100));
@@ -1692,6 +1750,24 @@ TEST(PolygonCanvasEdgeAssistTest, LiveWireSplicesPathBetweenExactSubPixelClicks)
     EXPECT_TRUE(IsPixelCentre(ip->points[i].x)) << i << ": " << ip->points[i].x;
     EXPECT_NEAR(ip->points[i].x, 32.0, 0.5);
   }
+}
+
+TEST(PolygonCanvasEdgeAssistTest, FitKeepsImageBorderPolygonUnchanged)
+{
+  PolygonCanvas canvas;
+  canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
+  canvas.setPixmap(StepPixmap());
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  // Vertices on the image border (pixel-edge convention: 0 and w/h), one sub-pixel
+  set.AddSegment(0, {{0, 0}, {31.75, 0}, {64, 0}, {64, 48}, {0, 48}});
+  const PolygonCanvas::FitProposal proposal = canvas.ComputeFitProposal(false, false);
+  ASSERT_EQ(proposal.after.size(), 1u);
+  for (const auto& v : proposal.before[0])
+    EXPECT_NE(std::find(proposal.after[0].begin(), proposal.after[0].end(), v),
+              proposal.after[0].end())
+        << v.x << "," << v.y;
+  EXPECT_EQ(canvas.ApplyFitProposal(proposal), 0);
 }
 
 TEST(PolygonCanvasEdgeAssistTest, LiveWireCommitKeepsVerticesAndTracesClosingEdge)
