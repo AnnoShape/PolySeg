@@ -183,6 +183,19 @@ TEST(NormalizedFormatConventionTest, SubPixelPositionsAreNotRoundedOnSave)
             "0 0.032031 0.086458 0.314063 0.083333 0.156641 0.833333\n");
 }
 
+TEST(NormalizedFormatConventionTest, NegativeZeroIsWrittenAsZero)
+{
+  // -0.0 and values that round to zero from below are written as 0.000000 (integer pixels of
+  // earlier versions never produced -0.000000)
+  const auto seg = MakeSegment({{-0.0, -1e-7 * 240}, {-0.0001, 10}, {160, -0.0}});
+  EXPECT_EQ(SegmentsToNormalizedFormat({seg}, 320, 240),
+            "0 0.000000 0.000000 0.000000 0.041667 0.500000 0.000000\n");
+  EXPECT_EQ(SegmentsToNormalizedBoxes({seg}, 320, 240), "0 0.250000 0.020833 0.500000 0.041667\n");
+  // A real negative value keeps its sign
+  EXPECT_EQ(SegmentsToNormalizedFormat({MakeSegment({{-3.2, 0}, {10, 0}, {10, 10}})}, 320, 240),
+            "0 -0.010000 0.000000 0.031250 0.000000 0.031250 0.041667\n");
+}
+
 TEST(NormalizedFormatConventionTest, LoadDoesNotQuantizeToPixels)
 {
   auto segs = NormalizedFormatToSegments("3 0.100001 0.5 0.999999 0.25 1.0 1.0\n", 320, 240);
