@@ -3,6 +3,7 @@
 
 #include "settingstabbase.h"
 
+#include <QList>
 #include <QMap>
 #include <QString>
 
@@ -12,6 +13,8 @@ class AIModelSettingsTab;
 }
 
 class ProjectConfig;
+struct ModelVersion;
+struct PluginConfig;
 
 /**
  * @brief AI/Model settings tab for plugin configuration and model version tracking
@@ -71,7 +74,8 @@ class AIModelSettingsTab : public BaseSettingsTab
   void OnRemoveModelVersion();
 
  private:
-  void PopulatePluginSettingsTable();
+  void PopulatePluginSettingsTable(const PluginConfig& plugin);
+  void PopulateModelTable(const QList<ModelVersion>& models);
   QMap<QString, QString> GetPluginSettingsFromTable() const;
 
   Ui::AIModelSettingsTab* ui_;

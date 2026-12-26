@@ -11,6 +11,7 @@
 #include <new>
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -42,6 +43,7 @@
 #include "aimodelsettingstab.h"
 #include "edgeassistdialogs.h"
 #include "importexportsettingstab.h"
+#include "mainwindow.h"
 #include "metadataimportsettingsdialog.h"
 #include "modelcomparisondialog.h"
 #include "modelregistrationdialog.h"
@@ -265,6 +267,20 @@ TEST(AIModelSettingsTabTest, LoadShowsConfigValues)
   EXPECT_EQ(Child<QSlider>(&tab, "test_ratio_slider_")->value(), 14);
 }
 
+TEST(AIModelSettingsTabTest, LoadShowsGivenConfigNotBoundOne)
+{
+  ProjectConfig bound;
+  AIModelSettingsTab tab(bound, "/tmp/project");
+  tab.LoadFromConfig(MakeNonDefaultConfig());
+
+  auto* settings = Child<QTableWidget>(&tab, "plugin_settings_table_");
+  ASSERT_EQ(settings->rowCount(), 2);
+  EXPECT_EQ(settings->item(0, 0)->text(), "confidence");
+  auto* models = Child<QTableWidget>(&tab, "model_versions_table_");
+  ASSERT_EQ(models->rowCount(), 2);
+  EXPECT_EQ(models->item(1, 0)->text(), "model_v2");
+}
+
 TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -366,6 +382,41 @@ TEST(ShortcutsSettingsTabTest, SaveAndLoadRoundTripThroughSettings)
   EXPECT_EQ(second.GetShortcuts().size(), first.GetShortcuts().size());
 
   QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+}
+
+TEST(MainWindowShortcutsTest, FreshSettingsApplyEveryDefault)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+
+  QStringList bound;
+  for (const QAction* action : window.findChildren<QAction*>())
+  {
+    bound << action->shortcut().toString();
+  }
+  const QMap<QString, QString> defaults = ShortcutsSettingsTab::DefaultShortcuts();
+  for (auto it = defaults.begin(); it != defaults.end(); ++it)
+  {
+    if (it.value().isEmpty()) continue;
+    EXPECT_TRUE(bound.contains(QKeySequence(it.value()).toString()))
+        << it.key().toStdString() << " lacks its default " << it.value().toStdString();
+  }
+}
+
+TEST(MainWindowShortcutsTest, StoredShortcutsWinOverDefaults)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  QSettings("PolySeg", "PolySeg").setValue("Shortcuts/Save", "Ctrl+Shift+S");
+  MainWindow window(nullptr, false);
+
+  auto* save = Child<QAction>(&window, "actionSave");
+  EXPECT_EQ(save->shortcut(), QKeySequence("Ctrl+Shift+S"));
+  // Actions without a stored value still get their default.
+  auto* open = Child<QAction>(&window, "actionOpenProject");
+  EXPECT_EQ(open->shortcut(),
+            QKeySequence(ShortcutsSettingsTab::DefaultShortcuts().value("Open Project")));
+
+  QSettings("PolySeg", "PolySeg").clear();
 }
 
 // ---------------------------------------------------------------------------
