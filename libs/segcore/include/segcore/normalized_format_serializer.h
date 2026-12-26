@@ -19,6 +19,12 @@ constexpr int kDefaultNormalizedPrecision = 6;
 constexpr int kMinNormalizedPrecision = 3;
 constexpr int kMaxNormalizedPrecision = 10;
 
+// Largest accepted magnitude of a pixel coordinate read from normalized
+// values. Far beyond any real image, yet small enough that the conversion to
+// int is defined and later int arithmetic on vertices (drawing offsets, areas)
+// cannot overflow. Lines with a coordinate beyond it are skipped.
+constexpr int kMaxPixelCoordinate = 1 << 20;
+
 // The single clamping rule for every precision value (serializer, project
 // file, settings).
 int ClampNormalizedPrecision(int precision);
