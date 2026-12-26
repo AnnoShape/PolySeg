@@ -34,6 +34,28 @@
 // Both files use the normalized format `class_id x1 y1 x2 y2 ...` (one polygon
 // per line, coordinates in [0, 1]); see segcore/normalized_format_serializer.h.
 //
+// Review state ("reviewed, empty", PS-002). The existence of the .txt file,
+// not its content, says whether an image was reviewed:
+//   no .txt                       untouched (kUntouched): never saved, never
+//                                 approved; Next/Previous Unlabeled stop here,
+//                                 batch detection processes it;
+//   .txt with no polygon lines    reviewed, no objects (kReviewedEmpty): a
+//                                 negative example; counts as labeled and
+//                                 approved, batch detection skips it;
+//   .txt with polygon lines       annotated (kAnnotated).
+// An empty file is zero lines of the normalized format, so the format itself
+// is unchanged. Whitespace-only lines count as no polygons.
+//
+// Writing rule (SaveKind):
+//   kExplicit  (Save, Approve): always writes the file, so saving an image
+//              without polygons writes an empty .txt and marks it reviewed;
+//   kAutoSave  (every edit, navigation): writes polygons as usual; without
+//              polygons it truncates an existing .txt to empty (deleting the
+//              last polygon keeps the image reviewed) and creates nothing when
+//              there is no .txt (an untouched image stays untouched).
+// No write ever deletes a label file; an image only returns to untouched when
+// its .txt is removed outside the editor.
+//
 // Legacy .meta names: before PS-015 the AI review derived .meta names from
 // QFileInfo::baseName() ("a.b.png" -> "a.meta"). Such a file is still read,
 // approved and rejected when the new name does not exist and the legacy name
@@ -51,10 +73,31 @@ class LabelStore
     kFailed     // reading .meta or writing .txt failed; both files are unchanged
   };
 
+  // Review state of one image; see the class comment.
+  enum class LabelState
+  {
+    kUntouched,
+    kReviewedEmpty,
+    kAnnotated
+  };
+
+  // Who asks for a write; decides what an empty polygon list does (see the
+  // class comment).
+  enum class SaveKind
+  {
+    kAutoSave,
+    kExplicit
+  };
+
   // Aggregates computed by ComputeStatistics().
   struct Statistics
   {
+    // Images with a label file (annotated or reviewed empty); always equal to
+    // CountLabeled().
     int labeled_images = 0;
+    // Subset of labeled_images whose label file holds no polygon.
+    int empty_images = 0;
+    // Images without a label file.
     int unlabeled_images = 0;
     QMap<int, int> class_polygon_counts;
     QMap<int, QSet<QString>> class_image_counts;
@@ -75,24 +118,29 @@ class LabelStore
   // Approved label (.txt).
   QString LabelPath(const QString& image) const;
   QString RelativeLabelPath(const QString& image) const;
+  // True when the image was reviewed, i.e. its .txt exists (even if empty).
   bool HasLabel(const QString& image) const;
+  LabelState GetLabelState(const QString& image) const;
 
   // Raw label text; empty when the file is missing or cannot be read.
   std::string ReadLabelText(const QString& image) const;
   // Writes the label text atomically (see atomicfile.h): readers never see a
-  // truncated file and a failed write keeps the previous label. Empty text
-  // deletes the label file (an image without polygons has no label file);
-  // otherwise the labels directory is created on demand. Returns false on
-  // failure; `error`, when given, receives the reason.
+  // truncated file and a failed write keeps the previous label. The labels
+  // directory is created on demand. Empty text follows the writing rule of
+  // the class comment: kExplicit writes an empty file, kAutoSave empties an
+  // existing file and otherwise touches nothing. Returns false on failure;
+  // `error`, when given, receives the reason.
   bool WriteLabelText(const QString& image, const std::string& text,
-                      QString* error = nullptr) const;
+                      SaveKind kind = SaveKind::kAutoSave, QString* error = nullptr) const;
 
   // Parsed labels in pixel coordinates of a `width` x `height` image. Returns
-  // std::nullopt when there is no label file or it is empty.
+  // std::nullopt when there is no label file or it is empty (use
+  // GetLabelState() to tell the two apart).
   std::optional<std::vector<segcore::Segment>> ReadLabels(const QString& image, int width,
                                                           int height) const;
   bool WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
-                   int height, QString* error = nullptr) const;
+                   int height, SaveKind kind = SaveKind::kAutoSave,
+                   QString* error = nullptr) const;
 
   // AI detections awaiting review (.meta). MetaPath() is where new detections
   // are written; ReadableMetaPath() is the file that holds the detections of
@@ -102,8 +150,8 @@ class LabelStore
   QString ReadableMetaPath(const QString& image) const;
   bool HasMeta(const QString& image) const;
   bool HasApprovedLabel(const QString& image) const;
-  // An image is unreviewed until it has an approved label, whether or not AI
-  // detections are waiting in a .meta file.
+  // An image is unreviewed until it has an approved label (an empty .txt
+  // counts), whether or not AI detections are waiting in a .meta file.
   bool IsUnreviewed(const QString& image) const;
 
   // Replaces the approved label with the content of the .meta file. The .txt is
