@@ -1,13 +1,43 @@
 #include "projectsettingstab.h"
 
 #include <QColorDialog>
+#include <QEvent>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QInputDialog>
+#include <QLabel>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QPixmap>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QToolTip>
+#include <QVBoxLayout>
 
+#include "classguidelines.h"
+#include "classguidelinewindow.h"
 #include "projectconfig.h"
 #include "ui_projectsettingstab.h"
+
+namespace
+{
+
+constexpr int kThumbnailSize = 96;
+
+// Configured key of the guideline window (Shortcuts settings, default F2).
+QString GuidelineShortcutText()
+{
+  QSettings settings("PolySeg", "PolySeg");
+  return settings.value("Shortcuts/Class Guideline", "F2").toString();
+}
+
+}  // namespace
 
 ProjectSettingsTab::ProjectSettingsTab(ProjectConfig& config, const QString& project_dir,
                                        QWidget* parent)
@@ -33,6 +63,8 @@ ProjectSettingsTab::ProjectSettingsTab(ProjectConfig& config, const QString& pro
           &ProjectSettingsTab::OnBrowseImagesFolder);
   connect(ui_->browse_labels_button_, &QPushButton::clicked, this,
           &ProjectSettingsTab::OnBrowseLabelsFolder);
+
+  SetupGuidelineGroup();
 }
 
 ProjectSettingsTab::~ProjectSettingsTab()
@@ -71,6 +103,7 @@ void ProjectSettingsTab::LoadFromConfig(const ProjectConfig& config)
     ui_->classes_table_->setItem(i, 2, color_item);
   }
   ui_->classes_table_->resizeColumnToContents(0);
+  RefreshGuideline();
 
   // Custom folder paths (using defaults for now)
   ui_->images_folder_edit_->setText("images");
@@ -211,4 +244,237 @@ void ProjectSettingsTab::OnBrowseLabelsFolder()
   QString dir = QFileDialog::getExistingDirectory(this, "Select Labels Folder");
   if (!dir.isEmpty())
     ui_->labels_folder_edit_->setText(dir);
+}
+
+void ProjectSettingsTab::SetupGuidelineGroup()
+{
+  guideline_group_ = new QGroupBox("Class Guideline", this);
+  auto* layout = new QVBoxLayout(guideline_group_);
+
+  auto* info = new QLabel(
+      QString("Describe what counts as the selected class and where its boundary is. Up to %1 "
+              "example images are copied into the project's %2/ folder. Press %3 while "
+              "annotating to show the guideline of the current class; hover a class name "
+              "above to preview it.")
+          .arg(classguidelines::kMaxExampleImages)
+          .arg(classguidelines::kGuidelinesFolder)
+          .arg(GuidelineShortcutText()),
+      guideline_group_);
+  info->setTextFormat(Qt::PlainText);
+  info->setStyleSheet("color: gray; font-size: 10px;");
+  info->setWordWrap(true);
+  layout->addWidget(info);
+
+  description_edit_ = new QPlainTextEdit(guideline_group_);
+  description_edit_->setObjectName("guideline_description_edit_");
+  description_edit_->setPlaceholderText("Definition of the class, boundary rules, exceptions...");
+  description_edit_->setMaximumHeight(100);
+  layout->addWidget(description_edit_);
+
+  example_list_ = new QListWidget(guideline_group_);
+  example_list_->setObjectName("guideline_example_list_");
+  example_list_->setViewMode(QListView::IconMode);
+  example_list_->setIconSize(QSize(kThumbnailSize, kThumbnailSize));
+  example_list_->setResizeMode(QListView::Adjust);
+  example_list_->setMovement(QListView::Static);
+  example_list_->setFixedHeight(kThumbnailSize + 40);
+  layout->addWidget(example_list_);
+
+  auto* buttons = new QHBoxLayout();
+  buttons->addStretch();
+  add_example_button_ = new QPushButton("Add Images...", guideline_group_);
+  remove_example_button_ = new QPushButton("Remove Image", guideline_group_);
+  add_example_button_->setObjectName("guideline_add_button_");
+  remove_example_button_->setObjectName("guideline_remove_button_");
+  buttons->addWidget(add_example_button_);
+  buttons->addWidget(remove_example_button_);
+  layout->addLayout(buttons);
+
+  ui_->content_layout_->insertWidget(ui_->content_layout_->indexOf(ui_->classes_group_) + 1,
+                                     guideline_group_);
+
+  // Class name tooltips are built on hover: they decode the example images.
+  ui_->classes_table_->viewport()->installEventFilter(this);
+  connect(ui_->classes_table_, &QTableWidget::itemSelectionChanged, this,
+          &ProjectSettingsTab::OnClassRowChanged);
+  connect(description_edit_, &QPlainTextEdit::textChanged, this,
+          [this]() { SetGuidelineDescription(description_edit_->toPlainText()); });
+  connect(add_example_button_, &QPushButton::clicked, this,
+          &ProjectSettingsTab::OnAddExampleImages);
+  connect(remove_example_button_, &QPushButton::clicked, this,
+          &ProjectSettingsTab::OnRemoveExampleImage);
+  connect(example_list_, &QListWidget::itemSelectionChanged, this,
+          [this]()
+          {
+            remove_example_button_->setEnabled(SelectedClass() != nullptr &&
+                                               example_list_->currentRow() >= 0);
+          });
+
+  RefreshGuideline();
+}
+
+QString ProjectSettingsTab::ClassTooltip(int row) const
+{
+  const auto& classes = config_.GetClasses();
+  if (row < 0 || row >= classes.size())
+    return {};
+  return ClassGuidelineWindow::TooltipHtml(config_, project_dir_, classes[row].id);
+}
+
+bool ProjectSettingsTab::eventFilter(QObject* obj, QEvent* event)
+{
+  if (event->type() == QEvent::ToolTip && obj == ui_->classes_table_->viewport())
+  {
+    auto* help = static_cast<QHelpEvent*>(event);
+    const QModelIndex index = ui_->classes_table_->indexAt(help->pos());
+    if (index.isValid() && index.column() == 1)
+    {
+      QToolTip::showText(help->globalPos(), ClassTooltip(index.row()),
+                         ui_->classes_table_->viewport(), ui_->classes_table_->visualRect(index));
+      return true;
+    }
+  }
+  return BaseSettingsTab::eventFilter(obj, event);
+}
+
+ProjectClass* ProjectSettingsTab::SelectedClass()
+{
+  const int row = ui_->classes_table_->currentRow();
+  const auto& classes = config_.GetClasses();
+  if (row < 0 || row >= classes.size())
+    return nullptr;
+  return config_.GetClass(classes[row].id);
+}
+
+void ProjectSettingsTab::SelectClassRow(int row)
+{
+  ui_->classes_table_->selectRow(row);
+  ui_->classes_table_->setCurrentCell(row, 1);
+  RefreshGuideline();
+}
+
+void ProjectSettingsTab::OnClassRowChanged()
+{
+  RefreshGuideline();
+}
+
+void ProjectSettingsTab::RefreshGuideline()
+{
+  if (guideline_group_ == nullptr)
+    return;
+
+  const ProjectClass* pc = SelectedClass();
+  guideline_group_->setTitle(pc ? "Class Guideline: " + pc->name : "Class Guideline");
+
+  {
+    // Loading the text must not write it back into the config.
+    const QSignalBlocker blocker(description_edit_);
+    description_edit_->setPlainText(pc ? pc->description : QString());
+  }
+  description_edit_->setEnabled(pc != nullptr);
+
+  example_list_->clear();
+  if (pc != nullptr)
+  {
+    for (const QString& relative : pc->example_images)
+    {
+      const QString path = classguidelines::ResolveExampleImage(project_dir_, relative);
+      auto* item = new QListWidgetItem(QFileInfo(relative).fileName(), example_list_);
+      // Rich text with the path escaped: a hand-edited entry must not inject markup.
+      item->setToolTip("<p>" + relative.toHtmlEscaped() +
+                       (path.isEmpty() ? " (missing or outside the project)" : "") + "</p>");
+      // Decoded at thumbnail size: the full-size file (up to 50 MB) is never loaded here
+      const QImage thumbnail =
+          ClassGuidelineWindow::ReadScaledImage(path, kThumbnailSize, kThumbnailSize);
+      if (!thumbnail.isNull())
+      {
+        item->setIcon(QIcon(QPixmap::fromImage(thumbnail)));
+      }
+    }
+  }
+
+  // Images can only be copied into a project that exists on disk.
+  add_example_button_->setEnabled(pc != nullptr && !project_dir_.isEmpty() &&
+                                  pc->example_images.size() < classguidelines::kMaxExampleImages);
+  remove_example_button_->setEnabled(pc != nullptr && example_list_->currentRow() >= 0);
+}
+
+void ProjectSettingsTab::SetGuidelineDescription(const QString& description)
+{
+  ProjectClass* pc = SelectedClass();
+  if (pc == nullptr || pc->description == description)
+    return;
+  pc->description = description;
+}
+
+QStringList ProjectSettingsTab::AddExampleImages(const QStringList& paths)
+{
+  QStringList errors;
+  ProjectClass* pc = SelectedClass();
+  if (pc == nullptr || project_dir_.isEmpty())
+  {
+    errors.append("Select a class of a saved project first.");
+    return errors;
+  }
+
+  for (const QString& path : paths)
+  {
+    if (pc->example_images.size() >= classguidelines::kMaxExampleImages)
+    {
+      errors.append(QString("Limit of %1 example images reached; %2 not added.")
+                        .arg(classguidelines::kMaxExampleImages)
+                        .arg(QFileInfo(path).fileName()));
+      continue;
+    }
+    QString relative;
+    QString error;
+    if (!classguidelines::ImportExampleImage(project_dir_, pc->id, path, &relative, &error))
+    {
+      errors.append(error);
+      continue;
+    }
+    if (!pc->example_images.contains(relative))
+      pc->example_images.append(relative);
+  }
+
+  // Only the guideline widgets: LoadFromConfig would reset unsaved edits in
+  // the other fields of this tab.
+  RefreshGuideline();
+  return errors;
+}
+
+void ProjectSettingsTab::RemoveExampleImage(int index)
+{
+  ProjectClass* pc = SelectedClass();
+  if (pc == nullptr || index < 0 || index >= pc->example_images.size())
+    return;
+  // Only the reference is removed. The copied file stays in the project folder:
+  // the dialog can still be cancelled, and the image may be a project image
+  // that was referenced in place.
+  pc->example_images.removeAt(index);
+  RefreshGuideline();
+}
+
+void ProjectSettingsTab::OnAddExampleImages()
+{
+  const QStringList paths =
+      QFileDialog::getOpenFileNames(this, "Add Example Images", QString(),
+                                    "Images (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp)");
+  if (paths.isEmpty())
+    return;
+
+  const QStringList errors = AddExampleImages(paths);
+  if (!errors.isEmpty())
+  {
+    // Plain text: the messages contain file names.
+    QMessageBox box(QMessageBox::Warning, "Add Example Images", errors.join("\n"), QMessageBox::Ok,
+                    this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+  }
+}
+
+void ProjectSettingsTab::OnRemoveExampleImage()
+{
+  RemoveExampleImage(example_list_->currentRow());
 }

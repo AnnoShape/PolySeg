@@ -19,6 +19,7 @@ class QLabel;
 QT_END_NAMESPACE
 
 class AIPluginManager;
+class ClassGuidelineWindow;
 
 class MainWindow : public QMainWindow
 {
@@ -39,6 +40,10 @@ class MainWindow : public QMainWindow
   const QStringList& ImageList() const { return image_list_; }
   const QString& CurrentImagePath() const { return current_image_path_; }
   const AIPluginManager* PluginManager() const { return ai_plugin_manager_; }
+  const ClassGuidelineWindow* GuidelineWindow() const { return guideline_window_; }
+  int CurrentClassId() const { return current_class_id_; }
+  // Rich text guideline of the current class (status bar class field tooltip).
+  QString ClassGuidelineTooltip() const;
 
  public slots:
   void Load();
@@ -90,6 +95,9 @@ class MainWindow : public QMainWindow
 
   // Settings
   void ShowProjectSettings();
+  // Takes edits from a settings dialog: saves the project file (false when there is none or
+  // the write failed), keeps the current class only if it still exists, refreshes the UI.
+  bool ApplyProjectConfigEdits(const ProjectConfig& config);
   void PromptModelRegistration();
   void RegisterModelManually();
 
@@ -105,6 +113,9 @@ class MainWindow : public QMainWindow
   void Redo();
   void CopyPolygon();
   void PastePolygon();
+
+  // Class guideline window (F2): shows/hides the guideline of the current class
+  void ToggleClassGuideline();
 
   // Help
   void ShowKeyboardShortcuts();
@@ -140,6 +151,9 @@ class MainWindow : public QMainWindow
   // so that it can never point at a stale project.
   LabelStore Labels() const { return LabelStore(project_directory_); }
   QVector<QColor> BuildClassColorTable() const;
+  // Shows the current class in the guideline window when it is open. Called when the
+  // class or the project config changes (not on every status bar update).
+  void RefreshClassGuideline();
 
   Ui::MainWindow* ui;
   QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar
@@ -169,6 +183,9 @@ class MainWindow : public QMainWindow
 
   // AI Plugin Manager
   AIPluginManager* ai_plugin_manager_;
+
+  // Non-modal guideline window, created on first use
+  ClassGuidelineWindow* guideline_window_ = nullptr;
 
   segcore::Project project_core_;
   segcore::ArtifactId current_artifact_id_ = segcore::kInvalidArtifactId;

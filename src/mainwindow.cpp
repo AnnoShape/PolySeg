@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 
+#include <algorithm>
+
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -16,6 +18,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QIcon>
 #include <QImage>
 #include <QInputDialog>
@@ -39,12 +42,15 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTextEdit>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "aipluginmanager.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "atomicfile.h"
+#include "classguidelines.h"
+#include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -203,6 +209,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->label, &PolygonCanvas::CurrentClassChanged, this, [this](int class_id) {
     current_class_id_ = class_id;
     UpdateStatusBar();
+    RefreshClassGuideline();
   });
 
   connect(ui->actionNextImage, &QAction::triggered, this, &MainWindow::NextImage);
@@ -230,6 +237,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionKeyboardShortcuts, &QAction::triggered, this,
           &MainWindow::ShowKeyboardShortcuts);
   connect(ui->actionEditShortcuts, &QAction::triggered, this, &MainWindow::EditShortcuts);
+  connect(ui->actionShowClassGuideline, &QAction::triggered, this,
+          &MainWindow::ToggleClassGuideline);
   connect(ui->actionAbout, &QAction::triggered, this, &MainWindow::ShowAboutDialog);
 
   // Image navigation keys are routed through a single application-wide filter (see
@@ -310,6 +319,16 @@ QAction* MainWindow::NavigationActionFor(const QKeyEvent* key) const
 
 bool MainWindow::eventFilter(QObject* obj, QEvent* event)
 {
+  // The class guideline tooltip of the status bar is built on hover: it decodes the images.
+  if (obj == status_right_ && event->type() == QEvent::ToolTip)
+  {
+    const QString html = ClassGuidelineTooltip();
+    if (!html.isEmpty())
+    {
+      QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), html, status_right_);
+      return true;
+    }
+  }
   // Qt first sends ShortcutOverride to the focus widget; accepting it here suppresses the
   // QAction shortcut path so the KeyPress is delivered and handled below in exactly one place,
   // independent of which widget inside the main window currently has focus.
@@ -403,6 +422,7 @@ void MainWindow::OnClassSelected(int index)
     current_class_id_ = classes[index].id;
     ui->label->StartNewPolygon(current_class_id_, classes[index].color);
     UpdateStatusBar();
+    RefreshClassGuideline();
   }
 }
 
@@ -1140,8 +1160,8 @@ void MainWindow::CreateNewProject()
   QString projectDir = location_edit->text().trimmed();
 
   // Build the new project locally: this window keeps its own project (PS-521).
-  const projectcreator::NewProject created =
-      projectcreator::CreateProject(projectDir, projectName, project_config_);
+  const projectcreator::NewProject created = projectcreator::CreateProject(
+      projectDir, projectName, classguidelines::WithoutExampleImages(project_config_));
   if (created.status == projectcreator::Status::kAlreadyExists ||
       created.status == projectcreator::Status::kInvalidInput)
   {
@@ -1489,32 +1509,7 @@ void MainWindow::ShowProjectSettings()
 
   if (dialog.exec() == QDialog::Accepted)
   {
-    project_config_ = dialog.GetConfig();
-    const bool saved = SaveProjectConfig();
-    UpdateWindowTitle();
-    UpdateStatusBar();
-    
-    // Auto-select class after settings dialog closes
-    const auto& classes = project_config_.GetClasses();
-    if (!classes.isEmpty())
-    {
-      // If current class is valid, keep it; otherwise select first class
-      bool current_valid = false;
-      for (const auto& pc : classes)
-      {
-        if (pc.id == current_class_id_)
-        {
-          current_valid = true;
-          break;
-        }
-      }
-      
-      if (!current_valid)
-      {
-        OnClassSelected(0);  // Select first class
-      }
-    }
-    
+    const bool saved = ApplyProjectConfigEdits(dialog.GetConfig());
     if (!saved)
     {
       QMessageBox::warning(this, "Settings Not Saved",
@@ -1526,6 +1521,28 @@ void MainWindow::ShowProjectSettings()
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
+}
+
+bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
+{
+  project_config_ = config;
+  const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
+
+  // Keep the current class if it still exists, otherwise select the first one, so the
+  // canvas never keeps drawing with the id of a deleted class.
+  const auto& classes = project_config_.GetClasses();
+  const bool current_valid =
+      std::any_of(classes.begin(), classes.end(),
+                  [this](const ProjectClass& pc) { return pc.id == current_class_id_; });
+  if (!classes.isEmpty() && !current_valid)
+  {
+    OnClassSelected(0);
+  }
+
+  UpdateWindowTitle();
+  UpdateStatusBar();
+  RefreshClassGuideline();
+  return saved;
 }
 
 void MainWindow::FitPolygonsToEdges(bool selected_only)
@@ -1698,18 +1715,56 @@ void MainWindow::UpdateStatusBar()
     status_center_->setText("No image loaded");
   }
 
-  // Right: Class info
+  // Right: Class info (current_class_id_ is a class id, not a list position)
   const auto& classes = project_config_.GetClasses();
-  if (current_class_id_ >= 0 && current_class_id_ < classes.size())
+  int class_position = -1;
+  for (int i = 0; i < classes.size(); ++i)
   {
-    const auto& pc = classes[current_class_id_];
-    status_right_->setText(
-        QString("Class: %1 [%2/%3]").arg(pc.name).arg(current_class_id_ + 1).arg(classes.size()));
+    if (classes[i].id == current_class_id_)
+    {
+      class_position = i;
+      break;
+    }
+  }
+  if (class_position >= 0)
+  {
+    status_right_->setText(QString("Class: %1 [%2/%3]")
+                               .arg(classes[class_position].name)
+                               .arg(class_position + 1)
+                               .arg(classes.size()));
   }
   else
   {
     status_right_->setText("Select 1-9 key to activate class");
   }
+}
+
+QString MainWindow::ClassGuidelineTooltip() const
+{
+  return ClassGuidelineWindow::TooltipHtml(project_config_, project_directory_, current_class_id_);
+}
+
+void MainWindow::RefreshClassGuideline()
+{
+  if (guideline_window_ != nullptr && guideline_window_->isVisible())
+  {
+    guideline_window_->ShowClass(project_config_, project_directory_, current_class_id_);
+  }
+}
+
+void MainWindow::ToggleClassGuideline()
+{
+  if (guideline_window_ != nullptr && guideline_window_->isVisible())
+  {
+    guideline_window_->hide();
+    return;
+  }
+  if (guideline_window_ == nullptr)
+  {
+    guideline_window_ = new ClassGuidelineWindow(this);
+    guideline_window_->move(mapToGlobal(QPoint(width() - guideline_window_->width() - 20, 80)));
+  }
+  guideline_window_->ShowClass(project_config_, project_directory_, current_class_id_);
 }
 
 QString MainWindow::GetProjectStatistics() const
@@ -1966,12 +2021,15 @@ void MainWindow::ShowKeyboardShortcuts()
 <tr><td width='30%'><b>Tab</b></td><td>Next Class</td></tr>
 <tr><td><b>Shift+Tab</b></td><td>Previous Class</td></tr>
 <tr><td><b>1-9</b></td><td>Quick Select Class (first 9 classes)</td></tr>
+<tr><td><b>%GUIDELINE_KEY%</b></td><td>Show/hide the guideline of the current class</td></tr>
 </table>
 
 </body>
 </html>
 )";
 
+  html.replace("%GUIDELINE_KEY%",
+               ui->actionShowClassGuideline->shortcut().toString(QKeySequence::NativeText));
   text->setHtml(html);
   layout->addWidget(text);
 
@@ -2033,7 +2091,19 @@ void MainWindow::EditShortcuts()
     ApplyShortcuts();
   });
 
-  dialog->exec();
+  // The dialog also shows the project tabs: apply their edits like Project Settings does,
+  // otherwise class and guideline edits made here were silently lost.
+  if (dialog->exec() == QDialog::Accepted)
+  {
+    // Without an open project there is no project file to write.
+    if (!ApplyProjectConfigEdits(dialog->GetConfig()) && !project_file_path_.isEmpty())
+    {
+      QMessageBox::warning(this, "Settings Not Saved",
+                           "The settings apply to this session, but the project file could not "
+                           "be saved:\n" +
+                               last_save_error_);
+    }
+  }
   delete dialog;
 }
 
@@ -2106,6 +2176,7 @@ void MainWindow::ApplyShortcuts()
   action_map["Approve & Save"] = ui->actionApproveAnnotations;
   action_map["Reject & Clear"] = ui->actionRejectAnnotations;
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
+  action_map["Class Guideline"] = ui->actionShowClassGuideline;
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
   action_map["Livewire Edges"] = ui->actionLiveWire;
