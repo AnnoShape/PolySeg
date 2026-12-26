@@ -1,8 +1,10 @@
 #include <segcore/coco_serializer.h>
 #include <segcore/geometry.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <sstream>
 
@@ -12,13 +14,15 @@ namespace segcore
 namespace
 {
 
-// Shortest text that reads back as the same double, independent of the C
-// locale. Whole numbers print without a decimal point (100), so integer pixel
-// coordinates keep their previous output.
+// Shortest fixed-point text that reads back as the same double, independent of
+// the C locale (never exponent notation such as 1e+05). Whole numbers print
+// without a decimal point (100), so integer pixel coordinates keep their
+// previous output.
 std::string FormatNumber(double value)
 {
-  std::array<char, 32> buf{};
-  const auto result = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+  std::array<char, 400> buf{};
+  const auto result =
+      std::to_chars(buf.data(), buf.data() + buf.size(), value, std::chars_format::fixed);
   return std::string(buf.data(), result.ptr);
 }
 
@@ -27,11 +31,39 @@ std::string FormatNumber(double value)
 std::string FormatArea(double double_area)
 {
   std::string text = FormatNumber(double_area / 2.0);
-  if (text.find_first_of(".en") == std::string::npos)
+  if (text.find('.') == std::string::npos)
   {
     text += ".0";
   }
   return text;
+}
+
+// Decimals of a pixel coordinate that a 6-decimal normalized label value
+// resolves for an image dimension of `size` pixels: 6 - number of decimal
+// digits of size (320 -> 3, 3000 -> 2), at least 0. -1 (no rounding) for an
+// unknown size.
+int ResolutionDecimals(int size)
+{
+  if (size <= 0)
+  {
+    return -1;
+  }
+  int digits = 0;
+  for (int rest = size; rest > 0; rest /= 10)
+  {
+    ++digits;
+  }
+  return std::max(0, 6 - digits);
+}
+
+double RoundToDecimals(double value, int decimals)
+{
+  if (decimals < 0)
+  {
+    return value;
+  }
+  const double scale = std::pow(10.0, decimals);
+  return std::round(value * scale) / scale;
 }
 
 }  // namespace
@@ -114,16 +146,30 @@ std::string ToCocoJson(const std::vector<CocoImage>& images,
       out << (annotation_id == 1 ? "\n" : ",\n");
       out << "    {\"id\": " << annotation_id << ", \"image_id\": " << img.id
           << ", \"category_id\": " << seg.class_id << ", \"segmentation\": [[";
-      for (size_t p = 0; p < seg.points.size(); ++p)
+      // Vertices read back from a label file carry its rounding noise (238.99992
+      // for 239 at h = 240): round them to the resolution of the label file and
+      // derive bbox and area from the rounded vertices.
+      const int dx = ResolutionDecimals(img.width);
+      const int dy = ResolutionDecimals(img.height);
+      std::vector<Point2D> points;
+      points.reserve(seg.points.size());
+      for (const Point2D& p : seg.points)
+      {
+        points.push_back({RoundToDecimals(p.x, dx), RoundToDecimals(p.y, dy)});
+      }
+      for (size_t p = 0; p < points.size(); ++p)
       {
         if (p > 0)
           out << ", ";
-        out << FormatNumber(seg.points[p].x) << ", " << FormatNumber(seg.points[p].y);
+        out << FormatNumber(points[p].x) << ", " << FormatNumber(points[p].y);
       }
-      const BoundingBox box = PolygonBoundingBox(seg.points);
+      const BoundingBox box = PolygonBoundingBox(points);
+      const double double_area =
+          RoundToDecimals(PolygonDoubleArea(points), dx < 0 || dy < 0 ? -1 : dx + dy);
       out << "]], \"bbox\": [" << FormatNumber(box.x) << ", " << FormatNumber(box.y) << ", "
-          << FormatNumber(box.width) << ", " << FormatNumber(box.height)
-          << "], \"area\": " << FormatArea(PolygonDoubleArea(seg.points)) << ", \"iscrowd\": 0}";
+          << FormatNumber(RoundToDecimals(box.width, dx)) << ", "
+          << FormatNumber(RoundToDecimals(box.height, dy))
+          << "], \"area\": " << FormatArea(double_area) << ", \"iscrowd\": 0}";
       ++annotation_id;
     }
   }

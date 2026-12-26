@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <segcore/coco_serializer.h>
+#include <segcore/normalized_format_serializer.h>
 
 using namespace segcore;
 
@@ -100,6 +101,45 @@ TEST(CocoSerializerTest, SubPixelVerticesAreWrittenExactly)
   EXPECT_NE(json.find("\"bbox\": [10.25, 20.5, 19.875, 30.25]"), std::string::npos) << json;
   // 19.875 * 30.25 / 2, not truncated to whole pixels
   EXPECT_NE(json.find("\"area\": 300.609375,"), std::string::npos) << json;
+}
+
+TEST(CocoSerializerTest, LargeAreaIsNotInExponentNotation)
+{
+  CocoImage a;
+  a.id = 1;
+  a.segments = {MakeSegment(0, {{0, 0}, {1000, 0}, {1000, 100}, {0, 100}}),
+                MakeSegment(0, {{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}})};
+  const std::string json = ToCocoJson({a}, {});
+  EXPECT_NE(json.find("\"area\": 100000.0,"), std::string::npos) << json;
+  EXPECT_NE(json.find("\"area\": 1000000.0,"), std::string::npos) << json;
+  EXPECT_EQ(json.find("e+"), std::string::npos) << json;
+}
+
+// Integer vertices saved to a label file and read back (238.99992 for 239 at
+// h = 240) give the same COCO text as the integer vertices themselves.
+TEST(CocoSerializerTest, LabelFileRoundTripGivesIntegerCoordinates)
+{
+  const std::pair<int, int> sizes[] = {{320, 240}, {3000, 2000}};
+  for (const auto& [w, h] : sizes)
+  {
+    CocoImage original;
+    original.id = 1;
+    original.width = w;
+    original.height = h;
+    original.segments = {MakeSegment(0, {{0, 0}, {w - 1, 7}, {w - 1, h - 1}, {13, h - 1}}),
+                         MakeSegment(1, {{w / 3, h / 7}, {w / 2, h / 3}, {w / 5, h / 2}})};
+    CocoImage loaded = original;
+    loaded.segments =
+        NormalizedFormatToSegments(SegmentsToNormalizedFormat(original.segments, w, h), w, h);
+    ASSERT_EQ(loaded.segments.size(), 2u);
+    bool noisy = false;
+    for (size_t i = 0; i < 2; ++i)
+      noisy = noisy || loaded.segments[i].points != original.segments[i].points;
+    EXPECT_TRUE(noisy) << "the file must add rounding noise";
+    const std::string expected = ToCocoJson({original}, {});
+    EXPECT_EQ(ToCocoJson({loaded}, {}), expected) << w << "x" << h;
+    EXPECT_NE(expected.find(std::to_string(h - 1) + "]]"), std::string::npos) << expected;
+  }
 }
 
 TEST(JsonQuoteTest, EscapesSpecialCharacters)
