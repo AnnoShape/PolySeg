@@ -587,3 +587,23 @@ TEST(NonFiniteInputTest, FitPolygonReturnsInputUnchanged)
   EXPECT_TRUE(std::isnan(fitted[2].y));
   EXPECT_EQ(fitted[0], poly[0]);
 }
+
+TEST(FitPolygonTest, KeepsVerticesOutsideTheFieldExactly)
+{
+  // Image border vertices lie half a sample outside the grid (sample = image - 0.5). Fitting
+  // without snap must keep them, not move them to the clamped sample.
+  const int w = 64, h = 48;
+  auto f = BuildEdgeField(synthetic::Rectangle(w, h, 20, 15, 44, 33), w, h, 1.0f);
+  const std::vector<Point2D> poly{
+      {-0.5, -0.5}, {31.25, -0.5}, {w - 0.5, -0.5}, {w - 0.5, h - 0.5}, {-0.5, h - 0.5}};
+  FitParams fp;
+  fp.snap_vertices = false;
+  const auto fitted = FitPolygonToEdges(f, poly, fp);
+  for (const auto& v : poly)
+    EXPECT_NE(std::find(fitted.begin(), fitted.end(), v), fitted.end()) << v.x << "," << v.y;
+  for (const auto& v : fitted)
+  {
+    EXPECT_GE(v.x, -0.5);
+    EXPECT_GE(v.y, -0.5);
+  }
+}

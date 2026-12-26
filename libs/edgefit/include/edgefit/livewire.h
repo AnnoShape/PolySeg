@@ -84,8 +84,9 @@ struct FitParams
 
 // Re-traces every edge of a closed polygon along the minimum-cost path between its
 // endpoints (constrained to max_offset from the original edge) and simplifies it.
-// Original vertices are kept (unless snap_vertices) so the result is a densified
-// version of the input. A polygon with a non-finite vertex is returned unchanged.
+// Original vertices are kept exactly (unless snap_vertices), also outside the field,
+// so the result is a densified version of the input. A polygon with a non-finite vertex is returned
+// unchanged.
 std::vector<segcore::Point2D> FitPolygonToEdges(const EdgeField& field,
                                                 const std::vector<segcore::Point2D>& polygon,
                                                 const FitParams& params);

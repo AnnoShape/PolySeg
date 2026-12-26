@@ -430,6 +430,12 @@ std::vector<segcore::Point2D> FitPolygonToEdges(const EdgeField& field,
     if (a == b)
       continue;
     auto path = SimplifyDouglasPeucker(LiveWirePath(field, a, b, lw), params.simplify_tolerance);
+    // LiveWirePath clamps endpoints outside the field (e.g. image border vertices half a pixel
+    // outside the sample grid); the polygon keeps its exact vertices.
+    if (path.size() < 2)
+      path = {a, b};
+    path.front() = a;
+    path.back() = b;
     // Append all but the last point (it starts the next edge).
     for (size_t k = 0; k + 1 < path.size(); ++k)
     {
