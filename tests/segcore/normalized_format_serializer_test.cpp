@@ -146,6 +146,22 @@ TEST(YoloDeserializerTest, SkipsLineWithNonFiniteCoordinate)
   EXPECT_EQ(segs[0].id, 1u);
 }
 
+// A finite but huge coordinate used to be cast to int out of range (UB,
+// INT_MIN in practice) and then overflowed the canvas drawing arithmetic.
+TEST(YoloDeserializerTest, SkipsLineWithOutOfRangeCoordinate)
+{
+  const std::string text =
+      "0 1e308 0.2 0.3 0.4 0.5 0.6\n"
+      "0 0.1 -1e308 0.3 0.4 0.5 0.6\n"
+      "0 0.1 0.2 0.3 0.4 0.5 1e7\n"
+      "1 0.1 0.2 0.3 0.4 -0.5 1.5\n";
+  auto segs = NormalizedFormatToSegments(text, 100, 100);
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].class_id, 1);
+  EXPECT_EQ(segs[0].points[2].x, -50);
+  EXPECT_EQ(segs[0].points[2].y, 150);
+}
+
 TEST(YoloDeserializerTest, SkipsLineWithPartiallyNumericToken)
 {
   const std::string text =
