@@ -82,7 +82,7 @@ void AIModelSettingsTab::LoadFromConfig(const ProjectConfig& config)
   ui_->plugin_train_args_edit_->setText(plugin.train_args);
 
   // Populate plugin settings table
-  PopulatePluginSettingsTable();
+  PopulatePluginSettingsTable(plugin);
 
   // Dataset Splits. Copy the values: the change handlers below write into config_, which is
   // usually the same object as config. Ratios are rounded, not truncated: 0.29 * 100 is
@@ -102,12 +102,11 @@ void AIModelSettingsTab::LoadFromConfig(const ProjectConfig& config)
   UpdateSplitStatistics();
 
   // Model Versions
-  RefreshModelList();
+  PopulateModelTable(config.GetModelVersions());
 }
 
-void AIModelSettingsTab::PopulatePluginSettingsTable()
+void AIModelSettingsTab::PopulatePluginSettingsTable(const PluginConfig& plugin)
 {
-  const PluginConfig& plugin = config_.GetPluginConfig();
   ui_->plugin_settings_table_->setRowCount(0);
 
   for (auto it = plugin.settings.begin(); it != plugin.settings.end(); ++it)
@@ -174,8 +173,11 @@ void AIModelSettingsTab::SaveToConfig(ProjectConfig& config)
 
 void AIModelSettingsTab::RefreshModelList()
 {
-  // Reload model list from current config
-  const QList<ModelVersion>& models = config_.GetModelVersions();
+  PopulateModelTable(config_.GetModelVersions());
+}
+
+void AIModelSettingsTab::PopulateModelTable(const QList<ModelVersion>& models)
+{
   ui_->model_versions_table_->setRowCount(models.size());
   for (int i = 0; i < models.size(); ++i)
   {

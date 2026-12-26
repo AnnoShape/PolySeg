@@ -10,7 +10,7 @@
 ShortcutsSettingsTab::ShortcutsSettingsTab(QWidget* parent)
     : BaseSettingsTab(parent), ui_(new Ui::ShortcutsSettingsTab)
 {
-  InitializeDefaultShortcuts();
+  default_shortcuts_ = DefaultShortcuts();
   shortcuts_ = default_shortcuts_;
 
   ui_->setupUi(this);
@@ -30,44 +30,46 @@ ShortcutsSettingsTab::~ShortcutsSettingsTab()
   delete ui_;
 }
 
-void ShortcutsSettingsTab::InitializeDefaultShortcuts()
+QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
 {
-  default_shortcuts_["New Project"] = "Ctrl+N";
-  default_shortcuts_["Open Project"] = "Ctrl+O";
-  default_shortcuts_["Save"] = "Ctrl+S";
-  default_shortcuts_["Undo"] = "Ctrl+Z";
-  default_shortcuts_["Redo"] = "Ctrl+Y";
-  default_shortcuts_["Copy Polygon"] = "Ctrl+C";
-  default_shortcuts_["Paste Polygon"] = "Ctrl+V";
-  default_shortcuts_["Delete Selected"] = "Del";
-  default_shortcuts_["Zoom In"] = "Ctrl+=";
-  default_shortcuts_["Zoom Out"] = "Ctrl+-";
-  default_shortcuts_["Reset Zoom"] = "Ctrl+0";
-  default_shortcuts_["Fit to Window"] = "F";
-  default_shortcuts_["Hide Polygons"] = "H";
-  default_shortcuts_["Fill Polygons"] = "Shift+F";
-  default_shortcuts_["Outlines Only"] = "O";
-  default_shortcuts_["Current Class Only"] = "C";
-  default_shortcuts_["Next Class"] = "Tab";
-  default_shortcuts_["Previous Class"] = "Shift+Tab";
-  default_shortcuts_["Next Image"] = "Right";
-  default_shortcuts_["Previous Image"] = "Left";
-  default_shortcuts_["First Image"] = "Home";
-  default_shortcuts_["Last Image"] = "End";
-  default_shortcuts_["Next Unlabeled"] = "Ctrl+L";
-  default_shortcuts_["Previous Unlabeled"] = "Ctrl+Shift+L";
-  default_shortcuts_["Auto Detect"] = "Ctrl+D";
-  default_shortcuts_["Batch Detect"] = "Ctrl+Shift+D";
-  default_shortcuts_["Next Unreviewed"] = "Ctrl+U";
-  default_shortcuts_["Approve & Save"] = "Ctrl+Return";
-  default_shortcuts_["Reject & Clear"] = "Ctrl+Backspace";
-  default_shortcuts_["Keyboard Shortcuts"] = "F1";
-  default_shortcuts_["Class Guideline"] = "F2";
-  default_shortcuts_["Show Isotherms"] = "Ctrl+I";
-  default_shortcuts_["Snap to Thermal Edge"] = "Ctrl+G";
-  default_shortcuts_["Livewire Edges"] = "Ctrl+W";
-  default_shortcuts_["Fit Polygon to Edges"] = "Ctrl+Shift+F";
-  default_shortcuts_["Fit All Polygons to Edges"] = "";
+  QMap<QString, QString> defaults;
+  defaults["New Project"] = "Ctrl+N";
+  defaults["Open Project"] = "Ctrl+O";
+  defaults["Save"] = "Ctrl+S";
+  defaults["Undo"] = "Ctrl+Z";
+  defaults["Redo"] = "Ctrl+Y";
+  defaults["Copy Polygon"] = "Ctrl+C";
+  defaults["Paste Polygon"] = "Ctrl+V";
+  defaults["Delete Selected"] = "Del";
+  defaults["Zoom In"] = "Ctrl+=";
+  defaults["Zoom Out"] = "Ctrl+-";
+  defaults["Reset Zoom"] = "Ctrl+0";
+  defaults["Fit to Window"] = "F";
+  defaults["Hide Polygons"] = "H";
+  defaults["Fill Polygons"] = "Shift+F";
+  defaults["Outlines Only"] = "O";
+  defaults["Current Class Only"] = "C";
+  defaults["Next Class"] = "Tab";
+  defaults["Previous Class"] = "Shift+Tab";
+  defaults["Next Image"] = "Right";
+  defaults["Previous Image"] = "Left";
+  defaults["First Image"] = "Home";
+  defaults["Last Image"] = "End";
+  defaults["Next Unlabeled"] = "Ctrl+L";
+  defaults["Previous Unlabeled"] = "Ctrl+Shift+L";
+  defaults["Auto Detect"] = "Ctrl+D";
+  defaults["Batch Detect"] = "Ctrl+Shift+D";
+  defaults["Next Unreviewed"] = "Ctrl+U";
+  defaults["Approve & Save"] = "Ctrl+Return";
+  defaults["Reject & Clear"] = "Ctrl+Backspace";
+  defaults["Keyboard Shortcuts"] = "F1";
+  defaults["Show Isotherms"] = "Ctrl+I";
+  defaults["Snap to Thermal Edge"] = "Ctrl+G";
+  defaults["Livewire Edges"] = "Ctrl+W";
+  defaults["Fit Polygon to Edges"] = "Ctrl+Shift+F";
+  defaults["Fit All Polygons to Edges"] = "";
+  defaults["Class Guideline"] = "F2";
+  return defaults;
 }
 
 void ShortcutsSettingsTab::LoadShortcuts()

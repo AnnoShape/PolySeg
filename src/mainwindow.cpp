@@ -61,6 +61,7 @@
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "settingsdialog.h"
+#include "shortcutssettingstab.h"
 #include "navigationkeys.h"
 #include "unlabeledsearch.h"
 #include "viewfiltersummary.h"
@@ -2109,21 +2110,16 @@ void MainWindow::EditShortcuts()
 
 void MainWindow::LoadShortcuts()
 {
+  // Start from the defaults so a fresh install, and actions added after the user last saved
+  // shortcuts, get their keys; stored user shortcuts win.
+  shortcuts_ = ShortcutsSettingsTab::DefaultShortcuts();
+
   QSettings settings("PolySeg", "PolySeg");
   settings.beginGroup("Shortcuts");
-
-  QStringList keys = settings.allKeys();
-  if (keys.isEmpty())
-  {
-    // Use defaults - will be loaded by ShortcutsSettingsTab
-    return;
-  }
-
-  for (const QString& key : keys)
+  for (const QString& key : settings.childKeys())
   {
     shortcuts_[key] = settings.value(key).toString();
   }
-
   settings.endGroup();
 }
 

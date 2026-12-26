@@ -34,6 +34,9 @@ class ShortcutsSettingsTab : public BaseSettingsTab
   void SaveShortcuts();
   QMap<QString, QString> GetShortcuts() const { return shortcuts_; }
 
+  // Default key sequence per action name; an empty value leaves the action unbound.
+  static QMap<QString, QString> DefaultShortcuts();
+
  signals:
   void shortcutsChanged(const QMap<QString, QString>& shortcuts);
 
@@ -42,7 +45,6 @@ class ShortcutsSettingsTab : public BaseSettingsTab
   void OnResetDefaults();
 
  private:
-  void InitializeDefaultShortcuts();
   void PopulateTable();
   bool ValidateShortcut(const QString& shortcut, int current_row);
 
