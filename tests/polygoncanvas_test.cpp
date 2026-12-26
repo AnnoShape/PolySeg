@@ -866,6 +866,33 @@ TEST_F(PolygonCanvasLiveWireThrottleTest, UndoDropsStalePendingPreview)
   EXPECT_TRUE(canvas_->LiveWireClosingPreview().isEmpty());
 }
 
+TEST_F(PolygonCanvasLiveWireThrottleTest, ClickAppendsTracedPathWithoutDuplicates)
+{
+  // From a vertex on the step edge the path follows the edge before leaving it, so it has
+  // points between its ends
+  ip_.points = {{5, 5}, {35, 5}, {20, 2}};
+  const QPoint target(12, 15);
+  Move(target);
+  const QVector<QPoint> path = canvas_->LiveWirePreview();
+  ASSERT_GT(path.size(), 2);
+  ASSERT_EQ(path.front(), QPoint(20, 2));
+  ASSERT_EQ(path.back(), target);
+
+  std::vector<segcore::PointsUpdate> applied;
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, ReplacePoints(testing::_)).WillOnce(testing::SaveArg<0>(&applied));
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, target);
+
+  // The last vertex (path start) is not repeated and the clicked point is added once, at the end
+  std::vector<segcore::Point2D> expected = ip_.points;
+  for (qsizetype i = 1; i + 1 < path.size(); ++i)
+    expected.push_back({path[i].x(), path[i].y()});
+  expected.push_back({target.x(), target.y()});
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].id, segcore::SegmentId{1});
+  EXPECT_EQ(applied[0].points, expected);
+}
+
 TEST_F(PolygonCanvasLiveWireThrottleTest, NewAnnotationSetDropsPreview)
 {
   Move(QPoint(12, 16));
