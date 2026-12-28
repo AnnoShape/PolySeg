@@ -242,6 +242,7 @@ add_executable(pluginservesession_tests
     qt_test_main.cpp
     pluginservesession_test.cpp
     batchdetectcontroller_test.cpp
+    oneshotpluginsession_test.cpp
 )
 
 target_link_libraries(pluginservesession_tests PRIVATE
