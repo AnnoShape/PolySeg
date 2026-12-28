@@ -62,6 +62,9 @@ class MainWindow : public QMainWindow
   void PreviousClass();
   void SelectClassByNumber(int number);
   void AddImagesToProject();
+  // Copies `files` into the project (folder prefix, crop), rescans and reports the result.
+  // AddImagesToProject without the file dialog.
+  void AddImageFiles(const QStringList& files);
   void ImportDataAsImage();
 
   // Project Management

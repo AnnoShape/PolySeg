@@ -6,16 +6,20 @@
 
 #include <gtest/gtest.h>
 
+#include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QMessageBox>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
 #include <memory>
+#include <string>
 
 #include <segcore/annotation_set.h>
 
@@ -60,6 +64,10 @@ class MainWindowNavigationTest : public ::testing::Test
     ProjectConfig config;
     config.SetProjectName("Nav");
     config.AddClass("leg", QColor(10, 20, 30));
+    // Images added from <root>/import keep their file names (no folder prefix).
+    ImportPathConfig import_paths;
+    import_paths.base_path = root_.path() + "/import";
+    config.SetImportPathConfig(import_paths);
     ASSERT_TRUE(config.SaveToFile(dir_ + "/Nav.polyseg"));
 
     QSettings settings("PolySeg", "PolySeg");
@@ -79,12 +87,34 @@ class MainWindowNavigationTest : public ::testing::Test
   void TearDown() override { window_.reset(); }
 
   QString LabelPath(const QString& base) const { return dir_ + "/labels/" + base + ".txt"; }
-  QString Current() const { return QFileInfo(window_->CurrentImagePath()).fileName(); }
+  std::string Current() const
+  {
+    return QFileInfo(window_->CurrentImagePath()).fileName().toStdString();
+  }
 
   // Keys go to the focused canvas, so they pass the qApp filter like real input.
   void Press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
   {
     QTest::keyClick(canvas_, key, modifiers);
+  }
+
+  // Runs Add Images for `file` and confirms the result box.
+  void AddImage(const QString& file)
+  {
+    QTimer driver;
+    driver.setInterval(10);
+    QObject::connect(&driver, &QTimer::timeout,
+                     [&]()
+                     {
+                       auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                       if (box == nullptr) return;
+                       if (box->windowTitle() != "Add Images Complete")
+                         ADD_FAILURE() << "unexpected box: " << box->windowTitle().toStdString();
+                       box->done(QMessageBox::Ok);
+                     });
+    driver.start();
+    window_->AddImageFiles({file});
+    driver.stop();
   }
 
   QTemporaryDir root_;
@@ -158,4 +188,26 @@ TEST_F(MainWindowNavigationTest, SwitchingSavesPolygonInProgressOnce)
   EXPECT_EQ(changes.count(), 1);
   EXPECT_EQ(ReadFile(LabelPath("b")), saved);
   EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
+}
+
+// Adding images rescans the sorted image list; the index of the shown image must follow it,
+// otherwise Right reloads the same image (or skips one) and the status bar shows a wrong number.
+TEST_F(MainWindowNavigationTest, AddedImagesKeepTheCurrentPosition)
+{
+  Press(Qt::Key_Right);
+  ASSERT_EQ(Current(), "b.png");
+  ASSERT_TRUE(QDir().mkpath(root_.path() + "/import"));
+  QImage image(20, 10, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  ASSERT_TRUE(image.save(root_.path() + "/import/0.png"));
+
+  AddImage(root_.path() + "/import/0.png");
+  ASSERT_EQ(window_->ImageList(), (QStringList{"0.png", "a.png", "b.png", "c.png"}));
+  ASSERT_EQ(Current(), "b.png");
+
+  Press(Qt::Key_Right);
+  EXPECT_EQ(Current(), "c.png");
+  Press(Qt::Key_Left);
+  Press(Qt::Key_Left);
+  EXPECT_EQ(Current(), "a.png");
 }

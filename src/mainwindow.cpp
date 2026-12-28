@@ -504,7 +504,11 @@ void MainWindow::AddImagesToProject()
   {
     return;
   }
+  AddImageFiles(files);
+}
 
+void MainWindow::AddImageFiles(const QStringList& files)
+{
   // Copy images to project's images/ folder
   QString images_dir = project_directory_ + "/images";
   QDir dir;
@@ -1283,6 +1287,12 @@ void MainWindow::ScanProjectImages()
   filters << "*.jpg" << "*.jpeg" << "*.png" << "*.bmp";
 
   image_list_ = imagesDir.entryList(filters, QDir::Files, QDir::Name);
+  // The list is sorted by name, so images added before the shown one shift its index;
+  // navigation and the "Image i/n" status start from current_image_index_.
+  if (current_image_index_ >= 0)
+  {
+    current_image_index_ = image_list_.indexOf(QFileInfo(current_image_path_).fileName());
+  }
   project_config_.SetTotalImages(image_list_.size());
 
   // Count labeled images and build list
