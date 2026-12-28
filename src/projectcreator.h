@@ -46,6 +46,20 @@ struct NewProject
 // attempt; a failed removal is reported in `error`.
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base);
 
+// Settings a new project takes over from the project `current` (opened from
+// `old_project_dir`), the `base` for CreateProject (PS-525).
+//
+// Kept: classes with their guideline descriptions, the plugin (command,
+// interpreter, argument templates, settings), crop, import paths, export
+// options, split ratios and the edge assist parameters.
+// Reset, because they describe the old project's data: the example image
+// references of the classes (the files are not copied), the image split
+// assignments, the model versions (their files live in the old project) and
+// the split hash salt (a fresh one, so the new project gets its own split).
+// Plugin settings whose value is an absolute path inside `old_project_dir`
+// (for example a model of the old project) are dropped; other values are kept.
+ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_project_dir);
+
 }  // namespace projectcreator
 
 #endif  // PROJECTCREATOR_H

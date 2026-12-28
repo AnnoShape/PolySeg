@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QTemporaryDir>
 
 namespace
@@ -244,4 +245,166 @@ TEST(ProjectCreatorTest, FailureAfterFolderCreationRemovesTheFolder)
   EXPECT_EQ(created.status, projectcreator::Status::kCreateFailed);
   EXPECT_FALSE(created.error.isEmpty());
   EXPECT_TRUE(QDir(root.path()).isEmpty());
+}
+
+namespace
+{
+
+// Project A with settings and per-project data, opened from `directory`.
+ProjectConfig ProjectWithData(const QString& directory)
+{
+  ProjectConfig config = OpenProjectConfig(directory);
+  config.GetClass(config.GetClasses()[0].id)->description = "Lower limb";
+  config.GetClass(config.GetClasses()[0].id)->example_images = {"guidelines/class_0/a.png"};
+
+  PluginConfig plugin;
+  plugin.enabled = true;
+  plugin.command = "python3";
+  plugin.interpreter = "venv/bin/python";
+  plugin.script_path = "plugins/detector.py";
+  plugin.detect_args = "detect --model {model} --image {image}";
+  plugin.train_args = "train --data {dataset}";
+  plugin.settings["confidence"] = "0.5";
+  plugin.settings["model_path"] = directory + "/models/best.pth";
+  plugin.settings["project_root"] = directory;
+  plugin.settings["shared_model"] = "/opt/models/shared.pth";
+  plugin.settings["relative_model"] = "models/best.pth";
+  plugin.settings["sibling"] = directory + "Other/model.pth";
+  config.SetPluginConfig(plugin);
+
+  CropConfig crop;
+  crop.enabled = true;
+  crop.x = 4;
+  crop.width = 320;
+  config.SetCropConfig(crop);
+  ImportPathConfig import_paths;
+  import_paths.base_path = "/data/thermo";
+  import_paths.skip_folders = {"BMP"};
+  config.SetImportPathConfig(import_paths);
+  config.SetEdgeAssistSettings(QJsonObject{{"snap_radius", 6.5}});
+
+  SplitConfig split;
+  split.enabled = true;
+  split.target_train_ratio = 0.8;
+  split.hash_salt = "salt-of-a";
+  config.SetSplitConfig(split);
+  config.SetImageSplit("frame.png", "train");
+  ModelVersion model;
+  model.name = "v1";
+  model.path = directory + "/models/v1.pth";
+  config.AddModelVersion(model);
+  return config;
+}
+
+}  // namespace
+
+// PS-525: a new project takes over the settings of the current one.
+TEST(ProjectCreatorTemplateTest, KeepsSettings)
+{
+  const QString dir_a = "/work/ProjectA";
+  const ProjectConfig current = ProjectWithData(dir_a);
+
+  const ProjectConfig base = projectcreator::TemplateFrom(current, dir_a);
+
+  ASSERT_EQ(base.GetClasses().size(), 2);
+  EXPECT_EQ(base.GetClasses()[0].name, "leg");
+  EXPECT_EQ(base.GetClasses()[0].description, "Lower limb");
+  EXPECT_EQ(base.GetClasses()[1].color, QColor(40, 50, 60));
+  const PluginConfig& plugin = base.GetPluginConfig();
+  EXPECT_TRUE(plugin.enabled);
+  EXPECT_EQ(plugin.command, "python3");
+  EXPECT_EQ(plugin.interpreter, "venv/bin/python");
+  EXPECT_EQ(plugin.script_path, "plugins/detector.py");
+  EXPECT_EQ(plugin.detect_args, "detect --model {model} --image {image}");
+  EXPECT_EQ(plugin.train_args, "train --data {dataset}");
+  EXPECT_TRUE(base.GetCropConfig().enabled);
+  EXPECT_EQ(base.GetCropConfig().x, 4);
+  EXPECT_EQ(base.GetCropConfig().width, 320);
+  EXPECT_EQ(base.GetImportPathConfig().base_path, "/data/thermo");
+  EXPECT_EQ(base.GetImportPathConfig().skip_folders, QStringList{"BMP"});
+  EXPECT_EQ(base.GetEdgeAssistSettings(), current.GetEdgeAssistSettings());
+  EXPECT_TRUE(base.GetSplitConfig().enabled);
+  EXPECT_DOUBLE_EQ(base.GetSplitConfig().target_train_ratio, 0.8);
+}
+
+TEST(ProjectCreatorTemplateTest, DropsExampleImages)
+{
+  const ProjectConfig base =
+      projectcreator::TemplateFrom(ProjectWithData("/work/ProjectA"), "/work/ProjectA");
+
+  for (const ProjectClass& project_class : base.GetClasses())
+  {
+    EXPECT_TRUE(project_class.example_images.isEmpty()) << project_class.name.toStdString();
+  }
+}
+
+TEST(ProjectCreatorTemplateTest, ResetsImageSplitsAndModelVersions)
+{
+  const ProjectConfig base =
+      projectcreator::TemplateFrom(ProjectWithData("/work/ProjectA"), "/work/ProjectA");
+
+  EXPECT_TRUE(base.GetImageSplits().isEmpty());
+  EXPECT_TRUE(base.GetModelVersions().isEmpty());
+}
+
+TEST(ProjectCreatorTemplateTest, GeneratesFreshHashSalt)
+{
+  const ProjectConfig current = ProjectWithData("/work/ProjectA");
+
+  const ProjectConfig first = projectcreator::TemplateFrom(current, "/work/ProjectA");
+  const ProjectConfig second = projectcreator::TemplateFrom(current, "/work/ProjectA");
+
+  EXPECT_FALSE(first.GetSplitConfig().hash_salt.isEmpty());
+  EXPECT_NE(first.GetSplitConfig().hash_salt, "salt-of-a");
+  EXPECT_NE(first.GetSplitConfig().hash_salt, second.GetSplitConfig().hash_salt);
+}
+
+TEST(ProjectCreatorTemplateTest, DropsPluginSettingsInsideOldProject)
+{
+  const QString dir_a = "/work/ProjectA";
+
+  const QMap<QString, QString> settings =
+      projectcreator::TemplateFrom(ProjectWithData(dir_a), dir_a).GetPluginConfig().settings;
+
+  EXPECT_FALSE(settings.contains("model_path"));
+  EXPECT_FALSE(settings.contains("project_root"));
+  EXPECT_EQ(settings.value("confidence"), "0.5");
+  EXPECT_EQ(settings.value("shared_model"), "/opt/models/shared.pth");
+  // Relative paths resolve against the new project; a sibling folder is outside A.
+  EXPECT_EQ(settings.value("relative_model"), "models/best.pth");
+  EXPECT_EQ(settings.value("sibling"), dir_a + "Other/model.pth");
+}
+
+TEST(ProjectCreatorTemplateTest, UncleanOldProjectPathStillMatches)
+{
+  const QMap<QString, QString> settings =
+      projectcreator::TemplateFrom(ProjectWithData("/work/ProjectA"), "/work/./ProjectA/")
+          .GetPluginConfig()
+          .settings;
+
+  EXPECT_FALSE(settings.contains("model_path"));
+  EXPECT_TRUE(settings.contains("confidence"));
+}
+
+// Without an open project nothing is a path inside it.
+TEST(ProjectCreatorTemplateTest, EmptyOldProjectDirKeepsAllPluginSettings)
+{
+  const ProjectConfig current = ProjectWithData("/work/ProjectA");
+
+  const ProjectConfig base = projectcreator::TemplateFrom(current, QString());
+
+  EXPECT_EQ(base.GetPluginConfig().settings, current.GetPluginConfig().settings);
+}
+
+TEST(ProjectCreatorTemplateTest, CurrentConfigIsNotModified)
+{
+  const ProjectConfig current = ProjectWithData("/work/ProjectA");
+
+  projectcreator::TemplateFrom(current, "/work/ProjectA");
+
+  EXPECT_EQ(current.GetImageSplits().size(), 1);
+  EXPECT_EQ(current.GetModelVersions().size(), 1);
+  EXPECT_EQ(current.GetSplitConfig().hash_salt, "salt-of-a");
+  EXPECT_EQ(current.GetPluginConfig().settings.size(), 6);
+  EXPECT_EQ(current.GetClasses()[0].example_images.size(), 1);
 }

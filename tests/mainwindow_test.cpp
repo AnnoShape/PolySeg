@@ -610,6 +610,39 @@ TEST_F(MainWindowProjectStateTest, LoadedProjectAppliesItsEdgeAssistParameters)
   EXPECT_DOUBLE_EQ(canvas->GetEdgeAssist().Settings().smoothing_sigma, 1.5);
 }
 
+// PS-525: New Project starts with the edge assist parameters of this window's
+// project and without its per-project data.
+TEST_F(MainWindowProjectStateTest, NewProjectTakesSettingsButNotProjectData)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(file_a_));
+  EdgeAssistSettings project_settings;
+  project_settings.snap_radius = 6.5;
+  config.SetEdgeAssistSettings(project_settings.ProjectJson());
+  config.SetImageSplit("frame.png", "train");
+  ModelVersion model;
+  model.name = "v1";
+  model.path = dir_a_ + "/models/v1.pth";
+  config.AddModelVersion(model);
+  ASSERT_TRUE(config.SaveToFile(file_a_));
+  window_.reset();
+  window_ = std::make_unique<MainWindow>();
+  ASSERT_EQ(window_->ProjectDirectory(), dir_a_);
+
+  RunNewProject("ProjectB", root_.path(), DialogAction::kCreate);
+
+  EXPECT_EQ(message_boxes_, QStringList{"Success"});
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(root_.path() + "/ProjectB/ProjectB.polyseg"));
+  EXPECT_DOUBLE_EQ(
+      EdgeAssistSettings::ForProject(loaded.GetEdgeAssistSettings(), EdgeAssistSettings())
+          .snap_radius,
+      6.5);
+  EXPECT_TRUE(loaded.GetImageSplits().isEmpty());
+  EXPECT_TRUE(loaded.GetModelVersions().isEmpty());
+  EXPECT_NE(loaded.GetSplitConfig().hash_salt, window_->Config().GetSplitConfig().hash_salt);
+}
+
 TEST_F(MainWindowProjectStateTest, CorruptLastProjectIsNeverOverwritten)
 {
   const QString dir_c = root_.path() + "/ProjectC";
