@@ -456,7 +456,8 @@ void MainWindow::PreviousClass()
   if (count > 0)
   {
     const int current_index = ClassPositionById(classes, current_class_id_);
-    int prev = (current_index - 1 + count) % count;
+    // Without a current class (removed), Previous starts from the end of the list
+    const int prev = current_index < 0 ? count - 1 : (current_index - 1 + count) % count;
     OnClassSelected(prev);
   }
 }

@@ -599,7 +599,7 @@ TEST_F(MainWindowGuidelineTest, ProjectStatisticsFollowClassIdAfterReorder)
 }
 
 // NextClass and PreviousClass select a valid class when the current id has no class any more
-// (its position is -1).
+// (its position is -1): Next the first class, Previous the last one.
 TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentClass)
 {
   auto& config = const_cast<ProjectConfig&>(window_->Config());
@@ -613,8 +613,8 @@ TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentCla
   config.AddClass("head", Qt::yellow);  // arm, hand, head
   config.RemoveClass(2);                // hand, head; the current class id 2 is gone
   window_->PreviousClass();
-  EXPECT_EQ(window_->CurrentClassId(), 6);  // position (-1 - 1 + 2) % 2: the first class
-  EXPECT_EQ(ClassStatusLabel()->text(), "Class: hand [1/2]");
+  EXPECT_EQ(window_->CurrentClassId(), 7);  // the last class, not position (-1 - 1 + 2) % 2
+  EXPECT_EQ(ClassStatusLabel()->text(), "Class: head [2/2]");
 }
 
 TEST_F(MainWindowGuidelineTest, StatusBarTooltipShowsGuideline)
