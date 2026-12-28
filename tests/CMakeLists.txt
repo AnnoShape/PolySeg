@@ -308,3 +308,29 @@ set_tests_properties(classguidelines_ui_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
     TIMEOUT 60
 )
+
+# New Project dialog validation (PS-533). Needs a QApplication; runs offscreen.
+add_executable(newprojectdialog_tests
+    newprojectdialog_test.cpp
+)
+
+target_link_libraries(newprojectdialog_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Test
+)
+
+target_include_directories(newprojectdialog_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME newprojectdialog_unit_tests COMMAND newprojectdialog_tests)
+
+set_tests_properties(newprojectdialog_unit_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
+    TIMEOUT 60
+)

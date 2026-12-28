@@ -57,6 +57,7 @@
 #include "logger.h"
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
+#include "newprojectdialog.h"
 #include "pluginwizard.h"
 #include "importedimagename.h"
 #include "polygoncanvas.h"
@@ -1088,63 +1089,14 @@ void MainWindow::UpdateWindowTitle()
 
 void MainWindow::CreateNewProject()
 {
-  // Create custom dialog
-  QDialog dialog(this);
-  dialog.setWindowTitle("New Project");
-  dialog.setMinimumWidth(500);
-  
-  QVBoxLayout* layout = new QVBoxLayout(&dialog);
-  
-  // Project name
-  QLabel* name_label = new QLabel("Project name:");
-  QLineEdit* name_edit = new QLineEdit("MyDataset");
-  name_edit->setObjectName("projectNameEdit");
-  layout->addWidget(name_label);
-  layout->addWidget(name_edit);
-  
-  // Location
-  QLabel* location_label = new QLabel("Project location:");
-  QHBoxLayout* location_layout = new QHBoxLayout();
-  QLineEdit* location_edit = new QLineEdit();
-  location_edit->setObjectName("projectLocationEdit");
-  location_edit->setPlaceholderText("Select project location...");
-  QPushButton* browse_btn = new QPushButton("Browse...");
-  
-  connect(browse_btn, &QPushButton::clicked, [&]() {
-    const auto home = qgetenv("HOME");
-    QString dir = QFileDialog::getExistingDirectory(this, "Select Project Location", home);
-    if (!dir.isEmpty())
-    {
-      location_edit->setText(dir);
-    }
-  });
-  
-  location_layout->addWidget(location_edit);
-  location_layout->addWidget(browse_btn);
-  layout->addWidget(location_label);
-  layout->addLayout(location_layout);
-
-  // Buttons
-  layout->addSpacing(10);
-  QHBoxLayout* button_layout = new QHBoxLayout();
-  button_layout->addStretch();
-  QPushButton* create_btn = new QPushButton("Create");
-  QPushButton* cancel_btn = new QPushButton("Cancel");
-  
-  connect(create_btn, &QPushButton::clicked, &dialog, &QDialog::accept);
-  connect(cancel_btn, &QPushButton::clicked, &dialog, &QDialog::reject);
-  
-  button_layout->addWidget(create_btn);
-  button_layout->addWidget(cancel_btn);
-  layout->addLayout(button_layout);
-  
+  // Name and location are validated in the dialog (PS-533).
+  NewProjectDialog dialog(this);
   if (dialog.exec() != QDialog::Accepted)
   {
     return;
   }
-  
-  QString projectName = name_edit->text().trimmed();
-  QString projectDir = location_edit->text().trimmed();
+  const QString projectName = dialog.Name();
+  const QString projectDir = dialog.Location();
 
   // Build the new project locally: this window keeps its own project (PS-521).
   // Settings only, no per-project data (PS-525). Edge assist parameters are the ones this

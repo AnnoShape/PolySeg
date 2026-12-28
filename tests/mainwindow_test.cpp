@@ -169,6 +169,7 @@ class MainWindowProjectStateTest : public ::testing::Test
   {
     QElapsedTimer elapsed;
     elapsed.start();
+    bool submitted = false;
     QTimer driver;
     driver.setInterval(10);
     QObject::connect(&driver, &QTimer::timeout,
@@ -209,8 +210,20 @@ class MainWindowProjectStateTest : public ::testing::Test
                        auto* location_edit = dialog->findChild<QLineEdit*>("projectLocationEdit");
                        if (name_edit == nullptr || location_edit == nullptr)
                          return;  // watchdog fails
+                       if (submitted)
+                       {
+                         // Still open after Create: record the inline error and give up.
+                         for (auto* error : dialog->findChildren<QLabel*>())
+                         {
+                           if (error->objectName().endsWith("Error") && !error->isHidden())
+                             dialog_errors_ << error->text();
+                         }
+                         dialog->reject();
+                         return;
+                       }
                        name_edit->setText(name);
                        location_edit->setText(location);
+                       submitted = true;
                        dialog->accept();
                      });
     driver.start();
@@ -230,6 +243,7 @@ class MainWindowProjectStateTest : public ::testing::Test
   QByteArray label_a_bytes_;
   std::unique_ptr<MainWindow> window_;
   QStringList message_boxes_;
+  QStringList dialog_errors_;  // inline errors of a New Project dialog that stayed open
 };
 
 TEST_F(MainWindowProjectStateTest, LastProjectIsLoadedAtStartup)
@@ -292,7 +306,9 @@ TEST_F(MainWindowProjectStateTest, FailedNewProjectKeepsCurrentWindowState)
 
   RunNewProject("Existing", root_.path(), DialogAction::kCreate);
 
-  EXPECT_EQ(message_boxes_, QStringList{"Error"});
+  // PS-533: the dialog stays open with the error next to the name.
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  EXPECT_EQ(dialog_errors_, QStringList{"Project already exists!"});
   EXPECT_EQ(StateOf(*window_), before);
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
   EXPECT_TRUE(QDir(root_.path() + "/Existing").isEmpty());

@@ -22,6 +22,26 @@ enum class Status
   kCreateFailed    // a directory could not be created or the project file not written
 };
 
+// Result of CheckInput. Name and location are checked independently, so both
+// errors can be shown at once; `status` and `error` describe the first one
+// (name before location), as CreateProject reports it.
+struct InputCheck
+{
+  Status status = Status::kOk;
+  QString error;           // first error: name_error, else location_error
+  QString name_error;      // empty when the name is valid
+  QString location_error;  // empty when the location is valid
+  bool Ok() const { return status == Status::kOk; }
+};
+
+// The checks CreateProject runs before it touches the disk, so the New
+// Project dialog can show them while the user still sees the typed values:
+// a non-empty name that is one path element without leading/trailing
+// whitespace or control characters and an existing location directory
+// (kInvalidInput); when both are valid, no existing <location>/<name>
+// (kAlreadyExists, reported as name_error).
+InputCheck CheckInput(const QString& location, const QString& name);
+
 struct NewProject
 {
   Status status = Status::kInvalidInput;

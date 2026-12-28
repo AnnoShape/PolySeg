@@ -84,22 +84,39 @@ ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_proj
   return config;
 }
 
+InputCheck CheckInput(const QString& location, const QString& name)
+{
+  InputCheck check;
+  check.name_error = name.isEmpty() ? QString("Please provide a project name.") : NameError(name);
+  if (location.isEmpty())
+  {
+    check.location_error = "Please provide a project location.";
+  }
+  else if (!QFileInfo(location).isDir())
+  {
+    // No parent chain is created (and left behind): the location must exist.
+    check.location_error = "The project location does not exist:\n" + location;
+  }
+
+  if (!check.name_error.isEmpty() || !check.location_error.isEmpty())
+  {
+    check.status = Status::kInvalidInput;
+    check.error = check.name_error.isEmpty() ? check.location_error : check.name_error;
+  }
+  else if (QFileInfo::exists(QDir(location).absoluteFilePath(name)))
+  {
+    check.status = Status::kAlreadyExists;
+    check.name_error = check.error = "Project already exists!";
+  }
+  return check;
+}
+
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base)
 {
   NewProject project;
-  if (location.isEmpty() || name.isEmpty())
+  if (const InputCheck check = CheckInput(location, name); !check.Ok())
   {
-    return Failure(project, Status::kInvalidInput, "Please provide project name and location.");
-  }
-  if (const QString error = NameError(name); !error.isEmpty())
-  {
-    return Failure(project, Status::kInvalidInput, error);
-  }
-  // No parent chain is created (and left behind): the location must exist.
-  if (!QFileInfo(location).isDir())
-  {
-    return Failure(project, Status::kInvalidInput,
-                   "The project location does not exist:\n" + location);
+    return Failure(project, check.status, check.error);
   }
 
   // Absolute and clean, so that "loc/", "loc" and a relative location give the
