@@ -624,6 +624,10 @@ TEST_F(MainWindowProjectStateTest, NewProjectTakesSettingsButNotProjectData)
   model.name = "v1";
   model.path = dir_a_ + "/models/v1.pth";
   config.AddModelVersion(model);
+  PluginConfig plugin = config.GetPluginConfig();
+  plugin.settings["model_path"] = dir_a_ + "/models/best.pth";
+  plugin.settings["confidence"] = "0.5";
+  config.SetPluginConfig(plugin);
   ASSERT_TRUE(config.SaveToFile(file_a_));
   window_.reset();
   window_ = std::make_unique<MainWindow>();
@@ -641,6 +645,31 @@ TEST_F(MainWindowProjectStateTest, NewProjectTakesSettingsButNotProjectData)
   EXPECT_TRUE(loaded.GetImageSplits().isEmpty());
   EXPECT_TRUE(loaded.GetModelVersions().isEmpty());
   EXPECT_NE(loaded.GetSplitConfig().hash_salt, window_->Config().GetSplitConfig().hash_salt);
+  // The window passes its project directory: a model of project A is not taken over.
+  EXPECT_FALSE(loaded.GetPluginConfig().settings.contains("model_path"));
+  EXPECT_EQ(loaded.GetPluginConfig().settings.value("confidence"), "0.5");
+}
+
+// PS-525: a current project without an edge assist block (older project file)
+// gives the new project the user's edge assist parameters.
+TEST_F(MainWindowProjectStateTest, NewProjectFromLegacyProjectTakesUserEdgeAssistParameters)
+{
+  ASSERT_FALSE(window_->Config().HasEdgeAssistSettings());
+  EdgeAssistSettings user_settings = EdgeAssistSettings::Load();
+  user_settings.snap_radius = 7.5;
+  ASSERT_NE(EdgeAssistSettings().snap_radius, 7.5);
+  user_settings.Save();
+
+  RunNewProject("ProjectB", root_.path(), DialogAction::kCreate);
+
+  EXPECT_EQ(message_boxes_, QStringList{"Success"});
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(root_.path() + "/ProjectB/ProjectB.polyseg"));
+  ASSERT_TRUE(loaded.HasEdgeAssistSettings());
+  EXPECT_DOUBLE_EQ(
+      EdgeAssistSettings::ForProject(loaded.GetEdgeAssistSettings(), EdgeAssistSettings())
+          .snap_radius,
+      7.5);
 }
 
 TEST_F(MainWindowProjectStateTest, CorruptLastProjectIsNeverOverwritten)
