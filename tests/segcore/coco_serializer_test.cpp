@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <segcore/coco_serializer.h>
+#include <segcore/normalized_format_serializer.h>
 
 using namespace segcore;
 
@@ -86,6 +87,98 @@ TEST(CocoSerializerTest, HalfPixelAreaIsExact)
   a.id = 1;
   a.segments = {MakeSegment(0, {{0, 0}, {1, 0}, {0, 3}})};
   EXPECT_NE(ToCocoJson({a}, {}).find("\"area\": 1.5,"), std::string::npos);
+}
+
+TEST(CocoSerializerTest, SubPixelVerticesAreWrittenExactly)
+{
+  CocoImage a;
+  a.id = 1;
+  a.segments = {MakeSegment(0, {{10.25, 20.5}, {30.125, 20.5}, {10.25, 50.75}})};
+  const std::string json = ToCocoJson({a}, {});
+  EXPECT_NE(json.find("\"segmentation\": [[10.25, 20.5, 30.125, 20.5, 10.25, 50.75]]"),
+            std::string::npos)
+      << json;
+  EXPECT_NE(json.find("\"bbox\": [10.25, 20.5, 19.875, 30.25]"), std::string::npos) << json;
+  // 19.875 * 30.25 / 2, not truncated to whole pixels
+  EXPECT_NE(json.find("\"area\": 300.609375,"), std::string::npos) << json;
+}
+
+TEST(CocoSerializerTest, LargeAreaIsNotInExponentNotation)
+{
+  CocoImage a;
+  a.id = 1;
+  a.segments = {MakeSegment(0, {{0, 0}, {1000, 0}, {1000, 100}, {0, 100}}),
+                MakeSegment(0, {{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}})};
+  const std::string json = ToCocoJson({a}, {});
+  EXPECT_NE(json.find("\"area\": 100000.0,"), std::string::npos) << json;
+  EXPECT_NE(json.find("\"area\": 1000000.0,"), std::string::npos) << json;
+  EXPECT_EQ(json.find("e+"), std::string::npos) << json;
+}
+
+// Integer vertices saved to a label file and read back (238.99992 for 239 at
+// h = 240) give the same COCO text as the integer vertices themselves.
+TEST(CocoSerializerTest, LabelFileRoundTripGivesIntegerCoordinates)
+{
+  const std::pair<int, int> sizes[] = {{320, 240}, {3000, 2000}};
+  for (const auto& [w, h] : sizes)
+  {
+    CocoImage original;
+    original.id = 1;
+    original.width = w;
+    original.height = h;
+    original.segments = {MakeSegment(0, {{0, 0}, {w - 1, 7}, {w - 1, h - 1}, {13, h - 1}}),
+                         MakeSegment(1, {{w / 3, h / 7}, {w / 2, h / 3}, {w / 5, h / 2}})};
+    CocoImage loaded = original;
+    loaded.segments =
+        NormalizedFormatToSegments(SegmentsToNormalizedFormat(original.segments, w, h), w, h);
+    ASSERT_EQ(loaded.segments.size(), 2u);
+    bool noisy = false;
+    for (size_t i = 0; i < 2; ++i)
+      noisy = noisy || loaded.segments[i].points != original.segments[i].points;
+    EXPECT_TRUE(noisy) << "the file must add rounding noise";
+    const std::string expected = ToCocoJson({original}, {});
+    EXPECT_EQ(ToCocoJson({loaded}, {}), expected) << w << "x" << h;
+    EXPECT_NE(expected.find(std::to_string(h - 1) + "]]"), std::string::npos) << expected;
+  }
+}
+
+// Sub-pixel vertices are rounded to what a 6-decimal label file resolves:
+// 3 decimals for 320 x 240 (one label step is 0.00032 x 0.00024 px). bbox and
+// area are computed from the rounded vertices.
+TEST(CocoSerializerTest, SubPixelVerticesAreRoundedToLabelResolution)
+{
+  CocoImage a;
+  a.id = 1;
+  a.width = 320;
+  a.height = 240;
+  a.segments = {
+      MakeSegment(0, {{10.256789, 20.123456}, {50.5, 20.123456}, {10.256789, 60.987654}})};
+  const std::string json = ToCocoJson({a}, {});
+  EXPECT_NE(json.find("\"segmentation\": [[10.257, 20.123, 50.5, 20.123, 10.257, 60.988]]"),
+            std::string::npos)
+      << json;
+  EXPECT_NE(json.find("\"bbox\": [10.257, 20.123, 40.243, 40.865]"), std::string::npos) << json;
+  // 40.243 * 40.865 / 2
+  EXPECT_NE(json.find("\"area\": 822.2650975,"), std::string::npos) << json;
+}
+
+// 6 - ceil(log10(size)) decimals: a power of ten keeps the decimals of the
+// smaller sizes (one label step of a 1000 px side is exactly 0.001 px).
+TEST(CocoSerializerTest, PowerOfTenSizeKeepsThreeDecimals)
+{
+  const std::pair<int, std::string> cases[] = {
+      {999, "10.257"}, {1000, "10.257"}, {1001, "10.26"}, {100, "10.2568"}, {10, "10.25679"}};
+  for (const auto& [size, expected] : cases)
+  {
+    CocoImage a;
+    a.id = 1;
+    a.width = size;
+    a.height = size;
+    a.segments = {MakeSegment(0, {{10.256789, 1}, {11, 1}, {11, 2}})};
+    const std::string json = ToCocoJson({a}, {});
+    EXPECT_NE(json.find("[[" + expected + ", 1, 11, 1, 11, 2]]"), std::string::npos)
+        << size << ": " << json;
+  }
 }
 
 TEST(JsonQuoteTest, EscapesSpecialCharacters)

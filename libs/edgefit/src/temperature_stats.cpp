@@ -4,9 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <locale>
-#include <numeric>
 #include <sstream>
 
 namespace edgefit
@@ -28,6 +26,25 @@ struct Region
   size_t Index(int x, int y) const { return static_cast<size_t>(y - y0) * w + (x - x0); }
 };
 
+// Tolerance for "the pixel centre lies on the edge"; coordinates are image
+// pixels, so this is far below any meaningful distance.
+constexpr double kOnEdgeEps = 1e-9;
+
+// Smallest / largest pixel index whose centre (i + 0.5) is >= lo / <= hi,
+// clamped to [min_index, max_index] before the conversion to int (inputs may be
+// far outside the image).
+int FirstCentreAtOrAbove(double lo, int min_index, int max_index)
+{
+  return static_cast<int>(std::clamp(std::ceil(lo - 0.5), static_cast<double>(min_index),
+                                     static_cast<double>(max_index) + 1.0));
+}
+
+int LastCentreAtOrBelow(double hi, int min_index, int max_index)
+{
+  return static_cast<int>(std::clamp(std::floor(hi - 0.5), static_cast<double>(min_index) - 1.0,
+                                     static_cast<double>(max_index)));
+}
+
 // Marks the pixels of `region` covered by `polygon` (see RasterizePolygon) in `mask`.
 void RasterizeInto(const std::vector<segcore::Point2D>& polygon, const Region& region,
                    std::vector<unsigned char>& mask)
@@ -35,66 +52,84 @@ void RasterizeInto(const std::vector<segcore::Point2D>& polygon, const Region& r
   const size_t n = polygon.size();
   if (n == 0 || region.w <= 0 || region.h <= 0)
     return;
+  for (const auto& p : polygon)
+    if (!segcore::IsFinite(p))
+      return;
   const int rx1 = region.x0 + region.w - 1;
   const int ry1 = region.y0 + region.h - 1;
 
-  // Interior: even-odd scanline through pixel centres. The half-open rule
-  // (y0 <= y < y1) counts a vertex shared by two edges exactly once. Covers
-  // every pixel centre inside or on a non-horizontal edge, except on the last
-  // (largest y) row of each edge and on horizontal edges: the boundary pass adds those.
+  // Interior: even-odd scanline through pixel centres (y + 0.5). The half-open
+  // rule (y0 <= yc < y1) counts a vertex shared by two edges exactly once.
+  // Covers every pixel centre inside or on a non-horizontal edge, except on the
+  // last (largest y) row of each edge and on horizontal edges: the boundary
+  // pass adds those.
   if (n >= 3)
   {
-    int y_min = polygon[0].y;
-    int y_max = polygon[0].y;
+    double poly_y_min = polygon[0].y;
+    double poly_y_max = polygon[0].y;
     for (const auto& p : polygon)
     {
-      y_min = std::min(y_min, p.y);
-      y_max = std::max(y_max, p.y);
+      poly_y_min = std::min(poly_y_min, p.y);
+      poly_y_max = std::max(poly_y_max, p.y);
     }
-    y_min = std::max(y_min, region.y0);
-    y_max = std::min(y_max, ry1);
+    const int y_min = FirstCentreAtOrAbove(poly_y_min, region.y0, ry1);
+    const int y_max = LastCentreAtOrBelow(poly_y_max, region.y0, ry1);
     std::vector<double> xs;
     for (int y = y_min; y <= y_max; ++y)
     {
+      const double yc = y + 0.5;
       xs.clear();
       for (size_t i = 0; i < n; ++i)
       {
         const auto& a = polygon[i];
         const auto& b = polygon[(i + 1) % n];
-        if ((a.y <= y && y < b.y) || (b.y <= y && y < a.y))
-          xs.push_back(a.x + static_cast<double>(y - a.y) * (b.x - a.x) / (b.y - a.y));
+        if ((a.y <= yc && yc < b.y) || (b.y <= yc && yc < a.y))
+          xs.push_back(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y));
       }
       std::sort(xs.begin(), xs.end());
       for (size_t k = 0; k + 1 < xs.size(); k += 2)
       {
-        const double lo = std::max(std::ceil(xs[k]), static_cast<double>(region.x0));
-        const double hi = std::min(std::floor(xs[k + 1]), static_cast<double>(rx1));
-        for (int x = static_cast<int>(lo); x <= static_cast<int>(hi); ++x)
+        const int lo = FirstCentreAtOrAbove(xs[k], region.x0, rx1);
+        const int hi = LastCentreAtOrBelow(xs[k + 1], region.x0, rx1);
+        for (int x = lo; x <= hi; ++x)
           mask[region.Index(x, y)] = 1;
       }
     }
   }
 
-  // Boundary: exactly the pixel centres (lattice points) on each edge.
+  // Boundary: exactly the pixel centres on each edge.
   const size_t edges = n == 1 ? 1 : n;
   for (size_t i = 0; i < edges; ++i)
   {
     const auto& a = polygon[i];
     const auto& b = polygon[(i + 1) % n];
-    if (std::max(a.x, b.x) < region.x0 || std::min(a.x, b.x) > rx1 ||
-        std::max(a.y, b.y) < region.y0 || std::min(a.y, b.y) > ry1)
+    if (std::max(a.y, b.y) < region.y0 || std::min(a.y, b.y) > ry1 + 1.0 ||
+        std::max(a.x, b.x) < region.x0 || std::min(a.x, b.x) > rx1 + 1.0)
       continue;
-    const std::int64_t dx = static_cast<std::int64_t>(b.x) - a.x;
-    const std::int64_t dy = static_cast<std::int64_t>(b.y) - a.y;
-    const std::int64_t steps = std::gcd(std::llabs(dx), std::llabs(dy));
-    const std::int64_t sx = steps == 0 ? 0 : dx / steps;
-    const std::int64_t sy = steps == 0 ? 0 : dy / steps;
-    for (std::int64_t s = 0; s <= steps; ++s)
+    if (a.y == b.y)
     {
-      const std::int64_t x = a.x + s * sx;
-      const std::int64_t y = a.y + s * sy;
-      if (x >= region.x0 && y >= region.y0 && x <= rx1 && y <= ry1)
-        mask[region.Index(static_cast<int>(x), static_cast<int>(y))] = 1;
+      // Horizontal edge (or a single point): covers a row only if it runs
+      // through the centres of that row.
+      const double row = a.y - 0.5;
+      const double y = std::round(row);
+      if (std::abs(row - y) > kOnEdgeEps || y < region.y0 || y > ry1)
+        continue;
+      const int lo = FirstCentreAtOrAbove(std::min(a.x, b.x) - kOnEdgeEps, region.x0, rx1);
+      const int hi = LastCentreAtOrBelow(std::max(a.x, b.x) + kOnEdgeEps, region.x0, rx1);
+      for (int x = lo; x <= hi; ++x)
+        mask[region.Index(x, static_cast<int>(y))] = 1;
+      continue;
+    }
+    // One crossing per row: the edge covers the centre of row y when it crosses
+    // the scanline yc = y + 0.5 at a centre x + 0.5.
+    const int y_lo = FirstCentreAtOrAbove(std::min(a.y, b.y), region.y0, ry1);
+    const int y_hi = LastCentreAtOrBelow(std::max(a.y, b.y), region.y0, ry1);
+    for (int y = y_lo; y <= y_hi; ++y)
+    {
+      const double column = a.x + (y + 0.5 - a.y) * (b.x - a.x) / (b.y - a.y) - 0.5;
+      const double x = std::round(column);
+      if (std::abs(column - x) <= kOnEdgeEps && x >= region.x0 && x <= rx1)
+        mask[region.Index(static_cast<int>(x), y)] = 1;
     }
   }
 }
@@ -237,21 +272,29 @@ std::vector<PolygonTemperatureStats> Compute(
   for (size_t p = 0; p < compute_count; ++p)
   {
     const auto& polygon = polygons[p];
-    if (polygon.empty())
+    // A non-finite vertex has no pixel (and must not reach the int conversions below)
+    if (polygon.empty() ||
+        !std::all_of(polygon.begin(), polygon.end(),
+                     [](const segcore::Point2D& vertex) { return segcore::IsFinite(vertex); }))
       continue;
-    int bx0 = polygon[0].x;
-    int bx1 = polygon[0].x;
-    int by0 = polygon[0].y;
-    int by1 = polygon[0].y;
+    double min_x = polygon[0].x;
+    double max_x = polygon[0].x;
+    double min_y = polygon[0].y;
+    double max_y = polygon[0].y;
     for (const auto& pt : polygon)
     {
-      bx0 = std::min(bx0, pt.x);
-      bx1 = std::max(bx1, pt.x);
-      by0 = std::min(by0, pt.y);
-      by1 = std::max(by1, pt.y);
+      min_x = std::min(min_x, pt.x);
+      max_x = std::max(max_x, pt.x);
+      min_y = std::min(min_y, pt.y);
+      max_y = std::max(max_y, pt.y);
     }
-    if (bx1 < 0 || by1 < 0 || bx0 >= width || by0 >= height)
-      continue;  // outside the image
+    // Pixels whose centre can be covered (pixel-edge convention, see Point2D).
+    const int bx0 = FirstCentreAtOrAbove(min_x, 0, width - 1);
+    const int bx1 = LastCentreAtOrBelow(max_x, 0, width - 1);
+    const int by0 = FirstCentreAtOrAbove(min_y, 0, height - 1);
+    const int by1 = LastCentreAtOrBelow(max_y, 0, height - 1);
+    if (bx0 > bx1 || by0 > by1)
+      continue;  // no pixel centre in the polygon's bounding box inside the image
 
     // Region of interest: polygon bounding box grown by the outer ring radius.
     Region roi;

@@ -28,19 +28,19 @@ double DistanceFromPointToSegment(Point2D p, Point2D a, Point2D b)
   }
   double t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len_sq;
   t = std::max(0.0, std::min(1.0, t));
-  Point2D proj{static_cast<int>(a.x + t * dx), static_cast<int>(a.y + t * dy)};
+  Point2D proj{a.x + t * dx, a.y + t * dy};
   return Distance(p, proj);
 }
 
 }  // namespace
 
-PointHit HitTestPoint(const std::vector<Segment>& segments, Point2D pos, int tolerance)
+PointHit HitTestPoint(const std::vector<Segment>& segments, Point2D pos, double tolerance)
 {
   for (const auto& seg : segments)
   {
     for (int i = 0; i < static_cast<int>(seg.points.size()); ++i)
     {
-      if (Distance(seg.points[i], pos) <= static_cast<double>(tolerance))
+      if (Distance(seg.points[i], pos) <= tolerance)
       {
         return {seg.id, i};
       }
@@ -93,10 +93,10 @@ bool PointInPolygon(const std::vector<Point2D>& pts, Point2D pos)
   bool inside = false;
   for (int i = 0, j = n - 1; i < n; j = i++)
   {
-    int xi = pts[i].x;
-    int yi = pts[i].y;
-    int xj = pts[j].x;
-    int yj = pts[j].y;
+    const double xi = pts[i].x;
+    const double yi = pts[i].y;
+    const double xj = pts[j].x;
+    const double yj = pts[j].y;
     bool intersects =
         ((yi > pos.y) != (yj > pos.y)) && (pos.x < (xj - xi) * (pos.y - yi) / (yj - yi) + xi);
     if (intersects)
@@ -113,10 +113,10 @@ BoundingBox PolygonBoundingBox(const std::vector<Point2D>& pts)
   {
     return {};
   }
-  int min_x = pts[0].x;
-  int max_x = pts[0].x;
-  int min_y = pts[0].y;
-  int max_y = pts[0].y;
+  double min_x = pts[0].x;
+  double max_x = pts[0].x;
+  double min_y = pts[0].y;
+  double max_y = pts[0].y;
   for (const auto& p : pts)
   {
     min_x = std::min(min_x, p.x);
@@ -127,19 +127,19 @@ BoundingBox PolygonBoundingBox(const std::vector<Point2D>& pts)
   return {min_x, min_y, max_x - min_x, max_y - min_y};
 }
 
-int64_t PolygonDoubleArea(const std::vector<Point2D>& pts)
+double PolygonDoubleArea(const std::vector<Point2D>& pts)
 {
   const size_t n = pts.size();
   if (n < static_cast<size_t>(kMinPolygonPoints))
   {
-    return 0;
+    return 0.0;
   }
-  int64_t sum = 0;
+  double sum = 0.0;
   for (size_t i = 0, j = n - 1; i < n; j = i++)
   {
-    sum += static_cast<int64_t>(pts[j].x) * pts[i].y - static_cast<int64_t>(pts[i].x) * pts[j].y;
+    sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
   }
-  return sum < 0 ? -sum : sum;
+  return std::abs(sum);
 }
 
 }  // namespace segcore

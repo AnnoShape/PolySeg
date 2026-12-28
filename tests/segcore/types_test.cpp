@@ -2,6 +2,8 @@
 #include <segcore/artifact.h>
 #include <segcore/types.h>
 
+#include <type_traits>
+
 using namespace segcore;
 
 TEST(TypesTest, InvalidIds)
@@ -52,4 +54,58 @@ TEST(ArtifactTest, FloatArtifactDataAccessible)
   a.payload = fa;
   const auto& data = std::get<FloatArtifact>(a.payload).data;
   EXPECT_FLOAT_EQ(data.data()[0], 0.5f);
+}
+
+TEST(Point2DTest, DefaultIsOrigin)
+{
+  constexpr Point2D p;
+  EXPECT_EQ(p.x, 0.0);
+  EXPECT_EQ(p.y, 0.0);
+}
+
+TEST(Point2DTest, KeepsSubPixelValues)
+{
+  const Point2D p{10.25, 239.875};
+  EXPECT_DOUBLE_EQ(p.x, 10.25);
+  EXPECT_DOUBLE_EQ(p.y, 239.875);
+}
+
+TEST(Point2DTest, ConvertsIntegerAndFloatArgumentsExactly)
+{
+  const int px = 319;
+  const float fy = 0.5f;
+  const Point2D p{px, fy};
+  EXPECT_EQ(p.x, 319.0);
+  EXPECT_EQ(p.y, 0.5);
+  EXPECT_EQ((Point2D{3, 4}), (Point2D{3.0, 4.0}));
+}
+
+TEST(Point2DTest, EqualityIsExact)
+{
+  EXPECT_TRUE((Point2D{1.5, 2.5}) == (Point2D{1.5, 2.5}));
+  EXPECT_FALSE((Point2D{1.5, 2.5}) == (Point2D{1.5, 2.5000001}));
+  EXPECT_TRUE((Point2D{1.5, 2.5}) != (Point2D{1.6, 2.5}));
+  EXPECT_FALSE((Point2D{1.5, 2.5}) != (Point2D{1.5, 2.5}));
+}
+
+// Compile-time checks of the accepted coordinate types
+static_assert(std::is_constructible_v<Point2D, int, int>);
+static_assert(std::is_constructible_v<Point2D, double, float>);
+static_assert(std::is_constructible_v<Point2D, long, short>);
+static_assert(std::is_constructible_v<Point2D, const unsigned, const long long>);
+static_assert(!std::is_constructible_v<Point2D, bool, int>);
+static_assert(!std::is_constructible_v<Point2D, int, const bool>);
+static_assert(!std::is_constructible_v<Point2D, char, int>);
+static_assert(!std::is_constructible_v<Point2D, int, signed char>);
+static_assert(!std::is_constructible_v<Point2D, unsigned char, int>);
+static_assert(!std::is_constructible_v<Point2D, wchar_t, int>);
+static_assert(!std::is_constructible_v<Point2D, char16_t, char32_t>);
+static_assert(!std::is_constructible_v<Point2D, const char*, int>);
+
+TEST(Point2DTest, AcceptsOnlyNumericCoordinateTypes)
+{
+  EXPECT_FALSE((std::is_constructible_v<Point2D, const char*, int>));
+  EXPECT_FALSE((std::is_constructible_v<Point2D, bool, bool>));
+  EXPECT_FALSE((std::is_constructible_v<Point2D, char, char>));
+  EXPECT_TRUE((std::is_constructible_v<Point2D, long, short>));
 }

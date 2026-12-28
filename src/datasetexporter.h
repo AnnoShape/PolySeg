@@ -78,7 +78,7 @@ QString FormatExportSkips(const QVector<DatasetExportSkip>& skips, int max_lines
 //     positions in `images`: unique across the split files of one export, but
 //     not stable across exports when the image list changes.
 //
-// Vertices are clamped to the image ([0, w-1] x [0, h-1]), as the editor does.
+// Vertices are clamped to the image ([0, w] x [0, h]), as the editor does.
 // Polygons with fewer than kMinPolygonPoints vertices are skipped; the box and
 // COCO formats also skip polygons with zero area or a zero-width/height box.
 // Images without a label file are not exported (an image reviewed as empty has

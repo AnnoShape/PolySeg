@@ -45,18 +45,22 @@ struct PolygonTemperatureStats
 };
 
 // Pixel mask (row-major, 1 = covered) of a polygon on a width x height grid.
-// Vertices are pixel indices (segcore convention). A pixel is covered when its
-// centre lies inside the polygon (even-odd rule) or exactly on its boundary,
-// so a polygon traced along the outermost pixels of an object covers all of
-// them and no pixel whose centre is outside. Fewer than three vertices cover
-// only the pixel centres on the segments.
+// Vertices are image coordinates in the pixel-edge convention of
+// segcore::Point2D: pixel (i, j) has its centre at (i + 0.5, j + 0.5). A pixel
+// is covered when its centre lies inside the polygon (even-odd rule) or exactly
+// on its boundary, so a polygon traced through the centres of the outermost
+// pixels of an object covers all of them, and a polygon along pixel corners
+// (e.g. a 10..20 square) covers exactly the pixels inside it (100). Fewer than
+// three vertices cover only the pixel centres on the segments. A polygon with a
+// non-finite vertex covers nothing.
 std::vector<unsigned char> RasterizePolygon(const std::vector<segcore::Point2D>& polygon, int width,
                                             int height);
 
 // Statistics of `field` (row-major, width x height, e.g. degrees C) for every
 // polygon: inside the polygon, and in its background ring. Pixels covered by
 // any other polygon of `polygons` are left out of the ring (e.g. the other leg).
-// Returns one entry per polygon, in order; all empty for invalid input.
+// Returns one entry per polygon, in order; all empty for invalid input, empty
+// for a polygon with a non-finite vertex.
 std::vector<PolygonTemperatureStats> ComputeTemperatureStats(
     const std::vector<float>& field, int width, int height,
     const std::vector<std::vector<segcore::Point2D>>& polygons, const RingParams& ring = {});

@@ -188,7 +188,7 @@ TEST_F(DatasetExporterTest, OutOfRangeVerticesAreClamped)
   WriteFile(project_ + "/labels/b.txt", "0 -0.1 -0.0001 1.2 0 1 1.5\n");
   ASSERT_TRUE(ExportDataset(request_).ok);
   EXPECT_EQ(ReadFile(output_ + "/labels/b.txt"),
-            QByteArray("0 0.000000 0.000000 0.996875 0.000000 0.996875 0.995833\n"));
+            QByteArray("0 0.000000 0.000000 1.000000 0.000000 1.000000 1.000000\n"));
 }
 
 TEST_F(DatasetExporterTest, EveryFormatRefusesProjectDirectory)
@@ -340,6 +340,24 @@ TEST_F(DatasetExporterTest, ZeroAreaPolygonsSkippedForBoxesAndCoco)
   EXPECT_EQ(ReadJson(output_ + "/instances.json")["annotations"].toArray().size(), 1);
 }
 
+// IsZeroArea only absorbs the 6-decimal resolution of the label file: a real
+// polygon 0.01 px wide and 100 px long is exported.
+TEST_F(DatasetExporterTest, ThinPolygonIsNotZeroArea)
+{
+  store_.WriteLabels("b.png", {MakeSegment(0, {{10, 10}, {10.01, 10}, {10.01, 110}, {10, 110}})},
+                     320, 240);
+  request_.images = {"b.png"};
+  for (const QString& format : {QString("bbox"), QString("coco")})
+  {
+    request_.options.format = Format(format);
+    request_.replace_previous = true;
+    const DatasetExportResult result = ExportDataset(request_);
+    ASSERT_TRUE(result.ok) << format.toStdString();
+    EXPECT_EQ(result.exported_polygons, 1) << format.toStdString();
+    EXPECT_EQ(result.skipped_polygons, 0) << format.toStdString();
+  }
+}
+
 TEST_F(DatasetExporterTest, LabelNameCollisionSkipsSecondImage)
 {
   AddImage("a.bmp", 320, 240, "BMP");  // uses labels/a.txt like a.png
@@ -427,12 +445,13 @@ TEST_F(DatasetExporterTest, CocoWithoutSplitStructure)
   EXPECT_EQ(first["image_id"].toInt(), 1);
   EXPECT_EQ(first["category_id"].toInt(), 0);
   EXPECT_EQ(first["iscrowd"].toInt(), 0);
-  // Round trip: pixel vertices are the ones the editor wrote to a.txt.
+  // Round trip: pixel vertices are the ones the editor wrote to a.txt (rounded
+  // to the resolution of the label file, so no 6-decimal noise).
   const QJsonArray polygon = first["segmentation"].toArray()[0].toArray();
   const QVector<int> expected = {10, 20, 30, 20, 30, 50};
   ASSERT_EQ(polygon.size(), expected.size());
   for (int i = 0; i < expected.size(); ++i)
-    EXPECT_EQ(polygon[i].toInt(), expected[i]) << i;
+    EXPECT_EQ(polygon[i].toDouble(), expected[i]) << i;
   EXPECT_EQ(first["bbox"].toArray(), (QJsonArray{10, 20, 20, 30}));
   EXPECT_DOUBLE_EQ(first["area"].toDouble(), 300.0);
   EXPECT_EQ(annotations[1].toObject()["bbox"].toArray(), (QJsonArray{0, 0, 319, 239}));

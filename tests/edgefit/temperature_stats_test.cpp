@@ -29,9 +29,16 @@ int CountCovered(const std::vector<unsigned char>& mask)
   return static_cast<int>(std::count(mask.begin(), mask.end(), 1));
 }
 
+// Centre of pixel (x, y) in the pixel-edge convention of segcore::Point2D.
+Point2D Centre(int x, int y)
+{
+  return {x + 0.5, y + 0.5};
+}
+
+// Rectangle through the centres of the pixels x0..x1, y0..y1 (inclusive).
 std::vector<Point2D> Rect(int x0, int y0, int x1, int y1)
 {
-  return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+  return {Centre(x0, y0), Centre(x1, y0), Centre(x1, y1), Centre(x0, y1)};
 }
 
 std::vector<std::string> Lines(const std::string& text)
@@ -69,7 +76,7 @@ TEST(RasterizePolygonTest, VertexOrderDoesNotMatter)
 
 TEST(RasterizePolygonTest, TriangleInteriorAndVertices)
 {
-  const std::vector<Point2D> tri{{2, 2}, {18, 2}, {2, 18}};
+  const std::vector<Point2D> tri{Centre(2, 2), Centre(18, 2), Centre(2, 18)};
   const auto mask = RasterizePolygon(tri, 20, 20);
   EXPECT_TRUE(mask[5 * 20 + 5]);     // interior
   EXPECT_TRUE(mask[2 * 20 + 18]);    // vertex
@@ -83,8 +90,11 @@ TEST(RasterizePolygonTest, TriangleInteriorAndVertices)
 TEST(RasterizePolygonTest, DegenerateInput)
 {
   EXPECT_EQ(CountCovered(RasterizePolygon({}, 5, 5)), 0);
-  EXPECT_EQ(CountCovered(RasterizePolygon({{2, 3}}, 5, 5)), 1);
-  EXPECT_EQ(CountCovered(RasterizePolygon({{0, 0}, {4, 0}}, 5, 5)), 5);
+  EXPECT_EQ(CountCovered(RasterizePolygon({Centre(2, 3)}, 5, 5)), 1);
+  EXPECT_EQ(CountCovered(RasterizePolygon({Centre(0, 0), Centre(4, 0)}, 5, 5)), 5);
+  // A point or segment off the pixel centres covers nothing.
+  EXPECT_EQ(CountCovered(RasterizePolygon({{2, 3}}, 5, 5)), 0);
+  EXPECT_EQ(CountCovered(RasterizePolygon({{0, 0}, {4, 0}}, 5, 5)), 0);
   EXPECT_TRUE(RasterizePolygon(Rect(0, 0, 2, 2), 0, 5).empty());
 }
 
@@ -93,6 +103,79 @@ TEST(RasterizePolygonTest, ClipsToImage)
   const auto mask = RasterizePolygon(Rect(-5, -5, 2, 2), 6, 6);
   EXPECT_EQ(CountCovered(mask), 3 * 3);
   EXPECT_EQ(CountCovered(RasterizePolygon(Rect(10, 10, 20, 20), 6, 6)), 0);
+}
+
+TEST(RasterizePolygonTest, PixelCornerSquareCoversThePixelsInside)
+{
+  // Pixel-edge convention: the square with corners 10..20 covers pixels 10..19.
+  const auto mask = RasterizePolygon({{10, 10}, {20, 10}, {20, 20}, {10, 20}}, 30, 30);
+  EXPECT_EQ(CountCovered(mask), 100);
+  EXPECT_TRUE(mask[10 * 30 + 10]);
+  EXPECT_TRUE(mask[19 * 30 + 19]);
+  EXPECT_FALSE(mask[20 * 30 + 20]);
+  EXPECT_FALSE(mask[9 * 30 + 9]);
+}
+
+TEST(RasterizePolygonTest, SubPixelVerticesUsePixelCentres)
+{
+  // x 10.4..12.6 contains the centres 10.5, 11.5, 12.5; x 10.6..12.4 only 11.5.
+  EXPECT_EQ(CountCovered(RasterizePolygon({{10.4, 0}, {12.6, 0}, {12.6, 1}, {10.4, 1}}, 20, 5)), 3);
+  EXPECT_EQ(CountCovered(RasterizePolygon({{10.6, 0}, {12.4, 0}, {12.4, 1}, {10.6, 1}}, 20, 5)), 1);
+}
+
+TEST(RasterizePolygonTest, NonFiniteVertexCoversNothing)
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(CountCovered(RasterizePolygon({{1, 1}, {nan, 1}, {3, 3}}, 5, 5)), 0);
+}
+
+TEST(TemperatureStatsTest, PolygonWithNonFiniteVertexHasEmptyStats)
+{
+  const int w = 20;
+  const int h = 20;
+  const std::vector<float> field(w * h, 7.0f);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  // NaN first: it would become the bounding box start (and an int conversion of NaN)
+  for (const std::vector<Point2D>& poly : {std::vector<Point2D>{{nan, 5}, {15, 5}, {15, 15}},
+                                           std::vector<Point2D>{{5, 5}, {15, inf}, {5, 15}}})
+  {
+    const auto single = ComputePolygonTemperatureStats(field, w, h, poly);
+    EXPECT_EQ(single.covered_pixels, 0);
+    EXPECT_FALSE(single.inside.IsValid());
+    EXPECT_FALSE(single.ring.IsValid());
+    const auto batch = ComputeTemperatureStats(field, w, h, {poly, Rect(2, 2, 4, 4)});
+    ASSERT_EQ(batch.size(), 2u);
+    EXPECT_FALSE(batch[0].inside.IsValid());
+    EXPECT_FALSE(batch[0].ring.IsValid());
+    EXPECT_EQ(batch[1].inside.count, 9);  // the valid polygon is unaffected
+  }
+}
+
+// Huge finite coordinates are clamped to the image before the int conversion
+// (the casts of FirstCentre / LastCentre would be undefined otherwise).
+TEST(TemperatureStatsTest, HugeCoordinatesAreClampedToTheImage)
+{
+  const int w = 12;
+  const int h = 9;
+  const std::vector<float> field(w * h, 7.0f);
+  const std::vector<Point2D> everything = {
+      {-1e12, -1e12}, {1e12, -1e12}, {1e12, 1e12}, {-1e12, 1e12}};
+  const auto all = ComputePolygonTemperatureStats(field, w, h, everything);
+  EXPECT_EQ(all.covered_pixels, w * h);
+  EXPECT_EQ(all.inside.count, w * h);
+  EXPECT_FLOAT_EQ(all.inside.mean, 7.0f);
+  EXPECT_EQ(CountCovered(RasterizePolygon(everything, w, h)), w * h);
+
+  const std::vector<Point2D> far_away = {{1e300, 1e300}, {2e300, 1e300}, {2e300, 2e300}};
+  const auto none = ComputePolygonTemperatureStats(field, w, h, far_away);
+  EXPECT_EQ(none.covered_pixels, 0);
+  EXPECT_FALSE(none.inside.IsValid());
+  EXPECT_EQ(CountCovered(RasterizePolygon(far_away, w, h)), 0);
+  const auto batch = ComputeTemperatureStats(field, w, h, {everything, far_away});
+  ASSERT_EQ(batch.size(), 2u);
+  EXPECT_EQ(batch[0].covered_pixels, w * h);
+  EXPECT_EQ(batch[1].covered_pixels, 0);
 }
 
 TEST(TemperatureStatsTest, HotRectangleOnColdBackground)
@@ -134,7 +217,7 @@ TEST(TemperatureStatsTest, RingUsesEuclideanDistanceWithGap)
   const int w = 21;
   const int h = 21;
   const std::vector<float> field(w * h, 1.0f);
-  const std::vector<Point2D> pixel{{10, 10}};
+  const std::vector<Point2D> pixel{Centre(10, 10)};
   // (0, 1]: the 4 direct neighbours (pixel at distance exactly 1 is in the ring).
   EXPECT_EQ(ComputePolygonTemperatureStats(field, w, h, pixel, RingParams{0.0f, 1.0f}).ring.count,
             4);
@@ -208,11 +291,12 @@ TEST(TemperatureStatsTest, InvalidInputGivesEmptyStats)
 
 TEST(RasterizePolygonTest, OnlyCentresOnTheBoundaryAreMarked)
 {
-  // Edge (0, 0) - (4, 2) has slope 1:2 and passes through the pixel centres
-  // (0, 0), (2, 1), (4, 2) only; (1, 1) and (3, 2) lie outside the triangle.
+  // Edge through the centres of pixels (0, 0) - (4, 2) has slope 1:2 and passes
+  // through the centres of (0, 0), (2, 1), (4, 2) only; (1, 1) and (3, 2) lie
+  // outside the triangle.
   const int w = 6;
   const int h = 4;
-  const auto mask = RasterizePolygon({{0, 0}, {4, 2}, {4, 0}}, w, h);
+  const auto mask = RasterizePolygon({Centre(0, 0), Centre(4, 2), Centre(4, 0)}, w, h);
   const auto at = [&](int x, int y) { return mask[static_cast<size_t>(y) * w + x] != 0; };
   EXPECT_TRUE(at(0, 0));
   EXPECT_TRUE(at(2, 1));

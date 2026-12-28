@@ -1,6 +1,12 @@
 #include <gtest/gtest.h>
 #include <segcore/normalized_format_serializer.h>
 
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <utility>
+
 using namespace segcore;
 
 static Segment MakeTriangle(SegmentId id, int class_id = 0)
@@ -78,6 +84,8 @@ TEST(YoloSerializerTest, RoundTrip)
 //   105/640 = 0.164062... -> "0.164" -> int(104.96) = 104  (drift)
 //   100/480 = 0.208333... -> "0.208" -> int(99.84)  = 99   (drift)
 //   160/480 = 0.333333... -> "0.333" -> int(159.84) = 159  (drift)
+// Coordinates are continuous (not rounded to pixels on load), so the first save can move a point
+// by at most half of the last printed decimal: 0.5e-6 * image size.
 TEST(YoloSerializerTest, RoundTripNonDivisibleCoordinates)
 {
   Segment s;
@@ -95,8 +103,8 @@ TEST(YoloSerializerTest, RoundTripNonDivisibleCoordinates)
   ASSERT_EQ(deserialized[0].points.size(), s.points.size());
   for (size_t i = 0; i < s.points.size(); ++i)
   {
-    EXPECT_EQ(deserialized[0].points[i].x, s.points[i].x);
-    EXPECT_EQ(deserialized[0].points[i].y, s.points[i].y);
+    EXPECT_NEAR(deserialized[0].points[i].x, s.points[i].x, 0.5e-6 * w + 1e-9);
+    EXPECT_NEAR(deserialized[0].points[i].y, s.points[i].y, 0.5e-6 * h + 1e-9);
   }
 }
 
@@ -130,6 +138,123 @@ TEST(YoloSerializerTest, RoundTripStableAcrossMultipleCycles)
       EXPECT_EQ(after_cycle[0].points[i].y, after_first[0].points[i].y)
           << "y drift at cycle " << cycle + 1 << ", point " << i;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pixel-edge convention and continuous coordinates (PS-007)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+Segment MakeSegment(std::vector<Point2D> points, int class_id = 0)
+{
+  Segment s;
+  s.id = 1;
+  s.class_id = class_id;
+  s.points = std::move(points);
+  return s;
+}
+
+}  // namespace
+
+TEST(NormalizedFormatConventionTest, ImageEdgesMapToZeroAndOne)
+{
+  // Corners of a 320x240 image: (0, 0) is the top-left corner of the first pixel, (w, h) the
+  // bottom-right corner of the last one.
+  const auto seg = MakeSegment({{0, 0}, {320, 0}, {320, 240}, {0, 240}});
+  EXPECT_EQ(SegmentsToNormalizedFormat({seg}, 320, 240),
+            "0 0.000000 0.000000 1.000000 0.000000 1.000000 1.000000 0.000000 1.000000\n");
+}
+
+TEST(NormalizedFormatConventionTest, PixelCentreIsHalfPixelFromItsCorner)
+{
+  // Centre of the last pixel column / row of a 320x240 image
+  const auto seg = MakeSegment({{0.5, 0.5}, {319.5, 0.5}, {319.5, 239.5}});
+  EXPECT_EQ(SegmentsToNormalizedFormat({seg}, 320, 240),
+            "0 0.001563 0.002083 0.998437 0.002083 0.998437 0.997917\n");
+}
+
+TEST(NormalizedFormatConventionTest, SubPixelPositionsAreNotRoundedOnSave)
+{
+  const auto seg = MakeSegment({{10.25, 20.75}, {100.5, 20.0}, {50.125, 200.0}});
+  EXPECT_EQ(SegmentsToNormalizedFormat({seg}, 320, 240),
+            "0 0.032031 0.086458 0.314063 0.083333 0.156641 0.833333\n");
+}
+
+TEST(NormalizedFormatConventionTest, NegativeZeroIsWrittenAsZero)
+{
+  // -0.0 and values that round to zero from below are written as 0.000000 (integer pixels of
+  // earlier versions never produced -0.000000)
+  const auto seg = MakeSegment({{-0.0, -1e-7 * 240}, {-0.0001, 10}, {160, -0.0}});
+  EXPECT_EQ(SegmentsToNormalizedFormat({seg}, 320, 240),
+            "0 0.000000 0.000000 0.000000 0.041667 0.500000 0.000000\n");
+  EXPECT_EQ(SegmentsToNormalizedBoxes({seg}, 320, 240), "0 0.250000 0.020833 0.500000 0.041667\n");
+  // A real negative value keeps its sign
+  EXPECT_EQ(SegmentsToNormalizedFormat({MakeSegment({{-3.2, 0}, {10, 0}, {10, 10}})}, 320, 240),
+            "0 -0.010000 0.000000 0.031250 0.000000 0.031250 0.041667\n");
+}
+
+TEST(NormalizedFormatConventionTest, LoadDoesNotQuantizeToPixels)
+{
+  auto segs = NormalizedFormatToSegments("3 0.100001 0.5 0.999999 0.25 1.0 1.0\n", 320, 240);
+  ASSERT_EQ(segs.size(), 1u);
+  EXPECT_EQ(segs[0].class_id, 3);
+  ASSERT_EQ(segs[0].points.size(), 3u);
+  EXPECT_DOUBLE_EQ(segs[0].points[0].x, 0.100001 * 320);
+  EXPECT_DOUBLE_EQ(segs[0].points[0].y, 120.0);
+  EXPECT_DOUBLE_EQ(segs[0].points[1].x, 0.999999 * 320);
+  EXPECT_DOUBLE_EQ(segs[0].points[2].x, 320.0);
+  EXPECT_DOUBLE_EQ(segs[0].points[2].y, 240.0);
+}
+
+// Old label files (written by the integer-pixel version or by plugins) must survive
+// load -> save byte for byte: old -> new -> old is identical at 6 decimals.
+TEST(NormalizedFormatConventionTest, OldFileRoundTripIsIdenticalAtSixDecimals)
+{
+  const std::string old_text =
+      "0 0.164062 0.208333 0.267188 0.333333 0.500000 0.831250\n"
+      "1 0.000000 0.000000 0.996875 0.000000 0.996875 0.995833 0.000000 0.995833\n"
+      "2 0.123457 0.987654 0.333333 0.666667 0.999999 0.000001\n";
+  const std::pair<int, int> sizes[] = {{320, 240}, {640, 480}, {1920, 1080}, {333, 177}, {1, 1}};
+  for (const auto& [w, h] : sizes)
+  {
+    const auto segs = NormalizedFormatToSegments(old_text, w, h);
+    ASSERT_EQ(segs.size(), 3u);
+    EXPECT_EQ(SegmentsToNormalizedFormat(segs, w, h), old_text) << w << "x" << h;
+  }
+}
+
+TEST(NormalizedFormatConventionTest, RandomSixDecimalValuesRoundTripExactly)
+{
+  // Deterministic LCG: every 6-decimal value in [0, 1] must be reproduced for typical and odd
+  // image sizes.
+  uint32_t state = 12345u;
+  auto next_value = [&state]()
+  {
+    state = state * 1664525u + 1013904223u;
+    return (state >> 8) % 1000001u;  // 0 .. 1000000 -> 0.000000 .. 1.000000
+  };
+  const std::pair<int, int> sizes[] = {{320, 240}, {640, 480}, {1920, 1080}, {333, 177}};
+  for (const auto& [w, h] : sizes)
+  {
+    std::string text;
+    for (int line = 0; line < 200; ++line)
+    {
+      text += std::to_string(line % 5);
+      for (int k = 0; k < 16; ++k)
+      {
+        char buf[16];
+        const uint32_t v = next_value();
+        std::snprintf(buf, sizeof(buf), " %u.%06u", v / 1000000u, v % 1000000u);
+        text += buf;
+      }
+      text += '\n';
+    }
+    const auto segs = NormalizedFormatToSegments(text, w, h);
+    ASSERT_EQ(segs.size(), 200u);
+    EXPECT_EQ(SegmentsToNormalizedFormat(segs, w, h), text) << w << "x" << h;
   }
 }
 
@@ -179,8 +304,8 @@ TEST(YoloDeserializerTest, AcceptsLeadingPlusAndExponent)
   auto segs = NormalizedFormatToSegments("+4 +0.1 2e-1 0.3 0.4 0.5 0.6\n", 100, 100);
   ASSERT_EQ(segs.size(), 1u);
   EXPECT_EQ(segs[0].class_id, 4);
-  EXPECT_EQ(segs[0].points[0].x, 10);
-  EXPECT_EQ(segs[0].points[0].y, 20);
+  EXPECT_DOUBLE_EQ(segs[0].points[0].x, 10.0);
+  EXPECT_DOUBLE_EQ(segs[0].points[0].y, 20.0);
 }
 
 // Byte-exact output of the default precision: this is the label file contract.
@@ -249,7 +374,18 @@ TEST(NormalizedEdgeValuesTest, BorderVerticesRoundTrip)
     auto back =
         NormalizedFormatToSegments(SegmentsToNormalizedFormat({s}, 640, 480, precision), 640, 480);
     ASSERT_EQ(back.size(), 1u) << precision;
-    EXPECT_EQ(back[0].points, s.points) << precision;
+    ASSERT_EQ(back[0].points.size(), s.points.size()) << precision;
+    // Loading does not round to pixels: each vertex is within half a unit of
+    // the last written decimal, and the image edges stay exact.
+    const double step = 0.5 * std::pow(10.0, -precision);
+    for (size_t i = 0; i < s.points.size(); ++i)
+    {
+      EXPECT_NEAR(back[0].points[i].x, s.points[i].x, step * 640) << precision << " " << i;
+      EXPECT_NEAR(back[0].points[i].y, s.points[i].y, step * 480) << precision << " " << i;
+    }
+    EXPECT_EQ(back[0].points[0], (Point2D{0, 0})) << precision;
+    EXPECT_EQ(back[0].points[2].x, 640.0) << precision;
+    EXPECT_EQ(back[0].points[3].y, 480.0) << precision;
   }
 }
 
@@ -263,7 +399,8 @@ TEST(NormalizedEdgeValuesTest, ReadsZeroAndOneInAnyNotation)
 }
 
 // Every integer pixel of a 320x240 image (camera A) survives a round trip at
-// the default precision, so saving never moves a vertex.
+// the default precision within the resolution of the file, and saving the
+// loaded polygon again gives the same text, so saving never moves a vertex.
 TEST(NormalizedRoundTripTest, EveryPixelOfSmallImageRoundTrips)
 {
   const int w = 320;
@@ -273,9 +410,17 @@ TEST(NormalizedRoundTripTest, EveryPixelOfSmallImageRoundTrips)
   {
     s.points.push_back({x, (x * 7) % (h + 1)});
   }
-  auto back = NormalizedFormatToSegments(SegmentsToNormalizedFormat({s}, w, h), w, h);
+  const std::string text = SegmentsToNormalizedFormat({s}, w, h);
+  auto back = NormalizedFormatToSegments(text, w, h);
   ASSERT_EQ(back.size(), 1u);
-  EXPECT_EQ(back[0].points, s.points);
+  ASSERT_EQ(back[0].points.size(), s.points.size());
+  for (size_t i = 0; i < s.points.size(); ++i)
+  {
+    EXPECT_NEAR(back[0].points[i].x, s.points[i].x, 0.5e-6 * w) << i;
+    EXPECT_NEAR(back[0].points[i].y, s.points[i].y, 0.5e-6 * h) << i;
+  }
+  // Saving again reproduces the file, so repeated saves never move a vertex.
+  EXPECT_EQ(SegmentsToNormalizedFormat(back, w, h), text);
 }
 
 TEST(NormalizedBoxesTest, CenterAndSizeOfBoundingBox)

@@ -2,9 +2,9 @@
 #include <segcore/normalized_format_serializer.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
-#include <iomanip>
 #include <sstream>
 #include <system_error>
 
@@ -36,16 +36,36 @@ bool ParseCoordinate(const std::string& token, double& value)
   return ParseToken(token, value) && std::isfinite(value);
 }
 
-bool ScaleCoordinate(double normalized, int size, int& pixel)
+// Continuous pixel coordinate (not rounded to pixels, see Point2D).
+bool ScaleCoordinate(double normalized, int size, double& pixel)
 {
-  const double scaled = std::round(normalized * size);
-  // A finite but huge token such as 1e308 otherwise became INT_MIN
+  const double scaled = normalized * size;
+  // A finite but huge token such as 1e308 would overflow later arithmetic
   if (!(std::fabs(scaled) <= kMaxPixelCoordinate))
   {
     return false;
   }
-  pixel = static_cast<int>(scaled);
+  pixel = scaled;
   return true;
+}
+
+// Appends ` value` with `precision` decimals (fixed, '.' decimal point
+// independent of the locale). A value that rounds to zero is written as
+// 0.000000, never -0.000000 (integer pixels of earlier versions never gave a
+// negative zero; -1e-7 or -0.0 now would).
+void AppendCoordinate(std::string& out, double value, int precision)
+{
+  std::array<char, 400> buf{};
+  const auto result = std::to_chars(buf.data(), buf.data() + buf.size(), value,
+                                    std::chars_format::fixed, precision);
+  const char* begin = buf.data();
+  const char* end = result.ptr;
+  if (*begin == '-' && std::find_if(begin, end, [](char c) { return c >= '1' && c <= '9'; }) == end)
+  {
+    ++begin;
+  }
+  out += ' ';
+  out.append(begin, end);
 }
 
 }  // namespace
@@ -63,22 +83,23 @@ std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, 
   {
     return {};
   }
-  std::ostringstream out;
-  out << std::fixed << std::setprecision(ClampNormalizedPrecision(precision));
+  const int decimals = ClampNormalizedPrecision(precision);
+  std::string out;
   for (const auto& seg : segs)
   {
     if (seg.points.size() < static_cast<size_t>(kMinPolygonPoints))
     {
       continue;
     }
-    out << seg.class_id;
+    out += std::to_string(seg.class_id);
     for (const auto& p : seg.points)
     {
-      out << ' ' << static_cast<double>(p.x) / w << ' ' << static_cast<double>(p.y) / h;
+      AppendCoordinate(out, p.x / w, decimals);
+      AppendCoordinate(out, p.y / h, decimals);
     }
-    out << '\n';
+    out += '\n';
   }
-  return out.str();
+  return out;
 }
 
 std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h)
@@ -140,8 +161,8 @@ std::string SegmentsToNormalizedBoxes(const std::vector<Segment>& segs, int w, i
   {
     return {};
   }
-  std::ostringstream out;
-  out << std::fixed << std::setprecision(ClampNormalizedPrecision(precision));
+  const int decimals = ClampNormalizedPrecision(precision);
+  std::string out;
   for (const auto& seg : segs)
   {
     if (seg.points.size() < static_cast<size_t>(kMinPolygonPoints))
@@ -149,12 +170,14 @@ std::string SegmentsToNormalizedBoxes(const std::vector<Segment>& segs, int w, i
       continue;
     }
     const BoundingBox box = PolygonBoundingBox(seg.points);
-    const double cx = (box.x + box.width / 2.0) / w;
-    const double cy = (box.y + box.height / 2.0) / h;
-    out << seg.class_id << ' ' << cx << ' ' << cy << ' ' << static_cast<double>(box.width) / w
-        << ' ' << static_cast<double>(box.height) / h << '\n';
+    out += std::to_string(seg.class_id);
+    AppendCoordinate(out, (box.x + box.width / 2.0) / w, decimals);
+    AppendCoordinate(out, (box.y + box.height / 2.0) / h, decimals);
+    AppendCoordinate(out, box.width / w, decimals);
+    AppendCoordinate(out, box.height / h, decimals);
+    out += '\n';
   }
-  return out.str();
+  return out;
 }
 
 }  // namespace segcore

@@ -1,6 +1,10 @@
 #include <segcore/coco_serializer.h>
 #include <segcore/geometry.h>
 
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <sstream>
 
@@ -10,13 +14,58 @@ namespace segcore
 namespace
 {
 
-// Area from twice the area: integer vertices give a multiple of 0.5, which is
-// printed exactly with one decimal.
-std::string FormatArea(int64_t double_area)
+// Shortest fixed-point text that reads back as the same double, independent of
+// the C locale (never exponent notation such as 1e+05). Whole numbers print
+// without a decimal point (100), so integer pixel coordinates keep their
+// previous output.
+std::string FormatNumber(double value)
 {
-  std::string text = std::to_string(double_area / 2);
-  text += (double_area % 2 != 0) ? ".5" : ".0";
+  std::array<char, 400> buf{};
+  const auto result =
+      std::to_chars(buf.data(), buf.data() + buf.size(), value, std::chars_format::fixed);
+  return std::string(buf.data(), result.ptr);
+}
+
+// Area from twice the area. Integer vertices give a multiple of 0.5, printed
+// with at least one decimal (150.0, 1.5); sub-pixel vertices print exactly.
+std::string FormatArea(double double_area)
+{
+  std::string text = FormatNumber(double_area / 2.0);
+  if (text.find('.') == std::string::npos)
+  {
+    text += ".0";
+  }
   return text;
+}
+
+// Decimals of a pixel coordinate that a 6-decimal normalized label value
+// resolves for an image dimension of `size` pixels: one label step is
+// size * 1e-6 px, so 6 - ceil(log10(size)) decimals (320 -> 3, 1000 -> 3,
+// 1001 -> 2, 3000 -> 2), at least 0. ceil(log10(size)) is the number of decimal
+// digits of size - 1, computed with integers (floating log10 is inexact at
+// powers of ten). -1 (no rounding) for an unknown size.
+int ResolutionDecimals(int size)
+{
+  if (size <= 0)
+  {
+    return -1;
+  }
+  int digits = 0;
+  for (int rest = size - 1; rest > 0; rest /= 10)
+  {
+    ++digits;
+  }
+  return std::max(0, 6 - digits);
+}
+
+double RoundToDecimals(double value, int decimals)
+{
+  if (decimals < 0)
+  {
+    return value;
+  }
+  const double scale = std::pow(10.0, decimals);
+  return std::round(value * scale) / scale;
 }
 
 }  // namespace
@@ -99,15 +148,30 @@ std::string ToCocoJson(const std::vector<CocoImage>& images,
       out << (annotation_id == 1 ? "\n" : ",\n");
       out << "    {\"id\": " << annotation_id << ", \"image_id\": " << img.id
           << ", \"category_id\": " << seg.class_id << ", \"segmentation\": [[";
-      for (size_t p = 0; p < seg.points.size(); ++p)
+      // Vertices read back from a label file carry its rounding noise (238.99992
+      // for 239 at h = 240): round them to the resolution of the label file and
+      // derive bbox and area from the rounded vertices.
+      const int dx = ResolutionDecimals(img.width);
+      const int dy = ResolutionDecimals(img.height);
+      std::vector<Point2D> points;
+      points.reserve(seg.points.size());
+      for (const Point2D& p : seg.points)
+      {
+        points.push_back({RoundToDecimals(p.x, dx), RoundToDecimals(p.y, dy)});
+      }
+      for (size_t p = 0; p < points.size(); ++p)
       {
         if (p > 0)
           out << ", ";
-        out << seg.points[p].x << ", " << seg.points[p].y;
+        out << FormatNumber(points[p].x) << ", " << FormatNumber(points[p].y);
       }
-      const BoundingBox box = PolygonBoundingBox(seg.points);
-      out << "]], \"bbox\": [" << box.x << ", " << box.y << ", " << box.width << ", " << box.height
-          << "], \"area\": " << FormatArea(PolygonDoubleArea(seg.points)) << ", \"iscrowd\": 0}";
+      const BoundingBox box = PolygonBoundingBox(points);
+      const double double_area =
+          RoundToDecimals(PolygonDoubleArea(points), dx < 0 || dy < 0 ? -1 : dx + dy);
+      out << "]], \"bbox\": [" << FormatNumber(box.x) << ", " << FormatNumber(box.y) << ", "
+          << FormatNumber(RoundToDecimals(box.width, dx)) << ", "
+          << FormatNumber(RoundToDecimals(box.height, dy))
+          << "], \"area\": " << FormatArea(double_area) << ", \"iscrowd\": 0}";
       ++annotation_id;
     }
   }

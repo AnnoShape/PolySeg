@@ -20,18 +20,22 @@ constexpr int kMinNormalizedPrecision = 3;
 constexpr int kMaxNormalizedPrecision = 10;
 
 // Largest accepted magnitude of a pixel coordinate read from normalized
-// values. Far beyond any real image, yet small enough that the conversion to
-// int is defined and later int arithmetic on vertices (drawing offsets, areas)
-// cannot overflow. Lines with a coordinate beyond it are skipped.
+// values. Far beyond any real image, yet small enough that a conversion to int
+// (drawing) is defined and later arithmetic on vertices (drawing offsets,
+// areas) cannot overflow. Lines with a coordinate beyond it are skipped.
 constexpr int kMaxPixelCoordinate = 1 << 20;
 
 // The single clamping rule for every precision value (serializer, project
 // file, settings).
 int ClampNormalizedPrecision(int precision);
 
-// Native segmentation format: one line per polygon,
+// Native segmentation format (a contract, see README): one line per polygon,
 // `class_id x1 y1 x2 y2 ...`, coordinates divided by the image size.
 // Polygons with fewer than kMinPolygonPoints vertices are skipped.
+// Normalization follows the pixel-edge convention of Point2D: x_norm = x / w,
+// y_norm = y / h, so the right/bottom image edge is 1.0. Loading does not round
+// to pixels, so a file loaded and saved again is reproduced exactly at the
+// precision it was written with.
 std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, int h,
                                        int precision = kDefaultNormalizedPrecision);
 std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h);

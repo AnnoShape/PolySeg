@@ -91,10 +91,17 @@ TEST(FormatCompatTest, FittedPolygonIsStillOneNormalizedLine)
     EXPECT_LE(c, 1.0);
   }
 
-  // Re-reading gives the same vertices; undo restores the original file content.
+  // Re-reading gives the same vertices (coordinates are continuous, so up to the 6-decimal
+  // precision of the file) and the same file content; undo restores the original file content.
   auto reread = NormalizedFormatToSegments(text, w, h);
   ASSERT_EQ(reread.size(), 1u);
-  EXPECT_EQ(reread[0].points, fitted);
+  ASSERT_EQ(reread[0].points.size(), fitted.size());
+  for (size_t i = 0; i < fitted.size(); ++i)
+  {
+    EXPECT_NEAR(reread[0].points[i].x, fitted[i].x, 0.5e-6 * w + 1e-9);
+    EXPECT_NEAR(reread[0].points[i].y, fitted[i].y, 0.5e-6 * h + 1e-9);
+  }
+  EXPECT_EQ(SegmentsToNormalizedFormat(reread, w, h), text);
   set.Undo();
   EXPECT_EQ(SegmentsToNormalizedFormat(set.GetSegments(), w, h), before);
   set.Redo();

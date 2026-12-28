@@ -14,6 +14,7 @@
 #include <QWheelEvent>
 
 #include "polygoncanvas.h"
+#include "qtadapter.h"
 #include <segcore/annotation_set.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/normalized_format_serializer.h>
@@ -84,6 +85,17 @@ class PolygonCanvasTest : public testing::Test
   testing::NiceMock<MockAnnotationSet> mock_;
   std::vector<segcore::Segment> empty_segments_;
 };
+
+// The canvas still works on whole pixels; continuous vertices map to the
+// nearest one with QPointF::toPoint() (qRound: halves round away from zero).
+// edgeassist.cpp's local ToQPoint does the same.
+TEST(QtAdapterTest, ToQPointRoundsHalvesAwayFromZero)
+{
+  EXPECT_EQ(qt_adapter::ToQPoint({2.5, 2.4}), QPoint(3, 2));
+  EXPECT_EQ(qt_adapter::ToQPoint({-0.5, -0.4}), QPoint(-1, 0));
+  EXPECT_EQ(qt_adapter::ToQPoint({319.5, 239.5}), QPoint(320, 240));
+  EXPECT_EQ(qt_adapter::ToQPoint({319.49, 0.0}), QPoint(319, 0));
+}
 
 TEST_F(PolygonCanvasTest, SetAnnotationSetDelegatesToMock)
 {
