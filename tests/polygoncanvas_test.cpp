@@ -2215,13 +2215,14 @@ TEST_F(PolygonCanvasInteractionTest, ClickSelectsAndClickOutsideDeselects)
   EXPECT_EQ(canvas_.GetSelectedPolygonIndex(), -1);
 }
 
-TEST_F(PolygonCanvasInteractionTest, OverlappingPolygonsSelectExactlyOne)
+TEST_F(PolygonCanvasInteractionTest, OverlappingPolygonsSelectTopmostOnly)
 {
   const segcore::SegmentId a = set_.AddSegment(0, {{10, 10}, {100, 10}, {100, 100}, {10, 100}});
   const segcore::SegmentId b = set_.AddSegment(1, {{50, 50}, {150, 50}, {150, 150}, {50, 150}});
 
   Click(&canvas_, QPointF(75, 75));  // inside both
-  EXPECT_TRUE(Selected() == a || Selected() == b);
+  EXPECT_EQ(Selected(), b);  // b is drawn last, on top
+  EXPECT_NE(Selected(), a);
   int selected = 0;
   for (const auto& seg : set_.GetSegments())
     selected += seg.selected ? 1 : 0;
