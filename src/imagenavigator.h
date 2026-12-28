@@ -13,6 +13,8 @@
 // Policy:
 // - Next and Previous wrap around (after the last image comes the first and vice versa).
 // - With no image shown (current == -1) Next goes to the first and Previous to the last image.
+// - A current index past the end is treated like the end: Next gives the first, Previous the
+//   last image, so the result is always a valid index of a non-empty list.
 // - The unlabeled searches wrap too and never return the current image (see unlabeledsearch.h).
 class ImageNavigator
 {

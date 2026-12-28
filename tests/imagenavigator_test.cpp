@@ -55,6 +55,14 @@ TEST(ImageNavigatorTest, NoImageShownStartsAtTheEnds)
   EXPECT_EQ(ImageNavigator(kImages, -1).Previous(), 3);
 }
 
+TEST(ImageNavigatorTest, CurrentPastTheEndGivesValidIndex)
+{
+  EXPECT_EQ(ImageNavigator(kImages, 9).Next(), 0);
+  EXPECT_EQ(ImageNavigator(kImages, 9).Previous(), 3);
+  EXPECT_EQ(ImageNavigator(kImages, 4).Next(), 0);
+  EXPECT_EQ(ImageNavigator(kImages, 4).Previous(), 3);
+}
+
 TEST(ImageNavigatorTest, OneImageStaysOnIt)
 {
   const ImageNavigator nav(QStringList{"only.png"}, 0);

@@ -27,8 +27,9 @@ int ImageNavigator::Next() const
 int ImageNavigator::Previous() const
 {
   if (IsEmpty()) return kNone;
+  // A current index past the end (stale after a rescan) also falls back to the last image.
   const int previous = current_ - 1;
-  return previous < 0 ? Last() : previous;
+  return previous < 0 || previous >= images_.size() ? Last() : previous;
 }
 
 int ImageNavigator::NextUnlabeled(const std::function<bool(const QString&)>& is_labeled) const
