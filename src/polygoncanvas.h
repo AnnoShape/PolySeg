@@ -14,6 +14,7 @@ class QAbstractScrollArea;
 #include <vector>
 
 #include "edgeassist.h"
+#include "edgefieldbuilder.h"
 #include "edgedetector.h"
 #include "viewtransform.h"
 #include <imgproc/frame.h>
@@ -114,6 +115,9 @@ class PolygonCanvas : public QLabel
   // With >= 3 points, the livewire path from the last vertex to the first one: the closing
   // edge Enter or a right click commits
   const QVector<QPointF>& LiveWireClosingPreview() const { return livewire_closing_preview_; }
+  // Blocks until the edge field of the current image is built (normally built in the
+  // background); returns whether one is available
+  bool WaitForEdgeField();
   // Tests only: fires the running livewire preview throttle timer at once, so tests do not
   // depend on wall time or the event loop
   void FlushLiveWirePreviewForTest();
@@ -188,9 +192,14 @@ class PolygonCanvas : public QLabel
   const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
-  // Computes the edge field if needed and returns whether it is available. With report, emits
-  // its source, or (livewire on) that edges stay straight without it.
+  // Starts building the edge field in the background if needed and returns whether the field
+  // for the current image and settings is ready. With report, emits its source, or (livewire
+  // on) that edges stay straight without it, once the field is ready.
   bool PrepareEdgeAssist(bool report = true);
+  // A background build delivered the field: refresh what depends on it
+  void OnEdgeFieldAdopted();
+  // Message about the field source (or its absence) for the status bar
+  void ReportEdgeFieldSource();
   bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
   // Final position of a placed or dragged vertex. The thermal edge snap, when active, takes
   // precedence over the Canny edge snap; the preview cross uses the same function.
@@ -287,6 +296,8 @@ class PolygonCanvas : public QLabel
   bool edge_map_only_ = false;
 
   EdgeAssist edge_assist_;
+  EdgeFieldBuilder field_builder_{&edge_assist_};  // declared after edge_assist_: uses it
+  bool field_report_pending_ = false;  // report the source when the field build finishes
   std::optional<QPoint> temperature_crop_offset_;
   bool isotherms_visible_ = false;
   // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change

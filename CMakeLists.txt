@@ -39,7 +39,7 @@ if(NOT Qt6_FOUND AND NOT CMAKE_PREFIX_PATH)
     endif()
 endif()
 
-find_package(Qt6 COMPONENTS Core Gui Widgets Network)
+find_package(Qt6 COMPONENTS Core Gui Widgets Network Concurrent)
 
 if(NOT Qt6_FOUND)
     message(FATAL_ERROR
@@ -88,6 +88,7 @@ set(POLYSEG_SOURCES
     src/plugintrustdialog.cpp
     src/edgedetector.cpp
     src/edgeassist.cpp
+    src/edgefieldbuilder.cpp
     src/edgeassistdialogs.cpp
     src/viewtransform.cpp
     src/imagenavigator.cpp
@@ -135,6 +136,7 @@ set(POLYSEG_HEADERS
     src/plugintrustdialog.h
     src/edgedetector.h
     src/edgeassist.h
+    src/edgefieldbuilder.h
     src/edgeassistdialogs.h
     src/importedimagename.h
     src/navigationkeys.h
@@ -285,6 +287,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     Qt6::Gui
     Qt6::Widgets
     Qt6::Network
+    Qt6::Concurrent
     imgproc
     segcore
     edgefit

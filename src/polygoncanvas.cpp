@@ -15,7 +15,6 @@
 #include <QtMath>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <limits>
 
@@ -46,6 +45,8 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
   livewire_timer_.setSingleShot(true);
   livewire_timer_.setInterval(LIVEWIRE_PREVIEW_INTERVAL_MS);
   connect(&livewire_timer_, &QTimer::timeout, this, &PolygonCanvas::OnLiveWirePreviewTimer);
+  connect(&field_builder_, &EdgeFieldBuilder::FieldAdopted, this,
+          &PolygonCanvas::OnEdgeFieldAdopted);
 }
 
 void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
@@ -1361,21 +1362,43 @@ bool PolygonCanvas::PrepareEdgeAssist(bool report)
 {
   if (!edge_assist_.HasImage())
     return false;
-  const auto t0 = std::chrono::steady_clock::now();
-  if (!edge_assist_.EnsureField())
+  if (field_builder_.Request())
   {
-    // LiveWire() falls back to straight segments; say so instead of looking like it works
-    if (report && livewire_enabled_)
-      emit EdgeAssistMessage("Livewire edges: no edge field for this image, edges stay straight");
-    return false;
+    if (report) ReportEdgeFieldSource();
+    return edge_assist_.Field().IsValid();
   }
-  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                      std::chrono::steady_clock::now() - t0)
-                      .count();
-  spdlog::debug("[EdgeAssist] field ready in {} ms", ms);
-  if (report)
+  // A large image takes a while; the source is reported once the field is ready
+  if (report) field_report_pending_ = true;
+  return false;
+}
+
+void PolygonCanvas::ReportEdgeFieldSource()
+{
+  if (edge_assist_.Field().IsValid())
     emit EdgeAssistMessage("Edge assist source: " + edge_assist_.FieldSourceDescription());
-  return true;
+  // LiveWire() falls back to straight segments; say so instead of looking like it works
+  else if (livewire_enabled_)
+    emit EdgeAssistMessage("Livewire edges: no edge field for this image, edges stay straight");
+}
+
+void PolygonCanvas::OnEdgeFieldAdopted()
+{
+  if (field_report_pending_ && edge_assist_.FieldCurrent())
+  {
+    field_report_pending_ = false;
+    if (AnyEdgeAssistModeOn()) ReportEdgeFieldSource();
+  }
+  // Temperatures, snap target and livewire path were computed without this field
+  const QPoint pixel = readout_pixel_;
+  readout_pixel_ = QPoint(-1, -1);
+  UpdateCursorTemperature(pixel);
+  UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
+  update();
+}
+
+bool PolygonCanvas::WaitForEdgeField()
+{
+  return field_builder_.WaitForCurrent();
 }
 
 void PolygonCanvas::SetIsothermsVisible(bool visible)
@@ -1438,6 +1461,12 @@ void PolygonCanvas::SetLiveWireEnabled(bool enabled)
   else if (PrepareEdgeAssist(false))
     emit EdgeAssistMessage("Livewire edges: on (source: " + edge_assist_.FieldSourceDescription() +
                            ")");
+  else if (field_builder_.IsBuilding())
+  {
+    // The source follows once the field is ready
+    field_report_pending_ = true;
+    emit EdgeAssistMessage("Livewire edges: on (preparing edge field)");
+  }
   else if (edge_assist_.HasImage())
     emit EdgeAssistMessage("Livewire edges: on - no edge field, edges stay straight");
   else
@@ -1737,7 +1766,7 @@ PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
 {
   FitProposal proposal;
   if (annotation_set_ == nullptr || !edge_assist_.HasImage()) return proposal;
-  if (!edge_assist_.EnsureField()) return proposal;
+  if (!WaitForEdgeField()) return proposal;
 
   const auto sel_id = annotation_set_->GetSelectedSegmentId();
   for (const auto& seg : annotation_set_->GetSegments())
