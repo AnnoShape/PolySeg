@@ -71,9 +71,8 @@ TEST(QProcessPluginRunnerTest, ReportsStartFailure)
   EXPECT_FALSE(result.error.isEmpty());
 }
 
-// AIPluginManager treats any non-zero exit code as a failure; a crash must
-// therefore not report exit code 0.
-TEST(QProcessPluginRunnerTest, ReportsCrashWithNonZeroExitCode)
+// A plugin killed by a signal is a crash; its exit code is not meaningful.
+TEST(QProcessPluginRunnerTest, ReportsCrashExit)
 {
   QProcessPluginRunner runner;
   const PluginRunResult result = runner.Run(ShellRequest("kill -KILL $$"));
@@ -81,7 +80,6 @@ TEST(QProcessPluginRunnerTest, ReportsCrashWithNonZeroExitCode)
   ASSERT_TRUE(result.started);
   EXPECT_FALSE(result.timed_out);
   EXPECT_EQ(result.exit_status, QProcess::CrashExit);
-  EXPECT_NE(result.exit_code, 0);
 }
 
 // The plugin sleeps far longer than the timeout; only the outcome is checked.

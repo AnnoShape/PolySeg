@@ -194,6 +194,13 @@ void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invo
   spdlog::info("Plugin exit code: {}", exitCode);
   spdlog::info("Plugin output:\n{}", output.toStdString());
 
+  // The exit code is only meaningful after a normal exit.
+  if (result.exit_status != QProcess::NormalExit)
+  {
+    QMessageBox::critical(nullptr, "Plugin Error", "Plugin crashed:\n\n" + output);
+    return;
+  }
+
   if (exitCode != 0)
   {
     QMessageBox::critical(
@@ -828,6 +835,13 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
 
   QString output = QString::fromUtf8(result.output);
   int exitCode = result.exit_code;
+
+  // The exit code is only meaningful after a normal exit.
+  if (result.exit_status != QProcess::NormalExit)
+  {
+    spdlog::error("Plugin crashed for: {}", image_path.toStdString());
+    return;
+  }
 
   if (exitCode != 0)
   {

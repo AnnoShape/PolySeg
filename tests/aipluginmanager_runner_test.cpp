@@ -414,16 +414,18 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsNonZeroExitWithOutput)
   EXPECT_TRUE(modals_.texts.first().contains("Traceback: model not found"));
 }
 
-// A crash is reported by its non-zero exit code (see pluginrunner_test.cpp).
+// A crash is an error whatever the exit code (it is not meaningful then) and
+// however valid the output looks.
 TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsCrash)
 {
   AttachCanvas();
-  runner_->result = Finished(kOneDetection, 11, QProcess::CrashExit);
+  runner_->result = Finished(kOneDetection, 0, QProcess::CrashExit);
 
   modals_.Expect();
   manager_.RunAutoDetect(image_path_);
 
-  EXPECT_EQ(modals_.titles, QStringList{"Plugin Error"});
+  ASSERT_EQ(modals_.titles, QStringList{"Plugin Error"});
+  EXPECT_TRUE(modals_.texts.first().contains("crashed"));
   EXPECT_TRUE(annotations_.GetSegments().empty());
 }
 
@@ -646,7 +648,7 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectFailuresKeepPreviousMeta)
       {"not started", not_started},
       {"timed out", timed_out},
       {"non-zero exit", Finished(kOneDetection, 1)},
-      {"crash", Finished(kOneDetection, 11, QProcess::CrashExit)},
+      {"crash", Finished(kOneDetection, 0, QProcess::CrashExit)},
       {"empty output", Finished("")},
       {"malformed", Finished(R"(log {"detections": [)")},
       {"plugin error", Finished(R"({"success": false, "error": "CUDA out of memory"})")},
