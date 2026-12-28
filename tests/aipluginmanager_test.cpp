@@ -134,9 +134,10 @@ TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
 {
   manager_.BatchDetectOnImage(image_path_);
 
-  // Format unchanged by the atomic write: class id, then QTextStream default
-  // formatting of the normalized coordinates.
-  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+  // Same format as a saved label file: class id, then normalized
+  // coordinates with 6 decimals.
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
   EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.meta"});
   ASSERT_EQ(config_.GetClasses().size(), 1);
   EXPECT_EQ(config_.GetClasses().first().name, "leg");
@@ -154,7 +155,55 @@ TEST_F(AIPluginManagerTest, BatchDetectOnImageDoesNotRepeatEnvSetupNotice)
   manager_.BatchDetectOnImage(image_path_);
 
   EXPECT_EQ(status_spy.count(), 0);
-  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.05, 0.2], [0.5, 0.25], [0.5, 0.5]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 1.000000 0.200000 0.500000 0.250000 0.500000 0.500000\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectDropsDetectionOutsideImage)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]},)"
+            R"({"class": "leg", "points": [[0.1, 0.2], [0.3, 0.4]]},)"
+            R"({"class": "leg", "points": [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectWithOnlyInvalidDetectionsWritesNothing)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+  EXPECT_TRUE(config_.GetClasses().isEmpty());
 }
 
 TEST_F(AIPluginManagerTest, BatchDetectWithUnbalancedQuoteRunsNothing)
@@ -312,6 +361,77 @@ TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
   ASSERT_EQ(points.size(), 3u);
   EXPECT_EQ(points[1].x, 32);
   EXPECT_EQ(points[1].y, 12);
+}
+
+// A detection fully outside the image collapses onto the border after the
+// clamp; it has no area and is not added.
+TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionOutsideImage)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "leg", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]},)"
+            R"({"class": "leg", "points": [[0.5, 0.5], [1.0, 0.5], [1.0, 1.0]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(done.count(), 1);
+  EXPECT_EQ(done.first().first().toInt(), 1);
+  ASSERT_EQ(annotations.GetSegments().size(), 1u);
+  EXPECT_EQ(annotations.GetSegments().front().points[1].x, 32);
+}
+
+// Invalid detections are dropped before their class is resolved: no class is
+// created for a detection that adds no polygon.
+TEST_F(AIPluginManagerTest, AutoDetectWithOnlyInvalidDetectionsCreatesNoClass)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "outside", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]},)"
+            R"({"class": "short", "points": [[0.1, 0.2], [0.3, 0.4]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+  QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
+
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  manager_.RunAutoDetect(image_path_);
+
+  EXPECT_TRUE(annotations.GetSegments().empty());
+  EXPECT_TRUE(config_.GetClasses().isEmpty());
+  EXPECT_EQ(classes_updated.count(), 0);
 }
 
 // Answers modal dialogs: clicks the button labelled `trust_answer` in the

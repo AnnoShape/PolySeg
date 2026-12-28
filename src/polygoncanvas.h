@@ -59,8 +59,12 @@ class PolygonCanvas : public QLabel
   void ClearCurrentPolygon();
   void SetDrawingMode(int class_id);
 
-  // Plugin integration
-  void AddPolygonFromPlugin(const QVector<QPoint>& points, int class_id, const QColor& color);
+  // Plugin integration: adds a plugin polygon given in normalized coordinates (0..1) as one
+  // undoable step, scaled to the current image and kept sub-pixel (pixel-edge convention),
+  // clamped to it, non-finite points dropped (see plugin_points::NormalizedToImagePolygon).
+  // Returns false (nothing added) if no image is loaded, fewer than 3 valid points remain or
+  // the clamped polygon has no area.
+  bool AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id);
   QPixmap GetPixmap() const { return pixmap(); }
 
   // Selection & Editing

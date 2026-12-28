@@ -91,6 +91,7 @@ set(POLYSEG_SOURCES
     src/edgeassistdialogs.cpp
     src/viewtransform.cpp
     src/imagenavigator.cpp
+    src/pluginpoints.cpp
     src/metadataimporter.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
@@ -141,6 +142,7 @@ set(POLYSEG_HEADERS
     src/imagenavigator.h
     src/unlabeledsearch.h
     src/viewtransform.h
+    src/pluginpoints.h
     src/metadataimporter.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h
@@ -324,6 +326,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         -Woverloaded-virtual
         -Wnull-dereference
         -Wdouble-promotion
+        -Wfloat-conversion
         -Wformat=2
         -Wimplicit-fallthrough
     )
@@ -367,6 +370,8 @@ target_compile_options(atomicfile PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(atomicfile PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(labelstore PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(labelstore PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
+target_compile_options(datasetexport PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+target_compile_definitions(datasetexport PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(classguidelines PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(classguidelines PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_OPTIONS})

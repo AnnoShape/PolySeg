@@ -397,10 +397,11 @@ TEST(TemperatureStatsTest, IrregularShapeMatchesBruteForce)
         for (int qx = 0; qx < w; ++qx)
           if (mask[static_cast<size_t>(qy) * w + qx])
             best = std::min(best, std::hypot(static_cast<double>(x - qx), y - qy));
-      if (best > ring.gap && best <= ring.gap + ring.width)
+      const double gap = static_cast<double>(ring.gap);
+      if (best > gap && best <= gap + static_cast<double>(ring.width))
       {
         ++count;
-        sum += field[static_cast<size_t>(y) * w + x];
+        sum += static_cast<double>(field[static_cast<size_t>(y) * w + x]);
       }
     }
   ASSERT_GT(count, 0);

@@ -18,3 +18,5 @@ set_target_properties(segcore PROPERTIES
     AUTOUIC OFF
     AUTORCC OFF
 )
+
+target_compile_options(segcore PRIVATE ${POLYSEG_COMPILE_OPTIONS})

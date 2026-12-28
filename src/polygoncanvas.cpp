@@ -22,6 +22,7 @@
 #include "atomicfile.h"
 #include "edgedetector.h"
 #include "logger.h"
+#include "pluginpoints.h"
 #include "qtadapter.h"
 #include <segcore/geometry.h>
 #include <segcore/normalized_format_serializer.h>
@@ -869,18 +870,22 @@ void PolygonCanvas::ClearAllPolygons()
   update();
 }
 
-void PolygonCanvas::AddPolygonFromPlugin(const QVector<QPoint>& points, int class_id,
-                                         const QColor&)
+bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id)
 {
-  if (points.size() < segcore::kMinPolygonPoints || annotation_set_ == nullptr) return;
+  if (annotation_set_ == nullptr)
+    return false;
+  const QSize size = GetOriginalImageSize();
+  const std::vector<segcore::Point2D> pts =
+      plugin_points::NormalizedToImagePolygon(normalized, size.width(), size.height());
+  if (pts.empty())
+    return false;
   // One undoable step that leaves a polygon the user is drawing untouched
-  std::vector<segcore::Point2D> pts;
-  pts.reserve(static_cast<size_t>(points.size()));
-  for (const auto& p : points) pts.push_back(qt_adapter::FromQPoint(p));
-  if (annotation_set_->AddSegment(class_id, pts) == segcore::kInvalidSegmentId) return;
+  if (annotation_set_->AddSegment(class_id, pts) == segcore::kInvalidSegmentId)
+    return false;
   emit PolygonsChanged();
   repaint();
-  spdlog::info("Added plugin polygon with {} points (class_id={})", points.size(), class_id);
+  spdlog::info("Added plugin polygon with {} points (class_id={})", pts.size(), class_id);
+  return true;
 }
 
 void PolygonCanvas::SelectPolygon(const QPointF& pos)
