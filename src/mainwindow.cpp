@@ -53,6 +53,7 @@
 #include "classguidelines.h"
 #include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
+#include "imagenavigator.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
@@ -64,7 +65,6 @@
 #include "settingsdialog.h"
 #include "shortcutssettingstab.h"
 #include "navigationkeys.h"
-#include "unlabeledsearch.h"
 #include "viewfiltersummary.h"
 #include "ui_mainwindow.h"
 
@@ -504,7 +504,11 @@ void MainWindow::AddImagesToProject()
   {
     return;
   }
+  AddImageFiles(files);
+}
 
+void MainWindow::AddImageFiles(const QStringList& files)
+{
   // Copy images to project's images/ folder
   QString images_dir = project_directory_ + "/images";
   QDir dir;
@@ -980,44 +984,29 @@ void MainWindow::LoadImageAtIndex(int index)
   ui->label->setFocus();
 }
 
-void MainWindow::NextImage()
+bool MainWindow::BeginImageNavigation()
 {
   if (image_list_.isEmpty())
   {
     QMessageBox::warning(this, "No Project", "Please open a project first.");
-    return;
+    return false;
   }
 
   // Auto-finish current polygon if drawing
   ui->label->FinishCurrentPolygon();
+  return true;
+}
 
-  int next_index = current_image_index_ + 1;
-  if (next_index >= image_list_.size())
-  {
-    next_index = 0;  // Wrap to first image
-  }
-
-  LoadImageAtIndex(next_index);
+void MainWindow::NextImage()
+{
+  if (!BeginImageNavigation()) return;
+  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Next());
 }
 
 void MainWindow::PreviousImage()
 {
-  if (image_list_.isEmpty())
-  {
-    QMessageBox::warning(this, "No Project", "Please open a project first.");
-    return;
-  }
-
-  // Auto-finish current polygon if drawing
-  ui->label->FinishCurrentPolygon();
-
-  int prev_index = current_image_index_ - 1;
-  if (prev_index < 0)
-  {
-    prev_index = image_list_.size() - 1;  // Wrap to last image
-  }
-
-  LoadImageAtIndex(prev_index);
+  if (!BeginImageNavigation()) return;
+  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Previous());
 }
 
 void MainWindow::NextUnlabeledImage()
@@ -1032,18 +1021,14 @@ void MainWindow::PreviousUnlabeledImage()
 
 void MainWindow::GoToUnlabeledImage(int step)
 {
-  if (image_list_.isEmpty())
-  {
-    QMessageBox::warning(this, "No Project", "Please open a project first.");
-    return;
-  }
+  if (!BeginImageNavigation()) return;
 
-  ui->label->FinishCurrentPolygon();
   const LabelStore labels = Labels();
-  const int idx = FindUnlabeledImage(
-      image_list_, [&labels](const QString& image) { return labels.HasLabel(image); },
-      current_image_index_, step);
-  if (idx < 0)
+  const auto is_labeled = [&labels](const QString& image) { return labels.HasLabel(image); };
+  const ImageNavigator navigator(image_list_, current_image_index_);
+  const int idx =
+      step > 0 ? navigator.NextUnlabeled(is_labeled) : navigator.PreviousUnlabeled(is_labeled);
+  if (idx == ImageNavigator::kNone)
   {
     // Status message, not a modal box: Ctrl+L is pressed repeatedly
     statusBar()->showMessage("All other images in the project have annotations", 4000);
@@ -1057,30 +1042,14 @@ void MainWindow::GoToUnlabeledImage(int step)
 
 void MainWindow::FirstImage()
 {
-  if (image_list_.isEmpty())
-  {
-    QMessageBox::warning(this, "No Project", "Please open a project first.");
-    return;
-  }
-
-  // Auto-finish current polygon if drawing
-  ui->label->FinishCurrentPolygon();
-
-  LoadImageAtIndex(0);
+  if (!BeginImageNavigation()) return;
+  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).First());
 }
 
 void MainWindow::LastImage()
 {
-  if (image_list_.isEmpty())
-  {
-    QMessageBox::warning(this, "No Project", "Please open a project first.");
-    return;
-  }
-
-  // Auto-finish current polygon if drawing
-  ui->label->FinishCurrentPolygon();
-
-  LoadImageAtIndex(image_list_.size() - 1);
+  if (!BeginImageNavigation()) return;
+  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Last());
 }
 
 void MainWindow::UpdateWindowTitle()
@@ -1318,6 +1287,12 @@ void MainWindow::ScanProjectImages()
   filters << "*.jpg" << "*.jpeg" << "*.png" << "*.bmp";
 
   image_list_ = imagesDir.entryList(filters, QDir::Files, QDir::Name);
+  // The list is sorted by name, so images added before the shown one shift its index;
+  // navigation and the "Image i/n" status start from current_image_index_.
+  if (current_image_index_ >= 0)
+  {
+    current_image_index_ = image_list_.indexOf(QFileInfo(current_image_path_).fileName());
+  }
   project_config_.SetTotalImages(image_list_.size());
 
   // Count labeled images and build list

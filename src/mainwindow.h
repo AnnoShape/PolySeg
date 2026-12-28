@@ -62,6 +62,9 @@ class MainWindow : public QMainWindow
   void PreviousClass();
   void SelectClassByNumber(int number);
   void AddImagesToProject();
+  // Copies `files` into the project (folder prefix, crop), rescans and reports the result.
+  // AddImagesToProject without the file dialog.
+  void AddImageFiles(const QStringList& files);
   void ImportDataAsImage();
 
   // Project Management
@@ -130,6 +133,9 @@ class MainWindow : public QMainWindow
   bool eventFilter(QObject* obj, QEvent* event) override;
 
  private:
+  // Shared start of every image navigation command: warns and returns false without images,
+  // otherwise finishes the polygon being drawn (its auto-save runs before the switch).
+  bool BeginImageNavigation();
   // Loads the nearest image without a label file after (step > 0) or before the current one
   void GoToUnlabeledImage(int step);
   QAction* NavigationActionFor(const QKeyEvent* key) const;
