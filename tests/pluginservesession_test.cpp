@@ -42,6 +42,8 @@ class SessionProbe
                      [this](const QString& reason) { failures.append(reason); });
     QObject::connect(session, &IPluginServeSession::Warning,
                      [this](const QString& message) { warnings.append(message); });
+    QObject::connect(session, &IPluginServeSession::LogLine,
+                     [this](const QString& line) { log_lines.append(line); });
   }
 
   int ready_count = 0;
@@ -50,6 +52,7 @@ class SessionProbe
   QList<PluginServeResult> results;
   QStringList failures;
   QStringList warnings;
+  QStringList log_lines;
 };
 
 class PluginServeSessionTest : public ::testing::Test
@@ -147,6 +150,7 @@ TEST_F(PluginServeSessionTest, AnswersRequestsAfterReady)
   EXPECT_EQ(probe_->results[0].detections[0].toObject().value("class").toString(), "leg");
   EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
   EXPECT_TRUE(probe_->failures.isEmpty());
+  EXPECT_TRUE(probe_->log_lines.contains("fake plugin: mode ok"));
 }
 
 TEST_F(PluginServeSessionTest, SendsImagePathAsUtf8)
@@ -229,6 +233,7 @@ TEST_F(PluginServeSessionTest, FailsAndKillsPluginNotReadyInTime)
   EXPECT_EQ(probe_->ready_count, 0);
   EXPECT_TRUE(probe_->failures[0].contains("not ready within 0.3 s"))
       << probe_->failures[0].toStdString();
+  EXPECT_TRUE(probe_->failures[0].contains("fake plugin: mode slow_start"));
   EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
   const pid_t pid = FakePid();
   ASSERT_GT(pid, 0);
@@ -242,6 +247,26 @@ TEST_F(PluginServeSessionTest, FailsWhenPluginExitsBeforeReady)
 
   const QString reason = probe_->failures[0];
   EXPECT_TRUE(reason.contains("exited with code 1 before it was ready")) << reason.toStdString();
+  EXPECT_TRUE(reason.contains("fake plugin: cannot load model")) << reason.toStdString();
+  EXPECT_TRUE(probe_->log_lines.contains("fake plugin: cannot load model"));
+}
+
+// An overlong stderr line is split instead of swallowing the lines after it, and the failure
+// quotes at most the last 20 lines, including an unfinished one.
+TEST_F(PluginServeSessionTest, FailureQuotesLastStderrLinesAfterOverlongLine)
+{
+  session_->Start(FakeStart("noisy_exit"));
+  ASSERT_TRUE(WaitForFailure());
+
+  const QString reason = probe_->failures[0];
+  EXPECT_TRUE(reason.contains("fake plugin: real cause")) << reason.toStdString();
+  EXPECT_TRUE(reason.endsWith("fake plugin: unfinished")) << reason.toStdString();
+  const QString tail = reason.section("Plugin stderr (last lines):\n", 1);
+  EXPECT_EQ(tail.split('\n').size(), 20) << tail.toStdString();
+  EXPECT_TRUE(probe_->log_lines.contains("fake plugin: real cause"));
+  // 100 KiB in parts of 64 KiB
+  EXPECT_TRUE(probe_->log_lines.contains(QString(64 * 1024, 'x')));
+  EXPECT_TRUE(probe_->log_lines.contains(QString(36 * 1024, 'x')));
 }
 
 TEST_F(PluginServeSessionTest, FailsWhenProgramCannotStart)
@@ -278,6 +303,7 @@ TEST_F(PluginServeSessionTest, CrashDuringRequestFails)
   const QString reason = probe_->failures[0];
   EXPECT_TRUE(reason.contains("exited with code 3 while processing a request"))
       << reason.toStdString();
+  EXPECT_TRUE(reason.contains("fake plugin: crashed on image")) << reason.toStdString();
   EXPECT_TRUE(probe_->results.isEmpty());
 }
 
@@ -293,16 +319,29 @@ TEST_F(PluginServeSessionTest, OverlongLineIsProtocolError)
   EXPECT_TRUE(WaitForProcessGone(FakePid()));
 }
 
-// A request still running is abandoned: nothing is reported for it.
-TEST_F(PluginServeSessionTest, StopKillsPlugin)
+TEST_F(PluginServeSessionTest, StopSendsShutdown)
+{
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  session_->Stop();
+
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+  EXPECT_TRUE(
+      QTest::qWaitFor([this]() { return StateLines().contains("shutdown"); }, kWaitLimitMs));
+  EXPECT_TRUE(WaitForProcessGone(FakePid()));
+  EXPECT_TRUE(probe_->failures.isEmpty());
+}
+
+// The plugin is stuck in a request and never reads `shutdown`: killed after the grace period, and
+// the abandoned request reports nothing.
+TEST_F(PluginServeSessionTest, StopKillsPluginThatIgnoresShutdown)
 {
   ASSERT_TRUE(StartAndWaitReady("hang_on_image"));
   session_->Detect("a.png", 1, 1, kWaitLimitMs);
   ASSERT_TRUE(QTest::qWaitFor([this]() { return StateLines().size() >= 2; }, kWaitLimitMs));
   session_->Stop();
 
-  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
   EXPECT_TRUE(WaitForProcessGone(FakePid()));
+  EXPECT_FALSE(StateLines().contains("shutdown"));
   EXPECT_TRUE(probe_->results.isEmpty());
   EXPECT_TRUE(probe_->failures.isEmpty());
 }
@@ -331,7 +370,7 @@ TEST_F(PluginServeSessionTest, StartsAgainAfterFailure)
   EXPECT_TRUE(WaitForResults(1));
 }
 
-// Starting while a plugin runs replaces it.
+// Starting while a plugin runs replaces it; the old one gets `shutdown`.
 TEST_F(PluginServeSessionTest, StartReplacesRunningPlugin)
 {
   ASSERT_TRUE(StartAndWaitReady("ok"));
@@ -339,6 +378,7 @@ TEST_F(PluginServeSessionTest, StartReplacesRunningPlugin)
   ASSERT_TRUE(StartAndWaitReady("ok"));
 
   EXPECT_TRUE(WaitForProcessGone(first));
+  EXPECT_TRUE(StateLines().contains("shutdown"));
   EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
 }
 
@@ -368,21 +408,44 @@ TEST_F(PluginServeSessionTest, PluginExitingAfterResultIsNotChargedToNextRequest
   EXPECT_TRUE(probe_->failures.isEmpty()) << probe_->failures.join('\n').toStdString();
 }
 
-// The destructor returns when the plugin is gone, also one killed by Stop() before.
-TEST_F(PluginServeSessionTest, DestroyingSessionKillsPlugins)
+// Stopping also closes stdin, so a plugin that does not know `shutdown` sees end of file.
+TEST_F(PluginServeSessionTest, StopClosesPluginStdin)
+{
+  ASSERT_TRUE(StartAndWaitReady("ignore_shutdown"));
+  session_->Stop();
+
+  EXPECT_TRUE(QTest::qWaitFor([this]() { return StateLines().contains("eof"); }, kWaitLimitMs));
+  EXPECT_TRUE(StateLines().contains("shutdown"));
+  EXPECT_TRUE(WaitForProcessGone(FakePid()));
+}
+
+// Destroying the session gives a running plugin its grace period to shut down; the destructor
+// returns when it is gone.
+TEST_F(PluginServeSessionTest, DestroyingSessionShutsPluginDown)
+{
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  const pid_t pid = FakePid();
+  session_.reset();
+
+  EXPECT_TRUE(StateLines().contains("shutdown"));
+  errno = 0;
+  EXPECT_TRUE(kill(pid, 0) == -1 && errno == ESRCH);
+}
+
+// Also a plugin still in its grace period after Stop() is waited for, and killed when it ignores
+// the shutdown.
+TEST_F(PluginServeSessionTest, DestroyingSessionKillsStoppedPluginThatIgnoresShutdown)
 {
   ASSERT_TRUE(StartAndWaitReady("hang_on_image"));
-  const pid_t stopped = FakePid();
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return StateLines().size() >= 2; }, kWaitLimitMs));
+  const pid_t pid = FakePid();
   session_->Stop();
-  QFile::remove(state_file_);
-  ASSERT_TRUE(StartAndWaitReady("ok"));
-  const pid_t running = FakePid();
   session_.reset();
 
   errno = 0;
-  EXPECT_TRUE(kill(stopped, 0) == -1 && errno == ESRCH);
-  errno = 0;
-  EXPECT_TRUE(kill(running, 0) == -1 && errno == ESRCH);
+  EXPECT_TRUE(kill(pid, 0) == -1 && errno == ESRCH);
+  EXPECT_FALSE(StateLines().contains("shutdown"));
 }
 
 TEST_F(PluginServeSessionTest, EmptyProgramFailsFromEventLoop)

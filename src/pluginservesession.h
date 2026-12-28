@@ -68,30 +68,35 @@ class IPluginServeSession : public QObject
   // `timeout_ms`, process died, protocol error), never emitted from within
   // Detect itself.
   virtual QString Detect(const QString& image_path, int width, int height, int timeout_ms) = 0;
-  // Ends the plugin process. A pending request is abandoned: no Result or
-  // Failed follows.
+  // Asks the plugin to exit (`shutdown`), kills it after a short grace period.
+  // A pending request is abandoned: no Result or Failed follows.
   virtual void Stop() = 0;
   virtual State GetState() const = 0;
 
  signals:
   void Ready(const QString& name, const QStringList& classes);
   void Result(const PluginServeResult& result);
-  // The process is gone (killed if still running).
+  // The process is gone (killed if still running); the reason includes the
+  // last lines the plugin wrote to stderr.
   void Failed(const QString& reason);
+  // One line the plugin wrote to stderr.
+  void LogLine(const QString& line);
   // A protocol line that was ignored (not JSON, unknown type, stale id).
   void Warning(const QString& message);
 };
 
 // Session over a QProcess. Known gap (as QProcessPluginRunner): only the
-// started process is killed; processes it started itself keep running. The
-// plugin's stderr is discarded.
+// started process is killed; processes it started itself keep running.
 class QProcessPluginServeSession : public IPluginServeSession
 {
   Q_OBJECT
 
  public:
+  static constexpr int kShutdownGraceMs = 2000;
+
   explicit QProcessPluginServeSession(QObject* parent = nullptr);
-  // Kills the plugin and waits until it is gone.
+  // Stops the plugin and waits for it and any still in their grace period
+  // (together at most the grace period, then they are killed).
   ~QProcessPluginServeSession() override;
 
   void Start(const PluginServeStart& start) override;
@@ -101,6 +106,7 @@ class QProcessPluginServeSession : public IPluginServeSession
 
  private:
   void ReadStdout();
+  void ReadStderr();
   void HandleLine(const QByteArray& line);
   void HandleReady(const serveprotocol::Message& message);
   void HandleResult(const PluginServeResult& result);
@@ -110,14 +116,18 @@ class QProcessPluginServeSession : public IPluginServeSession
   void Fail(const QString& reason);
   // Fail(reason) from the event loop, unless `process` was replaced or stopped by then.
   void FailLater(QProcess* process, const QString& reason);
+  void AppendToStderrTail(const QString& line);
   void Warn(const QString& message);
-  // Disconnects and kills the process; it deletes itself when finished.
-  void Release();
+  // Disconnects the process and leaves it to exit (after `shutdown`) or be
+  // killed after the grace period; it deletes itself.
+  void Release(bool graceful);
 
   QProcess* process_ = nullptr;
   State state_ = State::kStopped;
   QTimer timer_;
   serveprotocol::LineSplitter stdout_lines_{serveprotocol::kMaxLineBytes};
+  serveprotocol::LineSplitter stderr_lines_{64 * 1024};  // Longer log lines are split.
+  QStringList stderr_tail_;
   QString pending_id_;
   // A result is waiting to be emitted from the event loop (see HandleResult).
   bool result_queued_ = false;
