@@ -437,6 +437,38 @@ TEST_F(MainWindowGuidelineTest, StatusBarLooksUpClassById)
   EXPECT_EQ(label->text(), "Class: arm [2/2]");
 }
 
+// Label files and segments store ProjectClass::id; the color table used to be filled by
+// ProjectClass::index, so class id 2 (arm) was drawn with the fallback color.
+TEST_F(MainWindowGuidelineTest, ColorsAndStatusBarFollowClassIdAfterReorder)
+{
+  QLabel* label = ClassStatusLabel();
+  ASSERT_NE(label, nullptr);
+  QVector<QColor> colors = window_->BuildClassColorTable();
+  EXPECT_EQ(colors.value(5), QColor("#ff0000"));
+  EXPECT_EQ(colors.value(2), QColor("#00ff00"));
+
+  // Move arm (id 2) to the top: positions and indices change, ids and colors do not.
+  ProjectConfig edited = window_->Config();
+  edited.MoveClass(2, -1);
+  ASSERT_EQ(edited.GetClasses()[0].id, 2);
+  window_->ApplyProjectConfigEdits(edited);
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+  EXPECT_EQ(label->text(), "Class: leg [2/2]");
+  colors = window_->BuildClassColorTable();
+  EXPECT_EQ(colors.value(5), QColor("#ff0000"));
+  EXPECT_EQ(colors.value(2), QColor("#00ff00"));
+  window_->SelectClassByNumber(1);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  EXPECT_EQ(label->text(), "Class: arm [1/2]");
+
+  // Removing leg leaves arm with its id and color.
+  edited = window_->Config();
+  edited.RemoveClass(5);
+  window_->ApplyProjectConfigEdits(edited);
+  EXPECT_EQ(label->text(), "Class: arm [1/1]");
+  EXPECT_EQ(window_->BuildClassColorTable().value(2), QColor("#00ff00"));
+}
+
 TEST_F(MainWindowGuidelineTest, StatusBarTooltipShowsGuideline)
 {
   EXPECT_TRUE(window_->ClassGuidelineTooltip().contains("Lower limb"));

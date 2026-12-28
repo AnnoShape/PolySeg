@@ -432,16 +432,6 @@ TEST(EdgeAssistProjectSettingsTest, DefaultRingGapIsTwoPixels)
   EXPECT_DOUBLE_EQ(EdgeAssistSettings().stats_ring_gap, 2.0);
 }
 
-TEST(EdgeAssistProjectSettingsTest, ClassNamesByIndex)
-{
-  ProjectConfig config;
-  config.AddClass("leg", Qt::red);
-  config.AddClass("foot", Qt::blue);
-  const QStringList names = config.ClassNamesByIndex();
-  ASSERT_GE(names.size(), 2);
-  for (const auto& cls : config.GetClasses()) EXPECT_EQ(names[cls.index], cls.name);
-}
-
 // --- statistics through EdgeAssist ------------------------------------------
 
 TEST(EdgeAssistStatsTest, GreyFallbackStatisticsAndReason)

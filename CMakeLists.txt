@@ -83,6 +83,7 @@ set(POLYSEG_SOURCES
     src/shortcutssettingstab.cpp
     src/aipluginmanager.cpp
     src/datasetexportrequest.cpp
+    src/classlookup.cpp
     src/pluginwizard.cpp
     src/plugincommand.cpp
     src/plugintrust.cpp
@@ -132,6 +133,7 @@ set(POLYSEG_HEADERS
     src/shortcutssettingstab.h
     src/aipluginmanager.h
     src/datasetexportrequest.h
+    src/classlookup.h
     src/pluginwizard.h
     src/plugincommand.h
     src/plugintrust.h
