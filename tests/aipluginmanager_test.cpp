@@ -322,6 +322,44 @@ TEST_F(AIPluginManagerTest, SaveToMetaFileReportsCanvasFailure)
   EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
 }
 
+// .meta files store project class ids. The colors used to be a list by position, so after a
+// class was removed the polygon of id 1 (blue, now at position 0) got the fallback red.
+TEST_F(AIPluginManagerTest, LoadFromMetaFileColorsPolygonsByClassId)
+{
+  config_.AddClass("gone", Qt::green);  // id 0
+  config_.AddClass("arm", Qt::blue);    // id 1
+  config_.RemoveClass(0);
+  ASSERT_EQ(config_.GetClasses().size(), 1);
+  ASSERT_EQ(config_.GetClasses()[0].id, 1);
+  WriteFile("labels/img.meta", "1 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n");
+
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.resize(64, 48);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+  manager_.LoadFromMetaFile(image_path_);
+  ASSERT_EQ(annotations.GetSegments().size(), 1u);
+  ASSERT_EQ(annotations.GetSegments()[0].class_id, 1);
+
+  // The image is black, so the outline and vertex colors dominate their pixels
+  const QImage frame = canvas.grab().toImage().convertToFormat(QImage::Format_RGB32);
+  int blue = 0;
+  int red = 0;
+  for (int y = 0; y < frame.height(); ++y)
+  {
+    for (int x = 0; x < frame.width(); ++x)
+    {
+      const QColor c = frame.pixelColor(x, y);
+      if (c.blue() > c.red() + 100 && c.blue() > c.green() + 100) ++blue;
+      if (c.red() > c.green() + 100 && c.red() > c.blue() + 100) ++red;
+    }
+  }
+  EXPECT_GT(blue, 0);
+  EXPECT_EQ(red, 0);
+}
+
 // A plugin printing a huge (valid JSON) coordinate used to produce INT_MIN
 // vertices through an out-of-range int cast; that detection is now dropped.
 TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
