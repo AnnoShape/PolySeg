@@ -12,6 +12,7 @@ set(POLYSEG_TEST_SOURCES
     classlookup_test.cpp
     projectconfig_export_test.cpp
     plugincommand_test.cpp
+    pluginserveprotocol_test.cpp
     plugintrust_test.cpp
     edgeassist_subpixel_test.cpp
     pluginpoints_test.cpp

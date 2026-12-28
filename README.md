@@ -537,6 +537,65 @@ return valid JSON, and batch detection skips the image.
 }
 ```
 
+### Serve mode
+
+In one-shot mode PolySeg starts the plugin once per image, so the model is loaded again for every
+image. In serve mode the plugin starts once, loads its model and then answers one request after
+another. The one-shot mode stays available for plugins without serve mode.
+
+**Transport (protocol version 1):** UTF-8, one JSON object per line ("JSON lines"), each line
+terminated by `\n`.
+- stdin: requests from PolySeg.
+- stdout: protocol lines only. A stdout line that is not a JSON object is ignored and logged as a
+  warning, so a library that prints to stdout does not break the session; plugins should still
+  log to stderr. A stdout line longer than 16 MiB is a protocol error: the plugin is killed.
+- stderr: free-text logs, shown in the plugin log and never parsed. The last lines are part of
+  the error message when the session fails.
+- Requests are sequential: PolySeg sends the next request only after the result of the previous
+  one. The `id` is echoed, so a late answer (for example after a timeout restart) is detected and
+  ignored.
+- A message of unknown `type` and unknown fields are ignored (forward compatibility).
+
+**Messages:**
+
+1. Plugin, once, after the model is loaded (`classes` is optional):
+   ```json
+   {"type": "ready", "protocol": 1, "name": "smp", "classes": ["person"]}
+   ```
+   A `protocol` other than `1` is refused: the session fails with the plugin's protocol number.
+2. PolySeg, one request per image. `image` is an absolute path (non-ASCII characters allowed);
+   `width` and `height` are the image size as PolySeg sees it (informative):
+   ```json
+   {"type": "detect", "id": "7", "image": "/abs/path/img.png", "width": 640, "height": 480}
+   ```
+3. Plugin, the result for that request. Each detection is exactly as in the one-shot output
+   (`class`, optional `class_id`, `confidence`, normalized `points`), with the same clamp and drop
+   rules:
+   ```json
+   {"type": "result", "id": "7", "status": "success", "detections": [...]}
+   ```
+   An error for one image does not end the session:
+   ```json
+   {"type": "result", "id": "7", "status": "error", "message": "cannot read image"}
+   ```
+4. PolySeg, when it no longer needs the plugin:
+   ```json
+   {"type": "shutdown"}
+   ```
+   The plugin exits with code 0. It must also exit when stdin reaches end of file.
+
+**Settings** such as the model path and the confidence are fixed when the plugin starts (through
+the `{placeholders}` of its serve arguments); requests carry only `id`, `image`, `width` and
+`height`.
+
+**PolySeg behaviour:**
+- No `ready` line within the startup timeout, or the plugin exits before it: serve mode fails and
+  the error is shown with the end of the plugin's stderr. There is no silent fallback to one-shot.
+- No result within the per-image timeout, or the plugin dies: the image is marked as failed and
+  the plugin is killed.
+- Stopping (also on cancel): PolySeg sends `shutdown`, closes stdin, waits 2 s (so a GPU plugin can
+  free its memory) and then kills the plugin. A request still running is abandoned.
+
 ### Variable Substitution
 
 PolySeg automatically substitutes variables in `{braces}`:
