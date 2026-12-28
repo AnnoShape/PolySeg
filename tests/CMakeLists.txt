@@ -204,6 +204,8 @@ set_tests_properties(edgeassist_unit_tests PROPERTIES
 # QApplication for QPixmap; runs with the offscreen platform.
 add_executable(aipluginmanager_tests
     aipluginmanager_test.cpp
+    aipluginmanager_runner_test.cpp
+    pluginrunner_test.cpp
 )
 
 target_link_libraries(aipluginmanager_tests PRIVATE

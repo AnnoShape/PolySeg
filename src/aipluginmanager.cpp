@@ -22,9 +22,28 @@
 #include "logger.h"
 #include "modelregistrationdialog.h"
 #include "pluginpoints.h"
+#include "pluginrunner.h"
 #include "plugintrustdialog.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
+
+namespace
+{
+
+constexpr int kPluginTimeoutMs = 30000;
+
+PluginRunRequest RunRequestFor(const plugincommand::Invocation& invocation,
+                               const QString& working_directory)
+{
+  PluginRunRequest request;
+  request.program = invocation.program;
+  request.arguments = invocation.arguments;
+  request.working_directory = working_directory;
+  request.timeout_ms = kPluginTimeoutMs;
+  return request;
+}
+
+}  // namespace
 
 AIPluginManager::AIPluginManager(QObject* parent)
     : QObject(parent),
@@ -32,6 +51,7 @@ AIPluginManager::AIPluginManager(QObject* parent)
       canvas_(nullptr),
       status_bar_(nullptr),
       image_list_(nullptr),
+      plugin_runner_(std::make_unique<QProcessPluginRunner>()),
       training_process_(nullptr)
 {
 }
@@ -68,6 +88,11 @@ void AIPluginManager::SetProjectDirectory(const QString& dir)
 void AIPluginManager::SetImageList(const QStringList* list)
 {
   image_list_ = list;
+}
+
+void AIPluginManager::SetPluginRunner(std::unique_ptr<IPluginRunner> runner)
+{
+  plugin_runner_ = runner ? std::move(runner) : std::make_unique<QProcessPluginRunner>();
 }
 
 bool AIPluginManager::IsPluginAvailable() const
@@ -138,41 +163,43 @@ void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invo
     return;
   }
 
-  QProcess process;
-  process.setProcessChannelMode(QProcess::MergedChannels);
-
-  // Set working directory to project directory
+  // The plugin runs in the project directory
   if (!project_directory_.isEmpty())
   {
-    process.setWorkingDirectory(project_directory_);
     spdlog::info("Working directory: {}", project_directory_.toStdString());
   }
 
   spdlog::info("Executing: {}", plugincommand::FormatForLog(invocation).toStdString());
-  process.start(invocation.program, invocation.arguments);
+  const PluginRunResult result = plugin_runner_->Run(RunRequestFor(invocation, project_directory_));
 
-  if (!process.waitForStarted())
+  if (!result.started)
   {
     QMessageBox::critical(
         nullptr, "Plugin Error",
-        "Failed to start plugin command:\n" + invocation.program + "\n\n" + process.errorString());
+        "Failed to start plugin command:\n" + invocation.program + "\n\n" + result.error);
     return;
   }
 
-  // Wait for process to finish (with timeout)
-  if (!process.waitForFinished(30000))  // 30 second timeout
+  if (result.timed_out)
   {
     QMessageBox::warning(nullptr, "Plugin Timeout",
-                         "Plugin did not respond within 30 seconds.\nProcess terminated.");
-    process.kill();
+                         QString("Plugin did not respond within %1 seconds.\nProcess terminated.")
+                             .arg(kPluginTimeoutMs / 1000));
     return;
   }
 
-  QString output = process.readAll();
-  int exitCode = process.exitCode();
+  QString output = QString::fromUtf8(result.output);
+  int exitCode = result.exit_code;
 
   spdlog::info("Plugin exit code: {}", exitCode);
   spdlog::info("Plugin output:\n{}", output.toStdString());
+
+  // The exit code is only meaningful after a normal exit.
+  if (result.exit_status != QProcess::NormalExit)
+  {
+    QMessageBox::critical(nullptr, "Plugin Error", "Plugin crashed:\n\n" + output);
+    return;
+  }
 
   if (exitCode != 0)
   {
@@ -784,38 +811,37 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     return;
   }
 
-  // Execute plugin
-  QProcess process;
-  process.setProcessChannelMode(QProcess::MergedChannels);
-  if (!project_directory_.isEmpty())
-  {
-    process.setWorkingDirectory(project_directory_);
-  }
-
   // Also checked here so that no caller runs an unapproved plugin.
   if (!ApprovePlugin())
   {
     return;
   }
 
+  // Execute plugin
   spdlog::info("Batch detect: {}", plugincommand::FormatForLog(invocation).toStdString());
-  process.start(invocation.program, invocation.arguments);
+  const PluginRunResult result = plugin_runner_->Run(RunRequestFor(invocation, project_directory_));
 
-  if (!process.waitForStarted())
+  if (!result.started)
   {
     spdlog::error("Failed to start plugin for: {}", image_path.toStdString());
     return;
   }
 
-  if (!process.waitForFinished(30000))
+  if (result.timed_out)
   {
     spdlog::warn("Plugin timeout for: {}", image_path.toStdString());
-    process.kill();
     return;
   }
 
-  QString output = process.readAll();
-  int exitCode = process.exitCode();
+  QString output = QString::fromUtf8(result.output);
+  int exitCode = result.exit_code;
+
+  // The exit code is only meaningful after a normal exit.
+  if (result.exit_status != QProcess::NormalExit)
+  {
+    spdlog::error("Plugin crashed for: {}", image_path.toStdString());
+    return;
+  }
 
   if (exitCode != 0)
   {

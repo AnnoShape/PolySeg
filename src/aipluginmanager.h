@@ -6,9 +6,12 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
 #include "labelstore.h"
 #include "plugincommand.h"
 
+class IPluginRunner;
 class ProjectConfig;
 class PolygonCanvas;
 class QStatusBar;
@@ -28,6 +31,9 @@ class AIPluginManager : public QObject
   void SetProjectDirectory(const QString& dir);
   const QString& ProjectDirectory() const { return project_directory_; }
   void SetImageList(const QStringList* list);
+  // Runs the detection plugin processes; the default, also used for a null
+  // `runner`, is a QProcessPluginRunner.
+  void SetPluginRunner(std::unique_ptr<IPluginRunner> runner);
 
   // Plugin availability
   bool IsPluginAvailable() const;
@@ -87,6 +93,7 @@ class AIPluginManager : public QObject
   QStatusBar* status_bar_;
   QString project_directory_;
   const QStringList* image_list_;
+  std::unique_ptr<IPluginRunner> plugin_runner_;
   QProcess* training_process_;
 };
 
