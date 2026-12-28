@@ -7,11 +7,14 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QTimer>
 
 #include <functional>
@@ -19,6 +22,7 @@
 #include <memory>
 
 #include "aipluginmanager.h"
+#include "fakeservesession.h"
 #include "pluginrunner.h"
 #include "plugintrust.h"
 #include "polygoncanvas.h"
@@ -49,6 +53,11 @@ class FakePluginRunner : public IPluginRunner
   QList<PluginRunRequest> requests;
   PluginRunResult result;
 };
+
+QJsonArray Detections(const char* output)
+{
+  return QJsonDocument::fromJson(output).object().value("detections").toArray();
+}
 
 PluginRunResult Finished(const QByteArray& output, int exit_code = 0,
                          QProcess::ExitStatus exit_status = QProcess::NormalExit)
@@ -148,6 +157,14 @@ class AIPluginManagerRunnerTest : public ::testing::Test
     auto runner = std::make_unique<FakePluginRunner>();
     runner_ = runner.get();
     manager_.SetPluginRunner(std::move(runner));
+    // The background batch talks to fake sessions: no process is started
+    auto serve = std::make_unique<FakeServeSession>();
+    serve_ = serve.get();
+    manager_.SetServeSession(std::move(serve));
+    auto one_shot = std::make_unique<FakeServeSession>();
+    one_shot_ = one_shot.get();
+    manager_.SetOneShotSession(std::move(one_shot));
+    batch_finished_ = std::make_unique<QSignalSpy>(&manager_, &AIPluginManager::BatchFinished);
     TrustPlugin();
   }
 
@@ -173,6 +190,14 @@ class AIPluginManagerRunnerTest : public ::testing::Test
     if (!f.open(QIODevice::ReadOnly))
       return {};
     return f.readAll();
+  }
+
+  // The `report` of the first BatchFinished (emitted from the event loop); "(none)" if none came.
+  QString WaitForBatchReport()
+  {
+    if (!QTest::qWaitFor([this]() { return batch_finished_->count() > 0; }, 60000))
+      return "(none)";
+    return batch_finished_->first().at(1).toString();
   }
 
   // Changes the plugin configuration and trusts the result.
@@ -227,6 +252,9 @@ class AIPluginManagerRunnerTest : public ::testing::Test
   PolygonCanvas canvas_{nullptr};
   AIPluginManager manager_;
   FakePluginRunner* runner_ = nullptr;
+  FakeServeSession* serve_ = nullptr;
+  FakeServeSession* one_shot_ = nullptr;
+  std::unique_ptr<QSignalSpy> batch_finished_;
   ModalResponder modals_;
 };
 
@@ -726,21 +754,310 @@ TEST_F(AIPluginManagerRunnerTest, RunBatchDetectProcessesUnapprovedImages)
   WriteFile("labels/done.txt", "0 0.1 0.1 0.5 0.1 0.5 0.5\n");
   const QStringList images{"img.png", "done.png"};
   manager_.SetImageList(&images);
-  runner_->result = Finished(kOneDetection);
-  QSignalSpy next(&manager_, &AIPluginManager::RequestNextUnreviewed);
+  QSignalSpy progress(&manager_, &AIPluginManager::BatchProgress);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  // Runs in the background: the plugin has not answered yet
+  EXPECT_TRUE(manager_.IsBatchRunning());
+  ASSERT_EQ(one_shot_->requests.size(), 1);
+  EXPECT_EQ(one_shot_->requests.first().image_path, image_path_);
+  EXPECT_EQ(one_shot_->requests.first().width, 32);
+  EXPECT_EQ(one_shot_->requests.first().height, 24);
+  EXPECT_EQ(one_shot_->requests.first().timeout_ms, 30000);
+  one_shot_->EmitResult(Detections(kOneDetection));
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_TRUE(serve_->starts.isEmpty());
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n"));
+  EXPECT_EQ(progress.count(), 2);
+  // The report follows from the event loop, without a modal box
+  const QString report = WaitForBatchReport();
+  ASSERT_EQ(modals_.titles, QStringList{"Batch Detection"});
+  EXPECT_TRUE(modals_.texts[0].contains("Images to process: 1"));
+  EXPECT_TRUE(report.contains("Batch detection complete!")) << report.toStdString();
+  EXPECT_TRUE(report.contains("Processed: 1 images"));
+  EXPECT_TRUE(report.contains("Detections found: 1 images"));
+  EXPECT_TRUE(report.contains("Failed: 0 images"));
+  EXPECT_TRUE(report.contains("Skipped (approved): 1 images"));
+}
+
+// The one-shot session builds the same command as single image batch detection.
+TEST_F(AIPluginManagerRunnerTest, DefaultOneShotSessionRunsDetectCommand)
+{
+  WriteFile("plugin.sh", QByteArray("echo '") + kOneDetection + "'\n");
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.command = "/bin/sh";
+        plugin.script_path = "plugin.sh";
+      });
+  manager_.SetOneShotSession(nullptr);
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return !manager_.IsBatchRunning(); }, 60000));
+
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n"));
+  EXPECT_TRUE(WaitForBatchReport().contains("Detections found: 1 images"));
+  EXPECT_EQ(modals_.titles, QStringList{"Batch Detection"});
+}
+
+TEST_F(AIPluginManagerRunnerTest, RunBatchDetectUsesServeModeWithSettingsAndTimeouts)
+{
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.serve_args = "serve --conf {confidence}";
+        plugin.settings["confidence"] = "0.25";
+        plugin.startup_timeout_s = 600;
+        plugin.image_timeout_s = 7;
+      });
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
 
   modals_.Expect({QMessageBox::Yes});
   manager_.RunBatchDetect();
 
-  ASSERT_EQ(runner_->requests.size(), 1);
-  EXPECT_EQ(runner_->requests.first().arguments.last(), image_path_);
-  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n"));
-  EXPECT_EQ(next.count(), 1);
-  ASSERT_EQ(modals_.titles, QStringList({"Batch Detection", "Batch Detection Complete"}));
-  EXPECT_TRUE(modals_.texts[0].contains("Images to process: 1"));
-  EXPECT_TRUE(modals_.texts[1].contains("Processed: 1 images"));
-  EXPECT_TRUE(modals_.texts[1].contains("Detections found: 1 images"));
-  EXPECT_TRUE(modals_.texts[1].contains("Skipped (approved): 1 images"));
+  ASSERT_EQ(serve_->starts.size(), 1);
+  const PluginServeStart& start = serve_->starts.first();
+  EXPECT_EQ(start.program, "python3");
+  EXPECT_EQ(start.arguments, QStringList({project_ + "/plugin.py", "serve", "--conf", "0.25"}));
+  EXPECT_EQ(start.working_directory, project_);
+  EXPECT_EQ(start.startup_timeout_ms, 600000);
+  ASSERT_EQ(serve_->requests.size(), 1);
+  EXPECT_EQ(serve_->requests.first().timeout_ms, 7000);
+  EXPECT_TRUE(one_shot_->requests.isEmpty());
+  serve_->EmitResult(Detections(kOneDetection));
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_TRUE(QFile::exists(project_ + "/labels/img.meta"));
+  // The plugin keeps its model loaded for the next run
+  EXPECT_EQ(serve_->stop_count, 0);
+}
+
+TEST_F(AIPluginManagerRunnerTest, SettingsChangeRestartsServeModeBeforeNextImage)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.serve_args = "serve --conf {confidence}";
+        plugin.settings["confidence"] = "0.25";
+      });
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.settings["confidence"] = "0.75"; });
+  serve_->EmitResult();
+
+  ASSERT_EQ(serve_->starts.size(), 2);
+  EXPECT_EQ(serve_->starts[1].arguments.last(), "0.75");
+  ASSERT_EQ(serve_->requests.size(), 2);
+  EXPECT_EQ(serve_->requests[1].image_path, project_ + "/images/img2.png");
+}
+
+TEST_F(AIPluginManagerRunnerTest, CancelBatchStopsPluginAndKeepsDoneImages)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  one_shot_->EmitResult(Detections(kOneDetection));
+  manager_.CancelBatch();
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(one_shot_->stop_count, 1);
+  EXPECT_TRUE(QFile::exists(project_ + "/labels/img.meta"));
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img2.meta"));
+  EXPECT_EQ(modals_.titles, QStringList{"Batch Detection"});
+  ASSERT_FALSE(status.isEmpty());
+  EXPECT_EQ(status.last().first().toString(), "Batch detection cancelled (1 of 2 processed)");
+  EXPECT_TRUE(WaitForBatchReport().isEmpty());  // Nothing to report: the window just closes
+}
+
+TEST_F(AIPluginManagerRunnerTest, BatchStopsAfterThreeFailedImages)
+{
+  QStringList images;
+  for (int i = 0; i < 5; ++i)
+  {
+    images.append(QString("img%1.png").arg(i));
+  }
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  one_shot_->EmitError("cannot read image");
+  one_shot_->EmitError("cannot read image");
+  one_shot_->EmitError("cannot read image");
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(one_shot_->requests.size(), 3);
+  const QString report = WaitForBatchReport();
+  EXPECT_EQ(modals_.titles, QStringList{"Batch Detection"});
+  EXPECT_TRUE(report.contains("Batch detection stopped."));
+  EXPECT_TRUE(report.contains("Failed: 3 images"));
+  EXPECT_TRUE(report.contains("3 failed images in a row"));
+}
+
+TEST_F(AIPluginManagerRunnerTest, SecondBatchWhileRunningIsRefused)
+{
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  manager_.RunBatchDetect();
+
+  EXPECT_EQ(modals_.titles, QStringList{"Batch Detection"});
+  EXPECT_EQ(one_shot_->requests.size(), 1);
+  EXPECT_EQ(status.last().first().toString(), "Batch detection is already running");
+}
+
+// The plugin was disabled while the batch runs: no further image is processed.
+TEST_F(AIPluginManagerRunnerTest, BatchStopsWhenPluginIsDisabledDuringBatch)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.enabled = false; });
+  one_shot_->EmitResult(Detections(kOneDetection));
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(one_shot_->requests.size(), 1);
+  EXPECT_EQ(one_shot_->stop_count, 1);
+  EXPECT_TRUE(WaitForBatchReport().contains("The plugin was disabled"));
+}
+
+// Serve Args cleared during a serve batch: the plugin is not started again without them (a
+// command the user never approved), the batch stops.
+TEST_F(AIPluginManagerRunnerTest, ServeBatchStopsWhenServeArgsAreCleared)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = " "; });
+  serve_->EmitResult();
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(serve_->starts.size(), 1);
+  EXPECT_EQ(serve_->requests.size(), 1);
+  EXPECT_EQ(serve_->stop_count, 1);
+  EXPECT_TRUE(one_shot_->requests.isEmpty());
+  EXPECT_TRUE(WaitForBatchReport().contains("Serve Args was cleared"));
+}
+
+TEST_F(AIPluginManagerRunnerTest, OneShotBatchStopsWhenServeArgsAreSet)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  one_shot_->EmitResult();
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(one_shot_->requests.size(), 1);
+  EXPECT_TRUE(serve_->starts.isEmpty());
+  EXPECT_TRUE(WaitForBatchReport().contains("Serve Args was set"));
+}
+
+TEST_F(AIPluginManagerRunnerTest, ServeBatchStopsWhenServeArgsBecomeInvalid)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve \"--conf"; });
+  serve_->EmitResult();
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(serve_->starts.size(), 1);
+  const QString report = WaitForBatchReport();
+  EXPECT_TRUE(report.contains("serve_args")) << report.toStdString();
+}
+
+// An image the user approves while the batch runs gets no .meta file and counts as skipped.
+TEST_F(AIPluginManagerRunnerTest, BatchSkipsImageApprovedDuringBatch)
+{
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  // Approved while the plugin runs on the first image, and before the turn of the second one
+  WriteFile("labels/img.txt", "0 0.1 0.1 0.5 0.1 0.5 0.5\n");
+  WriteFile("labels/img2.txt", "0 0.1 0.1 0.5 0.1 0.5 0.5\n");
+  one_shot_->EmitResult(Detections(kOneDetection));
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(one_shot_->requests.size(), 1);
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+  const QString report = WaitForBatchReport();
+  EXPECT_TRUE(report.contains("Skipped (approved): 2 images")) << report.toStdString();
+  EXPECT_TRUE(report.contains("Failed: 0 images"));
+}
+
+TEST_F(AIPluginManagerRunnerTest, LeavingServeModeStopsLoadedServePlugin)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  manager_.OnPluginConfigChanged();
+  EXPECT_EQ(serve_->stop_count, 0);  // Still serve mode: the plugin stays loaded
+
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args.clear(); });
+  manager_.OnPluginConfigChanged();
+  EXPECT_EQ(serve_->stop_count, 1);
+
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.serve_args = "serve";
+        plugin.enabled = false;
+      });
+  manager_.OnPluginConfigChanged();
+  EXPECT_EQ(serve_->stop_count, 2);
+}
+
+TEST_F(AIPluginManagerRunnerTest, StopPluginsCancelsBatchAndStopsSessions)
+{
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  manager_.StopPlugins();
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_GE(one_shot_->stop_count, 1);
+  EXPECT_EQ(serve_->stop_count, 1);
+}
+
+TEST_F(AIPluginManagerRunnerTest, ProjectChangeStopsServePlugin)
+{
+  manager_.SetProjectDirectory(project_ + "/other");
+
+  EXPECT_EQ(serve_->stop_count, 1);
 }
 
 // --- Training (stops before the training process is started) -----------------
