@@ -32,8 +32,8 @@ struct CocoImage
 //   info, licenses (empty), images, annotations, categories.
 // Each polygon with at least kMinPolygonPoints vertices becomes one annotation
 // with `segmentation` [[x1, y1, ...]] (pixels, rounded to the resolution of a
-// 6-decimal label file: 6 - digits(image width / height) decimals, none for an
-// image size of 0), `bbox` [x, y, width, height],
+// 6-decimal label file: 6 - ceil(log10(image width / height)) decimals, none
+// for an image size of 0), `bbox` [x, y, width, height],
 // `area` (shoelace polygon area, see PolygonDoubleArea(): self-intersecting
 // polygons under-count), `iscrowd` 0 and `category_id` = its class id.
 // Annotation ids are 1-based and follow the order of images and segments.

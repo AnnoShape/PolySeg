@@ -39,9 +39,11 @@ std::string FormatArea(double double_area)
 }
 
 // Decimals of a pixel coordinate that a 6-decimal normalized label value
-// resolves for an image dimension of `size` pixels: 6 - number of decimal
-// digits of size (320 -> 3, 3000 -> 2), at least 0. -1 (no rounding) for an
-// unknown size.
+// resolves for an image dimension of `size` pixels: one label step is
+// size * 1e-6 px, so 6 - ceil(log10(size)) decimals (320 -> 3, 1000 -> 3,
+// 1001 -> 2, 3000 -> 2), at least 0. ceil(log10(size)) is the number of decimal
+// digits of size - 1, computed with integers (floating log10 is inexact at
+// powers of ten). -1 (no rounding) for an unknown size.
 int ResolutionDecimals(int size)
 {
   if (size <= 0)
@@ -49,7 +51,7 @@ int ResolutionDecimals(int size)
     return -1;
   }
   int digits = 0;
-  for (int rest = size; rest > 0; rest /= 10)
+  for (int rest = size - 1; rest > 0; rest /= 10)
   {
     ++digits;
   }

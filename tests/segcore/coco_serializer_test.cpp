@@ -142,6 +142,45 @@ TEST(CocoSerializerTest, LabelFileRoundTripGivesIntegerCoordinates)
   }
 }
 
+// Sub-pixel vertices are rounded to what a 6-decimal label file resolves:
+// 3 decimals for 320 x 240 (one label step is 0.00032 x 0.00024 px). bbox and
+// area are computed from the rounded vertices.
+TEST(CocoSerializerTest, SubPixelVerticesAreRoundedToLabelResolution)
+{
+  CocoImage a;
+  a.id = 1;
+  a.width = 320;
+  a.height = 240;
+  a.segments = {
+      MakeSegment(0, {{10.256789, 20.123456}, {50.5, 20.123456}, {10.256789, 60.987654}})};
+  const std::string json = ToCocoJson({a}, {});
+  EXPECT_NE(json.find("\"segmentation\": [[10.257, 20.123, 50.5, 20.123, 10.257, 60.988]]"),
+            std::string::npos)
+      << json;
+  EXPECT_NE(json.find("\"bbox\": [10.257, 20.123, 40.243, 40.865]"), std::string::npos) << json;
+  // 40.243 * 40.865 / 2
+  EXPECT_NE(json.find("\"area\": 822.2650975,"), std::string::npos) << json;
+}
+
+// 6 - ceil(log10(size)) decimals: a power of ten keeps the decimals of the
+// smaller sizes (one label step of a 1000 px side is exactly 0.001 px).
+TEST(CocoSerializerTest, PowerOfTenSizeKeepsThreeDecimals)
+{
+  const std::pair<int, std::string> cases[] = {
+      {999, "10.257"}, {1000, "10.257"}, {1001, "10.26"}, {100, "10.2568"}, {10, "10.25679"}};
+  for (const auto& [size, expected] : cases)
+  {
+    CocoImage a;
+    a.id = 1;
+    a.width = size;
+    a.height = size;
+    a.segments = {MakeSegment(0, {{10.256789, 1}, {11, 1}, {11, 2}})};
+    const std::string json = ToCocoJson({a}, {});
+    EXPECT_NE(json.find("[[" + expected + ", 1, 11, 1, 11, 2]]"), std::string::npos)
+        << size << ": " << json;
+  }
+}
+
 TEST(JsonQuoteTest, EscapesSpecialCharacters)
 {
   EXPECT_EQ(JsonQuote("plain"), "\"plain\"");
