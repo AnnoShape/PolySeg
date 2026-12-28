@@ -360,6 +360,51 @@ TEST_F(AIPluginManagerTest, LoadFromMetaFileColorsPolygonsByClassId)
   EXPECT_EQ(red, 0);
 }
 
+// A numeric class_id without a matching name is a project class id (label files and
+// exported datasets use ids), not a list position; the name still has priority.
+TEST_F(AIPluginManagerTest, AutoDetectMapsClassIdById)
+{
+  for (int i = 0; i < 10; ++i) config_.AddClass(QString("tmp%1").arg(i), Qt::gray);  // ids 0..9
+  config_.UpdateClass(5, "leg", Qt::red);
+  config_.UpdateClass(2, "arm", Qt::green);
+  config_.UpdateClass(9, "head", Qt::blue);
+  for (int id : {0, 1, 3, 4, 6, 7, 8}) config_.RemoveClass(id);
+  config_.MoveClass(5, -1);  // leg (5), arm (2), head (9): position 2 is head
+  ASSERT_EQ(config_.GetClasses().size(), 3);
+  ASSERT_EQ(config_.GetClasses()[2].id, 9);
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class_id": 2, "points": [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4]]},)"
+            R"({"class": "leg", "class_id": 2, "points": [[0.5, 0.5], [0.9, 0.5], [0.9, 0.9]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+  QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
+
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(annotations.GetSegments().size(), 2u);
+  EXPECT_EQ(annotations.GetSegments()[0].class_id, 2);
+  EXPECT_EQ(annotations.GetSegments()[1].class_id, 5);
+  EXPECT_EQ(config_.GetClasses().size(), 3);
+  EXPECT_EQ(classes_updated.count(), 0);
+}
+
 // A plugin printing a huge (valid JSON) coordinate used to produce INT_MIN
 // vertices through an out-of-range int cast; that detection is now dropped.
 TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)

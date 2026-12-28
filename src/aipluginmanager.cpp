@@ -268,16 +268,17 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       }
     }
 
-    // If no match by name and we have class_id, try to map by index
+    // No match by name: class_id is a project class id, as in label files and exported
+    // datasets (not a list position); an unknown id is auto-created below
     if (class_id == -1 && external_class_id >= 0)
     {
-      const auto& classes = project_config_->GetClasses();
-      if (external_class_id < classes.size())
+      if (const ProjectClass* cls =
+              FindClassById(project_config_->GetClasses(), external_class_id))
       {
-        class_id = classes[external_class_id].id;
-        resolved_class_name = classes[external_class_id].name;
+        class_id = cls->id;
+        resolved_class_name = cls->name;
         spdlog::info("Mapped external class_id {} to project class: {}", external_class_id,
-                   classes[external_class_id].name.toStdString());
+                     cls->name.toStdString());
       }
     }
 
