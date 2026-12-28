@@ -2536,16 +2536,25 @@ TEST_F(PolygonCanvasInteractionTest, LeavingCanvasClearsRings)
   EXPECT_EQ(CountPixels(Render(&canvas_), qRgb(255, 0, 0)), 0);
 }
 
-TEST_F(PolygonCanvasInteractionTest, CtrlShiftClickOnDifferentPressAndReleaseMovesOnce)
+TEST_F(PolygonCanvasInteractionTest, CtrlShiftReleasedWithoutKeysOnlyMovesVertex)
 {
-  const segcore::SegmentId id = AddTriangle();
-  set_.SelectSegment(id);
-  // Pressed with Ctrl+Shift, released after both keys went up: the release does not select
+  // Polygon being drawn, nothing selected: a release handled as a plain click would add a point
+  // (drawing mode) or select the polygon under the cursor
+  canvas_.SetDrawingMode(0);
+  for (const auto& p : triangle_)
+    Click(&canvas_, QPointF(p.x, p.y));
+  ASSERT_EQ(Selected(), segcore::kInvalidSegmentId);
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+
+  // Pressed with Ctrl+Shift, released after both keys went up
   SendButton(&canvas_, QEvent::MouseButtonPress, QPointF(97, 97), Qt::LeftButton,
              Qt::ControlModifier | Qt::ShiftModifier);
   SendButton(&canvas_, QEvent::MouseButtonRelease, QPointF(97, 97), Qt::LeftButton);
-  EXPECT_EQ(set_.GetSegment(id)->points[2], (segcore::Point2D{97, 97}));
-  EXPECT_EQ(Selected(), id);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  const std::vector<segcore::Point2D> moved{{10, 10}, {100, 10}, {97, 97}};
+  EXPECT_EQ(set_.GetInProgress()->points, moved);
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
 }
 
 TEST_F(PolygonCanvasInteractionTest, CtrlShiftClickTooFarReportsInsteadOfMoving)
