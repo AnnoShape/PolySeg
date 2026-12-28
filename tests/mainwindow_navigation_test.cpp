@@ -11,9 +11,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QLabel>
 #include <QMessageBox>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -70,21 +72,49 @@ class MainWindowNavigationTest : public ::testing::Test
     config.SetImportPathConfig(import_paths);
     ASSERT_TRUE(config.SaveToFile(dir_ + "/Nav.polyseg"));
 
-    QSettings settings("PolySeg", "PolySeg");
-    settings.clear();
-    settings.setValue("lastProject", dir_ + "/Nav.polyseg");
-    settings.sync();
-
-    window_ = std::make_unique<MainWindow>();
-    window_->show();
-    ASSERT_TRUE(QTest::qWaitForWindowExposed(window_.get()));
-    canvas_ = window_->findChild<PolygonCanvas*>();
+    OpenWindow(dir_ + "/Nav.polyseg");
     ASSERT_NE(canvas_, nullptr);
     ASSERT_EQ(window_->ImageList(), (QStringList{"a.png", "b.png", "c.png"}));
     ASSERT_EQ(Current(), "a.png");
   }
 
   void TearDown() override { window_.reset(); }
+
+  // Opens a new window that loads `project_file` as the last project.
+  void OpenWindow(const QString& project_file)
+  {
+    window_.reset();
+    QSettings settings("PolySeg", "PolySeg");
+    settings.clear();
+    settings.setValue("lastProject", project_file);
+    settings.sync();
+
+    window_ = std::make_unique<MainWindow>();
+    window_->show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(window_.get()));
+    canvas_ = window_->findChild<PolygonCanvas*>();
+  }
+
+  // Centre field of the status bar ("Image i/n ..." or "No image loaded").
+  std::string ImageStatus() const
+  {
+    for (const QLabel* label : window_->statusBar()->findChildren<QLabel*>())
+    {
+      if (label->text().startsWith("Image ") || label->text() == "No image loaded")
+        return label->text().toStdString();
+    }
+    return {};
+  }
+
+  // Writes a 20x10 image to <root>/import/<name> and returns its path.
+  QString ImportImage(const QString& name) const
+  {
+    QDir().mkpath(root_.path() + "/import");
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    const QString path = root_.path() + "/import/" + name;
+    return image.save(path) ? path : QString();
+  }
 
   QString LabelPath(const QString& base) const { return dir_ + "/labels/" + base + ".txt"; }
   std::string Current() const
@@ -98,8 +128,8 @@ class MainWindowNavigationTest : public ::testing::Test
     QTest::keyClick(canvas_, key, modifiers);
   }
 
-  // Runs Add Images for `file` and confirms the result box.
-  void AddImage(const QString& file)
+  // Runs Add Images for `files` (empty: rescan only) and confirms the result box.
+  void AddImages(const QStringList& files)
   {
     QTimer driver;
     driver.setInterval(10);
@@ -113,7 +143,7 @@ class MainWindowNavigationTest : public ::testing::Test
                        box->done(QMessageBox::Ok);
                      });
     driver.start();
-    window_->AddImageFiles({file});
+    window_->AddImageFiles(files);
     driver.stop();
   }
 
@@ -196,18 +226,67 @@ TEST_F(MainWindowNavigationTest, AddedImagesKeepTheCurrentPosition)
 {
   Press(Qt::Key_Right);
   ASSERT_EQ(Current(), "b.png");
-  ASSERT_TRUE(QDir().mkpath(root_.path() + "/import"));
-  QImage image(20, 10, QImage::Format_RGB32);
-  image.fill(Qt::white);
-  ASSERT_TRUE(image.save(root_.path() + "/import/0.png"));
+  ASSERT_EQ(ImageStatus(), "Image 2/3 - b.png (20x10)");
+  const QString added = ImportImage("0.png");
+  ASSERT_FALSE(added.isEmpty());
 
-  AddImage(root_.path() + "/import/0.png");
+  AddImages({added});
   ASSERT_EQ(window_->ImageList(), (QStringList{"0.png", "a.png", "b.png", "c.png"}));
   ASSERT_EQ(Current(), "b.png");
+  EXPECT_EQ(ImageStatus(), "Image 3/4 - b.png (20x10)");
 
   Press(Qt::Key_Right);
   EXPECT_EQ(Current(), "c.png");
+  EXPECT_EQ(ImageStatus(), "Image 4/4 - c.png (20x10)");
   Press(Qt::Key_Left);
   Press(Qt::Key_Left);
   EXPECT_EQ(Current(), "a.png");
+}
+
+// The shown image's file is gone after a rescan: no index for it, navigation restarts at the
+// first image instead of using a position in the old list.
+TEST_F(MainWindowNavigationTest, RescanWithoutTheShownFileRestartsNavigation)
+{
+  Press(Qt::Key_End);
+  ASSERT_EQ(Current(), "c.png");
+  ASSERT_TRUE(QFile::remove(dir_ + "/images/c.png"));
+
+  AddImages({});
+  ASSERT_EQ(window_->ImageList(), (QStringList{"a.png", "b.png"}));
+  EXPECT_EQ(ImageStatus(), "No image loaded");
+
+  Press(Qt::Key_Right);
+  EXPECT_EQ(Current(), "a.png");
+  EXPECT_EQ(ImageStatus(), "Image 1/2 - Annotated - a.png (20x10)");
+}
+
+// A project without images shows nothing (index -1); a rescan that finds images keeps that
+// state until Add Images loads the first one.
+TEST_F(MainWindowNavigationTest, RescanWithNoImageShownKeepsNoIndex)
+{
+  const QString empty_dir = root_.path() + "/Empty";
+  ASSERT_TRUE(QDir().mkpath(empty_dir + "/images"));
+  ASSERT_TRUE(QDir().mkpath(empty_dir + "/labels"));
+  ProjectConfig config;
+  config.SetProjectName("Empty");
+  config.AddClass("leg", QColor(10, 20, 30));
+  ImportPathConfig import_paths;
+  import_paths.base_path = root_.path() + "/import";
+  config.SetImportPathConfig(import_paths);
+  ASSERT_TRUE(config.SaveToFile(empty_dir + "/Empty.polyseg"));
+  OpenWindow(empty_dir + "/Empty.polyseg");
+  ASSERT_TRUE(window_->ImageList().isEmpty());
+  ASSERT_EQ(Current(), "");
+  ASSERT_EQ(ImageStatus(), "No image loaded");
+
+  const QString first = ImportImage("x.png");
+  const QString second = ImportImage("y.png");
+  ASSERT_FALSE(first.isEmpty());
+  ASSERT_FALSE(second.isEmpty());
+  AddImages({second, first});
+  ASSERT_EQ(window_->ImageList(), (QStringList{"x.png", "y.png"}));
+  EXPECT_EQ(Current(), "x.png");
+  EXPECT_EQ(ImageStatus(), "Image 1/2 - x.png (20x10)");
+  Press(Qt::Key_Right);
+  EXPECT_EQ(Current(), "y.png");
 }
