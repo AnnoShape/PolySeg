@@ -2,6 +2,7 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <optional>
 
 #include "labelstore.h"
 #include "projectconfig.h"
@@ -107,6 +108,7 @@ class MainWindow : public QMainWindow
   // Edge assist (thermal edges)
   void FitPolygonsToEdges(bool selected_only);
   void ShowEdgeAssistSettings();
+  void ShowTemperatureStatistics();
 
   // Edit operations
   void Undo();
@@ -124,6 +126,7 @@ class MainWindow : public QMainWindow
 
  protected:
   void keyPressEvent(QKeyEvent* event) override;
+  void closeEvent(QCloseEvent* event) override;
   bool eventFilter(QObject* obj, QEvent* event) override;
 
  private:
@@ -139,6 +142,10 @@ class MainWindow : public QMainWindow
   bool SaveCurrentImageLabels(LabelStore::SaveKind kind);
   // Edge assist parameters of the project (the user's QSettings for older projects) -> canvas
   void ApplyProjectEdgeAssistSettings();
+  // Writes or removes <label>.stats.csv after an auto-save (see DecideStatsCsvAction)
+  void UpdateTemperatureStatsCsv(const QString& label_path, bool label_written, bool has_labels);
+  // Runs the UpdateTemperatureStatsCsv left pending by the last auto-save
+  void FlushTemperatureStatsCsv();
   void UpdateWindowTitle();
   void ScanProjectImages();
   void UpdateStatusBar();
@@ -165,6 +172,14 @@ class MainWindow : public QMainWindow
   QString project_directory_;
   // Reason of the last failed label or project file write (for message boxes).
   QString last_save_error_;
+  // Last auto-save of the current image, for the deferred statistics CSV
+  struct PendingStatsCsv
+  {
+    QString label_path;
+    bool label_written = false;
+    bool has_labels = false;
+  };
+  std::optional<PendingStatsCsv> pending_stats_csv_;
   // Save errors stay visible longer than the usual 3 s status messages.
   static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;

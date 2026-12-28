@@ -68,6 +68,7 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Livewire Edges"] = "Ctrl+W";
   defaults["Fit Polygon to Edges"] = "Ctrl+Shift+F";
   defaults["Fit All Polygons to Edges"] = "";
+  defaults["Temperature Statistics"] = "";
   defaults["Class Guideline"] = "F2";
   return defaults;
 }

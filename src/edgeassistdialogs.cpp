@@ -9,13 +9,17 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -91,13 +95,16 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
     : QDialog(parent), image_width_(image_width), offer_save_as_defaults_(offer_save_as_defaults)
 {
   setWindowTitle("Edge Assist Settings");
-  auto* layout = new QVBoxLayout(this);
+  // Groups scroll on small screens; the storage note and the buttons stay visible
+  auto* outer = new QVBoxLayout(this);
+  auto* content = new QWidget;
+  auto* layout = new QVBoxLayout(content);
   if (!storage_note.isEmpty())
   {
     auto* note = new QLabel(storage_note);
     note->setWordWrap(true);
     note->setObjectName("storage_note");
-    layout->addWidget(note);
+    outer->addWidget(note);
   }
 
   auto* iso_box = new QGroupBox("Isotherms (display, your settings)");
@@ -185,10 +192,34 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   scale->addRow("Effective for current image:", effective_);
   layout->addWidget(scale_box);
 
+  auto* stats_box = new QGroupBox("Temperature statistics");
+  auto* stats = new QFormLayout(stats_box);
+  stats_ring_gap_ = MakeSpin("stats_ring_gap", 0.5, 1, " px");
+  stats_ring_width_ = MakeSpin("stats_ring_width", 0.5, 1, " px");
+  stats_ring_gap_->setToolTip("Pixels next to the polygon left out of the background ring");
+  stats_ring_width_->setToolTip("Width of the background ring used for delta-T (0 = no ring)");
+  export_stats_csv_ = new QCheckBox("Write <label>.stats.csv next to each saved label file");
+  export_stats_csv_->setToolTip(
+      "Written on auto-save, only with a temperature file (not with grey levels). The CSV is a "
+      "snapshot from the last save of that image; labels written by plugins or batch jobs get "
+      "none. The file is removed when the labels become empty or the option is off.");
+  stats->addRow("Background ring gap:", stats_ring_gap_);
+  stats->addRow("Background ring width:", stats_ring_width_);
+  stats->addRow(export_stats_csv_);
+  layout->addWidget(stats_box);
+
   save_as_defaults_ = new QCheckBox("Also save as my defaults (used for new projects)");
   save_as_defaults_->setObjectName("save_as_defaults");
   save_as_defaults_->setVisible(offer_save_as_defaults);
-  layout->addWidget(save_as_defaults_);
+  layout->addStretch(1);
+  auto* scroll = new QScrollArea;
+  scroll->setObjectName("settings_scroll");
+  scroll->setWidget(content);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setMinimumWidth(content->sizeHint().width() + 24);
+  outer->addWidget(scroll, 1);
+  outer->addWidget(save_as_defaults_);
 
   SetValues(s);
   for (auto* box : {snap_radius_, lw_margin_, fit_offset_, sigma_})
@@ -224,7 +255,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
             d.temperature_dir = temperature_dir_->text();  // a folder, not a tuning parameter
             SetValues(d);
           });
-  layout->addWidget(buttons);
+  outer->addWidget(buttons);
 }
 
 bool EdgeAssistSettingsDialog::SaveAsUserDefaults() const
@@ -259,6 +290,9 @@ void EdgeAssistSettingsDialog::SetValues(const EdgeAssistSettings& s)
   fit_offset_->setValue(s.fit_max_offset);
   scale_with_image_->setChecked(s.scale_with_image);
   reference_width_->setValue(s.reference_width);
+  stats_ring_gap_->setValue(s.stats_ring_gap);
+  stats_ring_width_->setValue(s.stats_ring_width);
+  export_stats_csv_->setChecked(s.export_stats_csv);
 }
 
 void EdgeAssistSettingsDialog::OrderGrayRange()
@@ -315,6 +349,9 @@ EdgeAssistSettings EdgeAssistSettingsDialog::GetSettings() const
   s.fit_max_offset = fit_offset_->value();
   s.scale_with_image = scale_with_image_->isChecked();
   s.reference_width = reference_width_->value();
+  s.stats_ring_gap = stats_ring_gap_->value();
+  s.stats_ring_width = stats_ring_width_->value();
+  s.export_stats_csv = export_stats_csv_->isChecked();
   return s;
 }
 
@@ -484,4 +521,114 @@ void EdgeFitPreviewDialog::Render()
   if (show_after_->isChecked() || show_both_->isChecked()) draw(after_, QColor(48, 255, 48), 1);
   p.end();
   view_->setPixmap(QPixmap::fromImage(canvas));
+}
+
+// ---------------------------------------------------------------------------
+
+TemperatureStatsDialog::TemperatureStatsDialog(
+    const std::vector<edgefit::TemperatureStatsRow>& rows, const TemperatureStatsView& view,
+    QWidget* parent)
+    : QDialog(parent), csv_(view.csv), csv_path_(view.csv_path)
+{
+  setWindowTitle("Temperature Statistics");
+  auto* layout = new QVBoxLayout(this);
+  auto* info = new QLabel(QString("Source: %1\nBackground ring: %2").arg(view.source, view.ring));
+  info->setWordWrap(true);
+  layout->addWidget(info);
+  if (!view.real_temperatures)
+  {
+    auto* warning = new QLabel(
+        "No temperature file: the values below are derived from grey levels with the mapping "
+        "set in Edge Assist Settings and are NOT real temperatures.\nReason: " +
+        view.fallback_reason);
+    warning->setObjectName("grey_warning");
+    warning->setWordWrap(true);
+    warning->setStyleSheet("QLabel { color: #c62828; font-weight: bold; }");
+    layout->addWidget(warning);
+  }
+
+  const QString unit = view.real_temperatures ? " [" + kDegrees.trimmed() + "]"
+                                              : QString(" (grey-derived)");
+  const QStringList headers{"#",
+                            "Class",
+                            "Covered px",
+                            "Valid px",
+                            "T min" + unit,
+                            "T max" + unit,
+                            "T mean" + unit,
+                            "Std" + unit,
+                            "Ring px",
+                            "Ring mean" + unit,
+                            "Delta-T" + unit};
+  enum Column
+  {
+    kClass = 1,
+    kValidPx = 3,
+    kRingPx = 8,
+    kDeltaT = 10
+  };
+  auto* table = new QTableWidget(static_cast<int>(rows.size()), static_cast<int>(headers.size()));
+  table->setObjectName("stats_table");
+  table->setHorizontalHeaderLabels(headers);
+  table->horizontalHeaderItem(kValidPx)->setToolTip(
+      "Covered pixels with a finite temperature value (used for the statistics). Boundary "
+      "pixels of the polygon are included.");
+  table->horizontalHeaderItem(kRingPx)->setToolTip(
+      "Valid pixels of the background ring (outside the polygon and all other polygons)");
+  table->horizontalHeaderItem(kDeltaT)->setToolTip(
+      "Mean inside the polygon minus mean of the background ring (positive = polygon warmer). "
+      "Blank when the ring has no valid pixels: ring width 0, or the ring lies outside the "
+      "image or under other polygons.");
+  table->verticalHeader()->setVisible(false);
+  table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  table->setSelectionBehavior(QAbstractItemView::SelectRows);
+  const auto number = [](double v) { return QString::number(v, 'f', 2); };
+  for (int r = 0; r < static_cast<int>(rows.size()); ++r)
+  {
+    const auto& row = rows[static_cast<size_t>(r)];
+    const auto& in = row.stats.inside;
+    const bool delta = row.stats.HasDeltaT();
+    const bool ring = row.stats.ring.IsValid();
+    QString class_text = QString::fromStdString(row.class_name);
+    class_text = class_text.isEmpty() ? QString::number(row.class_id)
+                                      : QString("%1 (%2)").arg(class_text).arg(row.class_id);
+    const QStringList cells{QString::number(row.polygon_index),
+                            class_text,
+                            QString::number(row.stats.covered_pixels),
+                            QString::number(in.count),
+                            in.IsValid() ? number(in.min) : QString(),
+                            in.IsValid() ? number(in.max) : QString(),
+                            in.IsValid() ? number(in.mean) : QString(),
+                            in.IsValid() ? number(in.stddev) : QString(),
+                            QString::number(row.stats.ring.count),
+                            ring ? number(row.stats.ring.mean) : QString(),
+                            delta ? number(row.stats.DeltaT()) : QString()};
+    for (int c = 0; c < static_cast<int>(cells.size()); ++c)
+    {
+      auto* item = new QTableWidgetItem(cells[c]);
+      if (c != kClass) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+      table->setItem(r, c, item);
+    }
+  }
+  table->resizeColumnsToContents();
+  if (view.selected_row >= 0 && view.selected_row < table->rowCount())
+    table->selectRow(view.selected_row);
+  layout->addWidget(table);
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+  auto* save = buttons->addButton("Save CSV...", QDialogButtonBox::ActionRole);
+  connect(save, &QPushButton::clicked, this, &TemperatureStatsDialog::SaveCsv);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  layout->addWidget(buttons);
+  resize(900, 380);
+}
+
+void TemperatureStatsDialog::SaveCsv()
+{
+  const QString path = QFileDialog::getSaveFileName(this, "Save Temperature Statistics",
+                                                    csv_path_, "CSV files (*.csv)");
+  if (path.isEmpty()) return;
+  QString error;
+  if (!EdgeAssist::WriteStatsCsv(path, csv_, &error))
+    QMessageBox::warning(this, "Save CSV", "Cannot write " + path + ":\n" + error);
 }

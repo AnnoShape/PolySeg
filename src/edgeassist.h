@@ -8,22 +8,26 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <edgefit/edge_field.h>
 #include <edgefit/isolines.h>
 #include <edgefit/livewire.h>
+#include <edgefit/temperature_stats.h>
+#include <segcore/segment.h>
 #include <segcore/types.h>
 
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
 
 // User-tunable parameters of the edge-assist tools (isotherms, gradient snap,
-// livewire, polygon fitting). The owner loads them and passes them in, so
+// livewire, polygon fitting, temperature statistics). The owner loads them and passes them in, so
 // EdgeAssist itself never touches QSettings or the project file.
 // Two scopes (see the field table in edgeassist.cpp):
-// - project parameters (everything that changes Fit results) are stored in the
+// - project parameters (everything that changes Fit / statistics results) are stored in the
 //   project file (ProjectConfig "edge_assist" block, ProjectJson), so every user
 //   of a project gets the same results;
 // - user parameters (display options: isotherm step, bold lines, opacity; and
@@ -54,6 +58,15 @@ struct EdgeAssistSettings
   // Pixel parameter scaling
   bool scale_with_image = true;
   int reference_width = 320;  // pixel parameters are given for this image width
+  // Temperature statistics: background ring around each polygon (pixel values,
+  // scaled like the other pixel parameters). The inside statistics include the
+  // boundary pixels of the polygon.
+  double stats_ring_gap = 2.0;    // px left out next to the polygon (blurred edge)
+  double stats_ring_width = 5.0;  // px
+  // Write <label>.stats.csv next to each label file saved by auto-save, only
+  // with real temperatures (not grey levels). The CSV is a snapshot from the
+  // last save of that image; labels written by plugins / batch jobs get none.
+  bool export_stats_csv = false;
 
   static EdgeAssistSettings Load();
   void Save() const;           // all parameters -> QSettings
@@ -115,6 +128,26 @@ EdgeAssistStoragePlan PlanEdgeAssistStorage(const EdgeAssistSettings& original,
                                             const QJsonObject& project_block,
                                             bool save_as_defaults);
 
+// Lifecycle of the optional <label>.stats.csv, an app-owned file next to the label file.
+enum class StatsCsvAction
+{
+  kKeep,    // leave the file alone (the label write failed)
+  kWrite,   // (re)write it
+  kRemove,  // delete it if present
+};
+// Decision after an auto-save of the labels: remove the CSV when the labels are
+// empty, when the export is off, or without real temperatures (grey levels);
+// write it only after a successful label write.
+StatsCsvAction DecideStatsCsvAction(bool label_write_ok, bool has_labels, bool export_enabled,
+                                    bool real_temperatures);
+// Carries out `action` on the app-owned CSV at `path`. `make_csv` is called only
+// for kWrite, so no statistics are computed otherwise; std::nullopt from it
+// leaves the file alone. Returns false (and sets *error) when the CSV could not
+// be computed, written or removed.
+bool ApplyStatsCsvAction(const QString& path, StatsCsvAction action,
+                         const std::function<std::optional<QString>()>& make_csv,
+                         QString* error = nullptr);
+
 class EdgeAssist
 {
  public:
@@ -159,12 +192,53 @@ class EdgeAssist
   float FitMaxOffset() const;
   float SmoothingSigma() const;
   static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
+  edgefit::RingParams StatsRing() const;
 
   QPoint Snap(const QPoint& p, std::optional<QPointF> normal);
   // Livewire path from a to b, simplified; includes both endpoints.
   QVector<QPoint> LiveWire(const QPoint& a, const QPoint& b);
   std::vector<segcore::Point2D> FitPolygon(const std::vector<segcore::Point2D>& polygon,
                                            bool snap_vertices);
+
+  // Where the temperatures come from. kGreyLevels: no usable temperature file
+  // (see FallbackReason()), values are derived from grey levels and are not
+  // real temperatures.
+  enum class TemperatureSource
+  {
+    kNone,  // no image
+    kFile,
+    kGreyLevels,
+  };
+  // Loads the temperature data if needed.
+  TemperatureSource Source();
+  // Why the grey-level fallback is used (empty with a temperature file or
+  // before the temperature data is loaded).
+  QString FallbackReason() const { return fallback_reason_; }
+
+  // Temperature statistics of each polygon (inside it and in its background
+  // ring; the other polygons are left out of the ring), computed on the raw
+  // (unsmoothed) temperature data. Segments with fewer than 3 points are
+  // skipped like in the label file, so polygon_index is the label line index.
+  // Empty without polygons; std::nullopt (logged) when the statistics cannot be
+  // computed: no image loaded, or no temperature data matching the image.
+  // class_names[class_id] names the classes (missing entries stay empty).
+  std::optional<std::vector<edgefit::TemperatureStatsRow>> PolygonStats(
+      const std::vector<segcore::Segment>& segments, const QStringList& class_names = {});
+  // CSV export of rows from PolygonStats() for the current image.
+  QString StatsCsv(const std::vector<edgefit::TemperatureStatsRow>& rows);
+  // Human-readable description of the effective background ring.
+  QString StatsRingDescription() const;
+  // Index of the row of segment `id` in `rows`, or -1.
+  static int RowOfSegment(const std::vector<edgefit::TemperatureStatsRow>& rows,
+                          segcore::SegmentId id);
+  // <dir>/<base>.stats.csv for the label file <dir>/<base>.txt: the file owned
+  // by the auto-save export, which also deletes it (see DecideStatsCsvAction).
+  static QString StatsCsvPathForLabel(const QString& label_path);
+  // <dir>/<base>.temperature_stats.csv: suggested name for a manual export, so
+  // that a file saved by hand is never the one the auto-save export removes.
+  static QString ManualStatsCsvPath(const QString& path);
+  // Writes the CSV atomically (atomicfile.h); on failure returns false and sets *error.
+  static bool WriteStatsCsv(const QString& path, const QString& csv, QString* error = nullptr);
 
   // Candidate temperature files for an image path (first existing one is used).
   // Files next to the image and in ../thermal, ../temperature win over extra_dir,
@@ -174,6 +248,7 @@ class EdgeAssist
 
  private:
   void LoadTemperature();
+  bool EnsureTemperature();
   bool EnsureIsolines();
   QImage DrawIsolines(const QRect& roi, float scale) const;
   edgefit::LiveWireParams LiveWireParams() const;
@@ -187,6 +262,7 @@ class EdgeAssist
   bool temperature_loaded_ = false;
   bool uses_temperature_file_ = false;
   QString temperature_path_;
+  QString fallback_reason_;
   std::vector<float> temperature_;  // raw (unsmoothed) field, degrees C
   edgefit::EdgeField field_;
 
