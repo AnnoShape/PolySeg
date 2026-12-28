@@ -15,6 +15,7 @@
 #include "atomicfile.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
+#include "plugintrustdialog.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
 
@@ -121,6 +122,17 @@ plugincommand::Invocation AIPluginManager::BuildInvocation(
 {
   return plugincommand::Build(project_config_->GetPluginConfig(), args_template, variables,
                               project_directory_, args_field);
+}
+
+bool AIPluginManager::ApprovePlugin()
+{
+  if (plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
+                                            project_directory_))
+  {
+    return true;
+  }
+  emit StatusMessage("Plugin not approved; nothing was run", 10000);
+  return false;
 }
 
 void AIPluginManager::AnnounceIgnoredEnvSetup()
@@ -415,6 +427,10 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     QMessageBox::warning(nullptr, "No Image", "Please load an image first.");
     return;
   }
+  if (!ApprovePlugin())
+  {
+    return;
+  }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
 
@@ -481,6 +497,10 @@ void AIPluginManager::RunTrainModel()
   if (project_directory_.isEmpty())
   {
     QMessageBox::warning(nullptr, "No Project", "Please open a project first.");
+    return;
+  }
+  if (!ApprovePlugin())
+  {
     return;
   }
 
@@ -710,6 +730,10 @@ void AIPluginManager::RunBatchDetect()
     QMessageBox::critical(nullptr, "Plugin Error", probe.error);
     return;
   }
+  if (!ApprovePlugin())
+  {
+    return;
+  }
 
   // Confirm batch operation
   int total_images = image_list_->size();
@@ -753,6 +777,17 @@ void AIPluginManager::RunBatchDetect()
       skipped++;
       spdlog::info("Skipping (already approved): {}", image_file.toStdString());
       continue;
+    }
+
+    // A plugin changed during the batch needs consent again (cheap: one
+    // fingerprint); a denial stops the batch.
+    if (!ApprovePlugin())
+    {
+      emit StatusMessage(QString("Batch stopped: plugin not approved (%1 of %2 processed)")
+                             .arg(processed)
+                             .arg(total_images),
+                         10000);
+      return;
     }
 
     // Run detection on this image
@@ -825,6 +860,12 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
   if (!project_directory_.isEmpty())
   {
     process.setWorkingDirectory(project_directory_);
+  }
+
+  // Also checked here so that no caller runs an unapproved plugin.
+  if (!ApprovePlugin())
+  {
+    return;
   }
 
   spdlog::info("Batch detect: {}", plugincommand::FormatForLog(invocation).toStdString());

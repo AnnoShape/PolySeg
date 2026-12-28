@@ -37,6 +37,8 @@ class AIPluginManager : public QObject
 
   // Batch detection
   void RunBatchDetect();
+  // Runs the plugin on one image and writes its .meta file. Runs nothing
+  // unless the plugin is approved (see plugintrust.h).
   void BatchDetectOnImage(const QString& image_path);
 
   // Training
@@ -73,6 +75,9 @@ class AIPluginManager : public QObject
   // Logs and shows the notice for an ignored legacy env_setup, if any. Called
   // once per user action (one detect, one training, one batch).
   void AnnounceIgnoredEnvSetup();
+  // True when the user trusts the current plugin (asks if new or changed);
+  // otherwise reports that nothing was run.
+  bool ApprovePlugin();
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
   void ParseDetectionResults(const QString& json_output);
   LabelStore Labels() const { return LabelStore(project_directory_); }
