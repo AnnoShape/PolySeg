@@ -57,6 +57,21 @@ TEST(HitTestSegmentTest, OutsidePolygon)
   EXPECT_EQ(HitTestSegment(segs, {200, 200}), kInvalidSegmentId);
 }
 
+TEST(HitTestSegmentTest, OverlapPicksLastSegmentDrawnOnTop)
+{
+  Segment bottom;
+  bottom.id = 1;
+  bottom.points = {{0, 0}, {100, 0}, {100, 100}, {0, 100}};
+  Segment top;
+  top.id = 2;
+  top.points = {{50, 50}, {150, 50}, {150, 150}, {50, 150}};
+  const std::vector<Segment> segs = {bottom, top};
+  EXPECT_EQ(HitTestSegment(segs, {75, 75}), 2u);   // inside both
+  EXPECT_EQ(HitTestSegment(segs, {25, 25}), 1u);   // bottom only
+  EXPECT_EQ(HitTestSegment(segs, {125, 125}), 2u);  // top only
+  EXPECT_EQ(HitTestSegment({top, bottom}, {75, 75}), 1u);
+}
+
 TEST(InsertionIndexTest, ReturnsValidIndex)
 {
   Segment s = MakeSquare(1);

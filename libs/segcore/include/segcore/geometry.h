@@ -19,6 +19,8 @@ struct PointHit
 // All positions are image coordinates (see Point2D); `tolerance` is a distance in image pixels
 // (callers working in screen pixels divide by the zoom factor first).
 PointHit HitTestPoint(const std::vector<Segment>& segments, Point2D pos, double tolerance);
+// Segment whose polygon contains pos; where polygons overlap, the last one in `segments` (drawn
+// on top). kInvalidSegmentId if none.
 SegmentId HitTestSegment(const std::vector<Segment>& segments, Point2D pos);
 int InsertionIndex(const Segment& seg, Point2D pos);
 bool PointInPolygon(const std::vector<Point2D>& pts, Point2D pos);
