@@ -254,6 +254,7 @@ set_tests_properties(ui_smoke_tests PROPERTIES
 # MainWindow project state (New Project). Needs a QApplication; runs offscreen.
 add_executable(mainwindow_tests
     mainwindow_test.cpp
+    mainwindow_navigation_test.cpp
 )
 
 target_link_libraries(mainwindow_tests PRIVATE
@@ -262,6 +263,7 @@ target_link_libraries(mainwindow_tests PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
+    Qt6::Test
 )
 
 target_include_directories(mainwindow_tests PRIVATE
