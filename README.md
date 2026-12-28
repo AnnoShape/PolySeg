@@ -498,6 +498,13 @@ python3 ./plugins/model_plugin.py detect \
 }
 ```
 
+**Class of a detection:**
+- `class` (name) is matched first against the project class names.
+- Without a name match, an optional numeric `class_id` is the project class id, the same id
+  that label files and exported datasets use (not the position of the class in the class
+  list). Interactive detection only; batch detection matches by name.
+- A detection whose name and id match no class creates a new project class.
+
 **Coordinates are normalized (0.0 - 1.0):**
 - `x = pixel_x / image_width`
 - `y = pixel_y / image_height`

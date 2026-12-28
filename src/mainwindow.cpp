@@ -50,6 +50,7 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "atomicfile.h"
+#include "classlookup.h"
 #include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "imagenavigator.h"
@@ -103,8 +104,14 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   // Connect AI Plugin Manager signals
   connect(ai_plugin_manager_, &AIPluginManager::StatusMessage, this,
           [this](const QString& msg, int timeout) { statusBar()->showMessage(msg, timeout); });
+  // A plugin may auto-create classes: draw them with their own color, not the fallback
   connect(ai_plugin_manager_, &AIPluginManager::ClassesUpdated, this,
-          &MainWindow::UpdateStatusBar);
+          [this]()
+          {
+            ui->label->SetClassColors(BuildClassColorTable());
+            ui->label->update();
+            UpdateStatusBar();
+          });
   connect(ai_plugin_manager_, &AIPluginManager::RequestNextUnreviewed, this,
           &MainWindow::NextUnreviewedImage);
 
@@ -436,17 +443,7 @@ void MainWindow::NextClass()
   int count = classes.size();
   if (count > 0)
   {
-    // Find current class index
-    int current_index = -1;
-    for (int i = 0; i < classes.size(); ++i)
-    {
-      if (classes[i].id == current_class_id_)
-      {
-        current_index = i;
-        break;
-      }
-    }
-    
+    const int current_index = ClassPositionById(classes, current_class_id_);
     int next = (current_index + 1) % count;
     OnClassSelected(next);
   }
@@ -458,18 +455,9 @@ void MainWindow::PreviousClass()
   int count = classes.size();
   if (count > 0)
   {
-    // Find current class index
-    int current_index = -1;
-    for (int i = 0; i < classes.size(); ++i)
-    {
-      if (classes[i].id == current_class_id_)
-      {
-        current_index = i;
-        break;
-      }
-    }
-    
-    int prev = (current_index - 1 + count) % count;
+    const int current_index = ClassPositionById(classes, current_class_id_);
+    // Without a current class (removed), Previous starts from the end of the list
+    const int prev = current_index < 0 ? count - 1 : (current_index - 1 + count) % count;
     OnClassSelected(prev);
   }
 }
@@ -882,14 +870,8 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
 {
-  QVector<QColor> colors;
-  for (const auto& cls : project_config_.GetClasses())
-  {
-    while (colors.size() <= cls.index)
-      colors.append(Qt::red);
-    colors[cls.index] = cls.color;
-  }
-  return colors;
+  // The canvas looks colors up by segment class id, not by list position
+  return ClassColorTableById(project_config_.GetClasses());
 }
 
 void MainWindow::LoadImageAtIndex(int index)
@@ -1464,13 +1446,13 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
   // Keep the current class if it still exists, otherwise select the first one, so the
   // canvas never keeps drawing with the id of a deleted class.
   const auto& classes = project_config_.GetClasses();
-  const bool current_valid =
-      std::any_of(classes.begin(), classes.end(),
-                  [this](const ProjectClass& pc) { return pc.id == current_class_id_; });
-  if (!classes.isEmpty() && !current_valid)
+  if (!classes.isEmpty() && FindClassById(classes, current_class_id_) == nullptr)
   {
     OnClassSelected(0);
   }
+  // Edited, moved or removed classes are drawn with their new colors right away
+  ui->label->SetClassColors(BuildClassColorTable());
+  ui->label->update();
 
   UpdateWindowTitle();
   UpdateStatusBar();
@@ -1615,7 +1597,7 @@ void MainWindow::UpdateTemperatureStatsCsv(const QString& label_path, bool label
   {
     if (ui->label->GetAnnotationSet() == nullptr) return std::nullopt;
     const auto rows = assist.PolygonStats(ui->label->GetAnnotationSet()->GetSegments(),
-                                          project_config_.ClassNamesByIndex());
+                                          ClassNamesById(project_config_.GetClasses()));
     if (!rows.has_value()) return std::nullopt;
     return assist.StatsCsv(*rows);
   };
@@ -1652,7 +1634,7 @@ void MainWindow::ShowTemperatureStatistics()
   }
   QApplication::setOverrideCursor(Qt::WaitCursor);
   const auto computed = assist.PolygonStats(canvas->GetAnnotationSet()->GetSegments(),
-                                            project_config_.ClassNamesByIndex());
+                                            ClassNamesById(project_config_.GetClasses()));
   QApplication::restoreOverrideCursor();
   if (!computed.has_value())
   {
@@ -1774,22 +1756,10 @@ void MainWindow::UpdateStatusBar()
   }
 
   // Right: Class info (current_class_id_ is a class id, not a list position)
-  const auto& classes = project_config_.GetClasses();
-  int class_position = -1;
-  for (int i = 0; i < classes.size(); ++i)
+  const QString class_text = ClassPositionText(project_config_.GetClasses(), current_class_id_);
+  if (!class_text.isEmpty())
   {
-    if (classes[i].id == current_class_id_)
-    {
-      class_position = i;
-      break;
-    }
-  }
-  if (class_position >= 0)
-  {
-    status_right_->setText(QString("Class: %1 [%2/%3]")
-                               .arg(classes[class_position].name)
-                               .arg(class_position + 1)
-                               .arg(classes.size()));
+    status_right_->setText("Class: " + class_text);
   }
   else
   {
@@ -1903,8 +1873,10 @@ QString MainWindow::GetProjectStatistics() const
           "<th>Index</th><th>Class Name</th><th>Color</th><th>Polygons</th><th>Images Used</th></tr>";
   
   int total_polygons = 0;
-  for (const auto& pc : classes)
+  // Counts are keyed by class id; the first column is the list position (as in the status bar)
+  for (int position = 0; position < classes.size(); ++position)
   {
+    const ProjectClass& pc = classes[position];
     int polygon_count = class_polygon_counts.value(pc.id, 0);
     int image_count = class_image_counts.value(pc.id).size();
     total_polygons += polygon_count;
@@ -1913,7 +1885,7 @@ QString MainWindow::GetProjectStatistics() const
                             .arg(pc.color.name());
     
     html += QString("<tr><td align='center'>%1</td><td>%2</td><td align='center'>%3</td><td align='center'>%4</td><td align='center'>%5</td></tr>")
-                .arg(pc.index + 1)
+                .arg(position + 1)
                 .arg(pc.name)
                 .arg(color_box)
                 .arg(polygon_count)

@@ -143,8 +143,6 @@ class ProjectConfig
   void ReorderClasses(const QVector<ProjectClass>& new_order);  // Replace with new order
   ProjectClass* GetClass(int class_id);
   const QVector<ProjectClass>& GetClasses() const { return classes_; }
-  // Class names indexed by ProjectClass::index (= class_id in label files); gaps stay empty.
-  QStringList ClassNamesByIndex() const;
 
   QString GetProjectName() const { return project_name_; }
   void SetProjectName(const QString& name) { project_name_ = name; }

@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 
+#include "classlookup.h"
 #include "edgeassist.h"
 #include "projectconfig.h"
 
@@ -432,16 +433,6 @@ TEST(EdgeAssistProjectSettingsTest, DefaultRingGapIsTwoPixels)
   EXPECT_DOUBLE_EQ(EdgeAssistSettings().stats_ring_gap, 2.0);
 }
 
-TEST(EdgeAssistProjectSettingsTest, ClassNamesByIndex)
-{
-  ProjectConfig config;
-  config.AddClass("leg", Qt::red);
-  config.AddClass("foot", Qt::blue);
-  const QStringList names = config.ClassNamesByIndex();
-  ASSERT_GE(names.size(), 2);
-  for (const auto& cls : config.GetClasses()) EXPECT_EQ(names[cls.index], cls.name);
-}
-
 // --- statistics through EdgeAssist ------------------------------------------
 
 TEST(EdgeAssistStatsTest, GreyFallbackStatisticsAndReason)
@@ -465,6 +456,39 @@ TEST(EdgeAssistStatsTest, GreyFallbackStatisticsAndReason)
   ASSERT_EQ(lines.size(), 2);
   EXPECT_TRUE(lines[0].startsWith("image,polygon_index,class_id,class_name,covered_pixels"));
   EXPECT_TRUE(lines[1].endsWith(",grey,0.000,4.000")) << lines[1].toStdString();
+}
+
+// Segments store ProjectClass::id; rows are named through ClassNamesById, so ids 5 and 2 keep
+// their names after the classes were reordered (names by list position or index would give
+// empty names or the other class).
+TEST(EdgeAssistStatsTest, RowsAreNamedByClassIdAfterReorder)
+{
+  ProjectConfig config;
+  for (int i = 0; i < 6; ++i) config.AddClass(QString("tmp%1").arg(i), Qt::gray);  // ids 0..5
+  config.UpdateClass(2, "arm", Qt::green);
+  config.UpdateClass(5, "leg", Qt::red);
+  for (int id : {0, 1, 3, 4}) config.RemoveClass(id);
+  config.MoveClass(5, -1);  // leg (id 5) first, arm (id 2) second
+  ASSERT_EQ(config.GetClasses().size(), 2);
+  ASSERT_EQ(config.GetClasses()[0].id, 5);
+  ASSERT_EQ(config.GetClasses()[1].id, 2);
+
+  EdgeAssist assist;
+  assist.SetSettings(GreySettings());
+  assist.SetImage(HotImage(40, 30, {}), QString());
+  const std::vector<segcore::Segment> segments{RectSegment(2, 2, 8, 8, 2, 1),
+                                               RectSegment(20, 10, 30, 20, 5, 2)};
+  const auto rows = Stats(assist, segments, ClassNamesById(config.GetClasses()));
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[0].class_id, 2);
+  EXPECT_EQ(rows[0].class_name, "arm");
+  EXPECT_EQ(rows[1].class_id, 5);
+  EXPECT_EQ(rows[1].class_name, "leg");
+
+  const QStringList lines = assist.StatsCsv(rows).split('\n', Qt::SkipEmptyParts);
+  ASSERT_EQ(lines.size(), 3);
+  EXPECT_TRUE(lines[1].contains(",2,arm,")) << lines[1].toStdString();
+  EXPECT_TRUE(lines[2].contains(",5,leg,")) << lines[2].toStdString();
 }
 
 TEST(EdgeAssistStatsTest, MissingTemperatureFileIsTheReason)

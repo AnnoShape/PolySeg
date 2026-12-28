@@ -20,7 +20,9 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
+#include <QTextEdit>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -417,6 +419,69 @@ class MainWindowGuidelineTest : public MainWindowProjectStateTest
     return window_->findChild<QAction*>("actionShowClassGuideline");
   }
 
+  // Replaces the label file of the open image and opens the project again.
+  void ReloadWithLabel(const QByteArray& label)
+  {
+    window_.reset();
+    ASSERT_TRUE(WriteAll(label_a_, label));
+    window_ = std::make_unique<MainWindow>();
+    ASSERT_NE(Canvas(), nullptr);
+    ASSERT_EQ(Canvas()->GetAnnotationCount(), label.count('\n'));
+  }
+
+  PolygonCanvas* Canvas() const { return window_->findChild<PolygonCanvas*>(); }
+
+  enum class Channel
+  {
+    kRed,
+    kGreen,
+    kBlue
+  };
+
+  // Pixels of the rendered canvas in which `channel` clearly dominates the other two.
+  int DominantPixels(Channel channel) const
+  {
+    const QImage frame = Canvas()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    int count = 0;
+    for (int y = 0; y < frame.height(); ++y)
+    {
+      for (int x = 0; x < frame.width(); ++x)
+      {
+        const QColor c = frame.pixelColor(x, y);
+        const int r = c.red();
+        const int g = c.green();
+        const int b = c.blue();
+        const bool dominant = channel == Channel::kRed     ? r > g + 100 && r > b + 100
+                              : channel == Channel::kGreen ? g > r + 100 && g > b + 100
+                                                           : b > r + 100 && b > g + 100;
+        if (dominant)
+          ++count;
+      }
+    }
+    return count;
+  }
+
+  // Text of the Project Statistics dialog.
+  QString ProjectStatisticsText()
+  {
+    QString text;
+    QTimer driver;
+    driver.setInterval(10);
+    QObject::connect(&driver, &QTimer::timeout,
+                     [&text]()
+                     {
+                       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                       if (dialog == nullptr)
+                         return;
+                       if (auto* edit = dialog->findChild<QTextEdit*>())
+                         text = edit->toPlainText();
+                       dialog->accept();
+                     });
+    driver.start();
+    window_->ShowProjectStatistics();
+    return text;
+  }
+
   QLabel* ClassStatusLabel() const
   {
     for (QLabel* label : window_->statusBar()->findChildren<QLabel*>())
@@ -435,6 +500,121 @@ TEST_F(MainWindowGuidelineTest, StatusBarLooksUpClassById)
   EXPECT_EQ(label->text(), "Class: leg [1/2]");
   window_->SelectClassByNumber(2);
   EXPECT_EQ(label->text(), "Class: arm [2/2]");
+}
+
+// Label files and segments store ProjectClass::id; the color table used to be filled by
+// ProjectClass::index, so class id 2 (arm) was drawn with the fallback color.
+TEST_F(MainWindowGuidelineTest, ColorsAndStatusBarFollowClassIdAfterReorder)
+{
+  QLabel* label = ClassStatusLabel();
+  ASSERT_NE(label, nullptr);
+  QVector<QColor> colors = window_->BuildClassColorTable();
+  EXPECT_EQ(colors.value(5), QColor("#ff0000"));
+  EXPECT_EQ(colors.value(2), QColor("#00ff00"));
+
+  // Move arm (id 2) to the top: positions and indices change, ids and colors do not.
+  ProjectConfig edited = window_->Config();
+  edited.MoveClass(2, -1);
+  ASSERT_EQ(edited.GetClasses()[0].id, 2);
+  window_->ApplyProjectConfigEdits(edited);
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+  EXPECT_EQ(label->text(), "Class: leg [2/2]");
+  colors = window_->BuildClassColorTable();
+  EXPECT_EQ(colors.value(5), QColor("#ff0000"));
+  EXPECT_EQ(colors.value(2), QColor("#00ff00"));
+  window_->SelectClassByNumber(1);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  EXPECT_EQ(label->text(), "Class: arm [1/2]");
+
+  // Removing leg leaves arm with its id and color.
+  edited = window_->Config();
+  edited.RemoveClass(5);
+  window_->ApplyProjectConfigEdits(edited);
+  EXPECT_EQ(label->text(), "Class: arm [1/1]");
+  EXPECT_EQ(window_->BuildClassColorTable().value(2), QColor("#00ff00"));
+}
+
+// ApplyProjectConfigEdits pushes the new color table to the canvas: a polygon of class id 5
+// is drawn in the edited color at once, not only after the next image load.
+TEST_F(MainWindowGuidelineTest, EditedClassColorIsDrawnAtOnce)
+{
+  ReloadWithLabel("5 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n");
+  EXPECT_GT(DominantPixels(Channel::kRed), 0);
+
+  ProjectConfig edited = window_->Config();
+  ProjectClass* leg = edited.GetClass(5);
+  ASSERT_NE(leg, nullptr);
+  leg->color = QColor("#0000ff");
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(edited));
+  ASSERT_EQ(window_->BuildClassColorTable().value(5), QColor("#0000ff"));
+  EXPECT_GT(DominantPixels(Channel::kBlue), 0);
+  EXPECT_EQ(DominantPixels(Channel::kRed), 0);
+}
+
+// A class created by a plugin (AddClass + ClassesUpdated, as in AIPluginManager) is drawn in
+// its own color; the canvas used to keep the fallback red until the next image load.
+TEST_F(MainWindowGuidelineTest, ClassCreatedByPluginIsDrawnInItsColor)
+{
+  ReloadWithLabel("6 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n");
+  EXPECT_GT(DominantPixels(Channel::kRed), 0);  // id 6 has no class yet: fallback red
+
+  // The plugin manager adds classes through its pointer to the window's project config.
+  auto& config = const_cast<ProjectConfig&>(window_->Config());
+  config.AddClass("hand", QColor("#0000ff"));
+  ASSERT_EQ(config.GetClasses().last().id, 6);
+  auto* manager = window_->findChild<AIPluginManager*>();
+  ASSERT_NE(manager, nullptr);
+  emit manager->ClassesUpdated();
+
+  EXPECT_EQ(window_->BuildClassColorTable().value(6), QColor("#0000ff"));
+  EXPECT_GT(DominantPixels(Channel::kBlue), 0);
+  EXPECT_EQ(DominantPixels(Channel::kRed), 0);
+}
+
+// The first column is the list position (ProjectClass::index is not renumbered by RemoveClass);
+// names and counts follow the class ids of the label file.
+TEST_F(MainWindowGuidelineTest, ProjectStatisticsFollowClassIdAfterReorder)
+{
+  ReloadWithLabel(
+      "5 0.1 0.1 0.4 0.1 0.4 0.4\n"
+      "2 0.5 0.5 0.9 0.5 0.9 0.9\n"
+      "2 0.1 0.5 0.4 0.5 0.4 0.9\n");
+
+  ProjectConfig edited = window_->Config();
+  edited.AddClass("hand", Qt::blue);  // id 6
+  ASSERT_EQ(edited.GetClasses().last().id, 6);
+  edited.MoveClass(6, -1);  // leg, hand, arm
+  edited.RemoveClass(5);    // hand, arm with indices 1 and 2
+  ASSERT_EQ(edited.GetClasses()[0].id, 6);
+  ASSERT_EQ(edited.GetClasses()[1].id, 2);
+  ASSERT_EQ(edited.GetClasses()[1].index, 2);
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(edited));
+
+  const QString text = ProjectStatisticsText();
+  // Rows: position, name, color, polygons, images
+  EXPECT_TRUE(text.contains(QRegularExpression("\\b1\\s+hand\\s+0\\s+0\\b")))
+      << text.toStdString();
+  EXPECT_TRUE(text.contains(QRegularExpression("\\b2\\s+arm\\s+2\\s+1\\b")))
+      << text.toStdString();
+}
+
+// NextClass and PreviousClass select a valid class when the current id has no class any more
+// (its position is -1): Next the first class, Previous the last one.
+TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentClass)
+{
+  auto& config = const_cast<ProjectConfig&>(window_->Config());
+  config.AddClass("hand", Qt::blue);  // leg (5), arm (2), hand (6)
+  config.RemoveClass(5);              // arm, hand; the current class id 5 is gone
+  ASSERT_EQ(window_->CurrentClassId(), 5);
+  window_->NextClass();
+  EXPECT_EQ(window_->CurrentClassId(), 2);  // position (-1 + 1) % 2: the first class
+  EXPECT_EQ(ClassStatusLabel()->text(), "Class: arm [1/2]");
+
+  config.AddClass("head", Qt::yellow);  // arm, hand, head
+  config.RemoveClass(2);                // hand, head; the current class id 2 is gone
+  window_->PreviousClass();
+  EXPECT_EQ(window_->CurrentClassId(), 7);  // the last class, not position (-1 - 1 + 2) % 2
+  EXPECT_EQ(ClassStatusLabel()->text(), "Class: head [2/2]");
 }
 
 TEST_F(MainWindowGuidelineTest, StatusBarTooltipShowsGuideline)

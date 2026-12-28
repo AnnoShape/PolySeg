@@ -43,6 +43,8 @@ class MainWindow : public QMainWindow
   const AIPluginManager* PluginManager() const { return ai_plugin_manager_; }
   const ClassGuidelineWindow* GuidelineWindow() const { return guideline_window_; }
   int CurrentClassId() const { return current_class_id_; }
+  // Canvas color table, indexed by class id (see classlookup.h).
+  QVector<QColor> BuildClassColorTable() const;
   // Rich text guideline of the current class (status bar class field tooltip).
   QString ClassGuidelineTooltip() const;
 
@@ -172,7 +174,6 @@ class MainWindow : public QMainWindow
   // Label files of the open project. Built on demand from project_directory_
   // so that it can never point at a stale project.
   LabelStore Labels() const { return LabelStore(project_directory_); }
-  QVector<QColor> BuildClassColorTable() const;
   // Shows the current class in the guideline window when it is open. Called when the
   // class or the project config changes (not on every status bar update).
   void RefreshClassGuideline();

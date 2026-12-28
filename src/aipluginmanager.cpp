@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "atomicfile.h"
+#include "classlookup.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
 #include "pluginpoints.h"
@@ -267,16 +268,17 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       }
     }
 
-    // If no match by name and we have class_id, try to map by index
+    // No match by name: class_id is a project class id, as in label files and exported
+    // datasets (not a list position); an unknown id is auto-created below
     if (class_id == -1 && external_class_id >= 0)
     {
-      const auto& classes = project_config_->GetClasses();
-      if (external_class_id < classes.size())
+      if (const ProjectClass* cls =
+              FindClassById(project_config_->GetClasses(), external_class_id))
       {
-        class_id = classes[external_class_id].id;
-        resolved_class_name = classes[external_class_id].name;
+        class_id = cls->id;
+        resolved_class_name = cls->name;
         spdlog::info("Mapped external class_id {} to project class: {}", external_class_id,
-                   classes[external_class_id].name.toStdString());
+                     cls->name.toStdString());
       }
     }
 
@@ -962,15 +964,8 @@ void AIPluginManager::LoadFromMetaFile(const QString& image_path)
     return;
   }
 
-  // Get class colors
-  QVector<QColor> class_colors;
-  for (const auto& cls : project_config_->GetClasses())
-  {
-    class_colors.append(cls.color);
-  }
-
-  // Load from .meta file
-  canvas_->LoadAnnotations(meta_path, class_colors);
+  // .meta files store project class ids (see BatchDetectOnImage), so colors are keyed by id
+  canvas_->LoadAnnotations(meta_path, ClassColorTableById(project_config_->GetClasses()));
   spdlog::info("Loaded from meta file: {}", meta_path.toStdString());
 }
 

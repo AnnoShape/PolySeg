@@ -336,18 +336,6 @@ ProjectConfig::ProjectConfig()
 {
 }
 
-QStringList ProjectConfig::ClassNamesByIndex() const
-{
-  QStringList names;
-  for (const auto& cls : classes_)
-  {
-    if (cls.index < 0) continue;
-    while (names.size() <= cls.index) names.append(QString());
-    names[cls.index] = cls.name;
-  }
-  return names;
-}
-
 bool ProjectConfig::LoadFromFile(const QString& filepath)
 {
   QFile file(filepath);

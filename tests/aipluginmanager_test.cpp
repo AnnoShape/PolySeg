@@ -322,6 +322,89 @@ TEST_F(AIPluginManagerTest, SaveToMetaFileReportsCanvasFailure)
   EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
 }
 
+// .meta files store project class ids. The colors used to be a list by position, so after a
+// class was removed the polygon of id 1 (blue, now at position 0) got the fallback red.
+TEST_F(AIPluginManagerTest, LoadFromMetaFileColorsPolygonsByClassId)
+{
+  config_.AddClass("gone", Qt::green);  // id 0
+  config_.AddClass("arm", Qt::blue);    // id 1
+  config_.RemoveClass(0);
+  ASSERT_EQ(config_.GetClasses().size(), 1);
+  ASSERT_EQ(config_.GetClasses()[0].id, 1);
+  WriteFile("labels/img.meta", "1 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n");
+
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.resize(64, 48);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+  manager_.LoadFromMetaFile(image_path_);
+  ASSERT_EQ(annotations.GetSegments().size(), 1u);
+  ASSERT_EQ(annotations.GetSegments()[0].class_id, 1);
+
+  // The image is black, so the outline and vertex colors dominate their pixels
+  const QImage frame = canvas.grab().toImage().convertToFormat(QImage::Format_RGB32);
+  int blue = 0;
+  int red = 0;
+  for (int y = 0; y < frame.height(); ++y)
+  {
+    for (int x = 0; x < frame.width(); ++x)
+    {
+      const QColor c = frame.pixelColor(x, y);
+      if (c.blue() > c.red() + 100 && c.blue() > c.green() + 100) ++blue;
+      if (c.red() > c.green() + 100 && c.red() > c.blue() + 100) ++red;
+    }
+  }
+  EXPECT_GT(blue, 0);
+  EXPECT_EQ(red, 0);
+}
+
+// A numeric class_id without a matching name is a project class id (label files and
+// exported datasets use ids), not a list position; the name still has priority.
+TEST_F(AIPluginManagerTest, AutoDetectMapsClassIdById)
+{
+  for (int i = 0; i < 10; ++i) config_.AddClass(QString("tmp%1").arg(i), Qt::gray);  // ids 0..9
+  config_.UpdateClass(5, "leg", Qt::red);
+  config_.UpdateClass(2, "arm", Qt::green);
+  config_.UpdateClass(9, "head", Qt::blue);
+  for (int id : {0, 1, 3, 4, 6, 7, 8}) config_.RemoveClass(id);
+  config_.MoveClass(5, -1);  // leg (5), arm (2), head (9): position 2 is head
+  ASSERT_EQ(config_.GetClasses().size(), 3);
+  ASSERT_EQ(config_.GetClasses()[2].id, 9);
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class_id": 2, "points": [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4]]},)"
+            R"({"class": "leg", "class_id": 2, "points": [[0.5, 0.5], [0.9, 0.5], [0.9, 0.9]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+  QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
+
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(annotations.GetSegments().size(), 2u);
+  EXPECT_EQ(annotations.GetSegments()[0].class_id, 2);
+  EXPECT_EQ(annotations.GetSegments()[1].class_id, 5);
+  EXPECT_EQ(config_.GetClasses().size(), 3);
+  EXPECT_EQ(classes_updated.count(), 0);
+}
+
 // A plugin printing a huge (valid JSON) coordinate used to produce INT_MIN
 // vertices through an out-of-range int cast; that detection is now dropped.
 TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)

@@ -9,6 +9,7 @@ set(POLYSEG_TEST_SOURCES
     imagenavigator_test.cpp
     viewtransform_test.cpp
     viewfiltersummary_test.cpp
+    classlookup_test.cpp
     projectconfig_export_test.cpp
     plugincommand_test.cpp
     plugintrust_test.cpp
