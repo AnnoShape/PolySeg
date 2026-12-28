@@ -396,6 +396,8 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsTimeout)
 
   EXPECT_EQ(done.count(), 0);
   EXPECT_EQ(modals_.titles, QStringList{"Plugin Timeout"});
+  ASSERT_EQ(modals_.texts.size(), 1);
+  EXPECT_TRUE(modals_.texts[0].contains("30 seconds")) << modals_.texts[0].toStdString();
   EXPECT_TRUE(annotations_.GetSegments().empty());
 }
 
