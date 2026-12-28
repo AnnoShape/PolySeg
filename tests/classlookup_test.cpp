@@ -106,3 +106,13 @@ TEST(ClassLookupTest, PositionTextUsesListPosition)
   EXPECT_EQ(ClassPositionText(classes, 9), "head [3/3]");
   EXPECT_TRUE(ClassPositionText(classes, 1).isEmpty());
 }
+
+TEST(ClassLookupTest, EmptyClassList)
+{
+  const QVector<ProjectClass> none;
+  EXPECT_EQ(FindClassById(none, 0), nullptr);
+  EXPECT_EQ(ClassPositionById(none, 0), -1);
+  EXPECT_TRUE(ClassColorTableById(none).isEmpty());
+  EXPECT_TRUE(ClassNamesById(none).isEmpty());
+  EXPECT_TRUE(ClassPositionText(none, 0).isEmpty());
+}
