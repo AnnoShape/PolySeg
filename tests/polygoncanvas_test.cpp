@@ -1535,6 +1535,32 @@ TEST_F(PolygonCanvasTest, SelectPolygonUsesSubPixelHitTest)
   canvas_->SelectPolygon(QPointF(10.75, 15.0));
 }
 
+TEST(PolygonCanvasSelectionTest, ClickOnOverlapSelectsTopmostPolygon)
+{
+  // The polygon added last is drawn on top and is the one a click where both overlap selects,
+  // also when only polygons of the current class are shown
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(200, 200));
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  const segcore::SegmentId a = set.AddSegment(0, {{10, 10}, {100, 10}, {100, 100}, {10, 100}});
+  const segcore::SegmentId b = set.AddSegment(0, {{50, 50}, {150, 50}, {150, 150}, {50, 150}});
+  const segcore::SegmentId c = set.AddSegment(1, {{60, 60}, {90, 60}, {90, 90}, {60, 90}});
+
+  canvas.SelectPolygon(QPointF(55, 55));  // a and b
+  EXPECT_EQ(set.GetSelectedSegmentId(), b);
+  canvas.SelectPolygon(QPointF(75, 75));  // a, b and c
+  EXPECT_EQ(set.GetSelectedSegmentId(), c);
+  canvas.SelectPolygon(QPointF(20, 20));  // a only
+  EXPECT_EQ(set.GetSelectedSegmentId(), a);
+
+  canvas.StartNewPolygon(0, Qt::blue);
+  canvas.SetCurrentClassOnly(true);  // c is hidden: the topmost visible one is b
+  canvas.SelectPolygon(QPointF(75, 75));
+  EXPECT_EQ(set.GetSelectedSegmentId(), b);
+  canvas.SetAnnotationSet(nullptr);
+}
+
 TEST(PolygonCanvasFileTest, OldLabelFileLoadsAndSavesUnchanged)
 {
   // Label file as written by the integer-pixel version: old -> new -> old is identical.

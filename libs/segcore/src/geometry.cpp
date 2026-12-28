@@ -51,11 +51,13 @@ PointHit HitTestPoint(const std::vector<Segment>& segments, Point2D pos, double 
 
 SegmentId HitTestSegment(const std::vector<Segment>& segments, Point2D pos)
 {
-  for (const auto& seg : segments)
+  // Later segments are drawn over earlier ones: search from the end so that a click where
+  // polygons overlap picks the one visible on top
+  for (auto it = segments.rbegin(); it != segments.rend(); ++it)
   {
-    if (PointInPolygon(seg.points, pos))
+    if (PointInPolygon(it->points, pos))
     {
-      return seg.id;
+      return it->id;
     }
   }
   return kInvalidSegmentId;
