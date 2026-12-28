@@ -104,8 +104,14 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   // Connect AI Plugin Manager signals
   connect(ai_plugin_manager_, &AIPluginManager::StatusMessage, this,
           [this](const QString& msg, int timeout) { statusBar()->showMessage(msg, timeout); });
+  // A plugin may auto-create classes: draw them with their own color, not the fallback
   connect(ai_plugin_manager_, &AIPluginManager::ClassesUpdated, this,
-          &MainWindow::UpdateStatusBar);
+          [this]()
+          {
+            ui->label->SetClassColors(BuildClassColorTable());
+            ui->label->update();
+            UpdateStatusBar();
+          });
   connect(ai_plugin_manager_, &AIPluginManager::RequestNextUnreviewed, this,
           &MainWindow::NextUnreviewedImage);
 
