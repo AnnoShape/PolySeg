@@ -152,6 +152,32 @@ TEST(TemperatureStatsTest, PolygonWithNonFiniteVertexHasEmptyStats)
   }
 }
 
+// Huge finite coordinates are clamped to the image before the int conversion
+// (the casts of FirstCentre / LastCentre would be undefined otherwise).
+TEST(TemperatureStatsTest, HugeCoordinatesAreClampedToTheImage)
+{
+  const int w = 12;
+  const int h = 9;
+  const std::vector<float> field(w * h, 7.0f);
+  const std::vector<Point2D> everything = {
+      {-1e12, -1e12}, {1e12, -1e12}, {1e12, 1e12}, {-1e12, 1e12}};
+  const auto all = ComputePolygonTemperatureStats(field, w, h, everything);
+  EXPECT_EQ(all.covered_pixels, w * h);
+  EXPECT_EQ(all.inside.count, w * h);
+  EXPECT_FLOAT_EQ(all.inside.mean, 7.0f);
+  EXPECT_EQ(CountCovered(RasterizePolygon(everything, w, h)), w * h);
+
+  const std::vector<Point2D> far_away = {{1e300, 1e300}, {2e300, 1e300}, {2e300, 2e300}};
+  const auto none = ComputePolygonTemperatureStats(field, w, h, far_away);
+  EXPECT_EQ(none.covered_pixels, 0);
+  EXPECT_FALSE(none.inside.IsValid());
+  EXPECT_EQ(CountCovered(RasterizePolygon(far_away, w, h)), 0);
+  const auto batch = ComputeTemperatureStats(field, w, h, {everything, far_away});
+  ASSERT_EQ(batch.size(), 2u);
+  EXPECT_EQ(batch[0].covered_pixels, w * h);
+  EXPECT_EQ(batch[1].covered_pixels, 0);
+}
+
 TEST(TemperatureStatsTest, HotRectangleOnColdBackground)
 {
   const int w = 40;
