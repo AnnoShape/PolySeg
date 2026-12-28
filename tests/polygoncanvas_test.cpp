@@ -1589,7 +1589,7 @@ TEST(PolygonCanvasFileTest, PluginPolygonReachesLabelFileWithoutQuantization)
   segcore::AnnotationSet set;
   canvas.SetAnnotationSet(&set);
   ASSERT_TRUE(canvas.AddPolygonFromNormalized(
-      {QPointF(0.123457, 0.654321), QPointF(0.5, -0.0001), QPointF(1.0001, 0.999999)}, 2, Qt::red));
+      {QPointF(0.123457, 0.654321), QPointF(0.5, -0.0001), QPointF(1.0001, 0.999999)}, 2));
   ASSERT_EQ(set.GetSegments().size(), 1u);
   EXPECT_DOUBLE_EQ(set.GetSegments()[0].points[0].x, 0.123457 * 320);
   const QString path = dir.filePath("plugin.txt");
@@ -1605,12 +1605,12 @@ TEST(PolygonCanvasFileTest, NormalizedPluginPolygonNeedsImageAndThreeValidPoints
   segcore::AnnotationSet set;
   canvas.SetAnnotationSet(&set);
   const QVector<QPointF> tri = {QPointF(0.1, 0.1), QPointF(0.9, 0.1), QPointF(0.5, 0.9)};
-  EXPECT_FALSE(canvas.AddPolygonFromNormalized(tri, 0, Qt::red));  // no image
+  EXPECT_FALSE(canvas.AddPolygonFromNormalized(tri, 0));  // no image
   canvas.setPixmap(GrayPixmap(100, 100));
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  EXPECT_FALSE(canvas.AddPolygonFromNormalized({tri[0], QPointF(nan, 0.5), tri[1]}, 0, Qt::red));
+  EXPECT_FALSE(canvas.AddPolygonFromNormalized({tri[0], QPointF(nan, 0.5), tri[1]}, 0));
   EXPECT_TRUE(set.GetSegments().empty());
-  EXPECT_TRUE(canvas.AddPolygonFromNormalized(tri, 0, Qt::red));
+  EXPECT_TRUE(canvas.AddPolygonFromNormalized(tri, 0));
   EXPECT_EQ(set.GetSegments().size(), 1u);
 }
 
@@ -1623,10 +1623,10 @@ TEST(PolygonCanvasFileTest, NormalizedPluginPolygonIsOneUndoableStep)
   QSignalSpy changed(&canvas, &PolygonCanvas::PolygonsChanged);
   // Outside the image: nothing added, no change signal
   EXPECT_FALSE(canvas.AddPolygonFromNormalized(
-      {QPointF(1.2, 0.1), QPointF(1.5, 0.2), QPointF(1.3, 0.6)}, 0, Qt::red));
+      {QPointF(1.2, 0.1), QPointF(1.5, 0.2), QPointF(1.3, 0.6)}, 0));
   EXPECT_EQ(changed.count(), 0);
   ASSERT_TRUE(canvas.AddPolygonFromNormalized(
-      {QPointF(0.1, 0.1), QPointF(0.9, 0.1), QPointF(0.5, 0.9)}, 2, Qt::red));
+      {QPointF(0.1, 0.1), QPointF(0.9, 0.1), QPointF(0.5, 0.9)}, 2));
   EXPECT_EQ(changed.count(), 1);
   ASSERT_EQ(set.GetSegments().size(), 1u);
   EXPECT_EQ(set.GetSegments().front().class_id, 2);

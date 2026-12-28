@@ -106,3 +106,11 @@ TEST(PluginPointsTest, DetectionOutsideImageIsDropped)
   // Partly outside: clamped, kept
   EXPECT_EQ(NormalizedToImagePolygon({{0.9, 0.1}, {1.5, 0.1}, {0.9, 0.5}}, 640, 480).size(), 3u);
 }
+
+TEST(PluginPointsTest, CollinearPolygonInsideImageIsDropped)
+{
+  // All points on one line inside the image: no area, nothing detected
+  EXPECT_TRUE(NormalizedToImagePolygon({{0.1, 0.1}, {0.5, 0.5}, {0.9, 0.9}}, 640, 480).empty());
+  EXPECT_TRUE(
+      NormalizedToImagePolygon({{0.2, 0.3}, {0.4, 0.3}, {0.6, 0.3}, {0.8, 0.3}}, 640, 480).empty());
+}

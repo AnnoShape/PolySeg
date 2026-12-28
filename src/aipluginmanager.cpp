@@ -241,16 +241,16 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
     const QVector<QPointF> polygon_points =
         plugin_points::ParseNormalizedPoints(det["points"].toArray());
     const QSize image_size = canvas_->GetOriginalImageSize();
-    if (plugin_points::NormalizedToImagePolygon(polygon_points, image_size.width(),
-                                                image_size.height())
-            .empty())
+    const size_t valid_points = plugin_points::NormalizedToImagePolygon(
+                                    polygon_points, image_size.width(), image_size.height())
+                                    .size();
+    if (valid_points == 0)
     {
       continue;
     }
 
     // Find or create class
     int class_id = -1;
-    QColor class_color = Qt::red;
     QString resolved_class_name;
 
     // First try to match by class name
@@ -261,7 +261,6 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
         if (cls.name == class_name)
         {
           class_id = cls.id;
-          class_color = cls.color;
           resolved_class_name = cls.name;
           break;
         }
@@ -275,7 +274,6 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       if (external_class_id < classes.size())
       {
         class_id = classes[external_class_id].id;
-        class_color = classes[external_class_id].color;
         resolved_class_name = classes[external_class_id].name;
         spdlog::info("Mapped external class_id {} to project class: {}", external_class_id,
                    classes[external_class_id].name.toStdString());
@@ -296,7 +294,6 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
           QColor::fromHsv((project_config_->GetClasses().size() * 137) % 360, 200, 200);
       project_config_->AddClass(new_class_name, color);
       class_id = project_config_->GetClasses().last().id;
-      class_color = color;
       resolved_class_name = new_class_name;
       emit ClassesUpdated();
       spdlog::info("Auto-created class: {}", new_class_name.toStdString());
@@ -304,18 +301,17 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
     // The canvas scales the points to the image without rounding, clamps them to [0, 1] and
     // drops non-finite ones
-    if (canvas_->AddPolygonFromNormalized(polygon_points, class_id, class_color))
+    if (canvas_->AddPolygonFromNormalized(polygon_points, class_id))
     {
       added++;
 
-      // Collect detection info for summary
-      int num_points = polygon_points.size();
+      // Collect detection info for summary (points added, without the dropped non-finite ones)
       QString detail = QString("  #%1: class=\"%2\" (id=%3), confidence=%4%, points=%5")
                            .arg(added)
                            .arg(resolved_class_name)
                            .arg(external_class_id)
                            .arg(confidence * 100.0, 0, 'f', 1)
-                           .arg(num_points);
+                           .arg(valid_points);
       detection_details.append(detail);
     }
   }

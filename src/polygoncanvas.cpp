@@ -870,8 +870,7 @@ void PolygonCanvas::ClearAllPolygons()
   update();
 }
 
-bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id,
-                                             const QColor&)
+bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id)
 {
   if (annotation_set_ == nullptr)
     return false;
