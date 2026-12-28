@@ -203,6 +203,7 @@ TEST_F(AIPluginManagerTest, BatchDetectWithOnlyInvalidDetectionsWritesNothing)
   manager_.BatchDetectOnImage(image_path_);
 
   EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+  EXPECT_TRUE(config_.GetClasses().isEmpty());
 }
 
 TEST_F(AIPluginManagerTest, BatchDetectWithUnbalancedQuoteRunsNothing)
@@ -396,6 +397,41 @@ TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionOutsideImage)
   EXPECT_EQ(done.first().first().toInt(), 1);
   ASSERT_EQ(annotations.GetSegments().size(), 1u);
   EXPECT_EQ(annotations.GetSegments().front().points[1].x, 32);
+}
+
+// Invalid detections are dropped before their class is resolved: no class is
+// created for a detection that adds no polygon.
+TEST_F(AIPluginManagerTest, AutoDetectWithOnlyInvalidDetectionsCreatesNoClass)
+{
+  WriteFile("plugin.sh",
+            "cat <<'EOF'\n"
+            R"({"success": true, "detections": [)"
+            R"({"class": "outside", "points": [[1.2, 0.2], [1.5, 0.3], [1.3, 0.6]]},)"
+            R"({"class": "short", "points": [[0.1, 0.2], [0.3, 0.4]]}]})"
+            "\nEOF\n");
+  TrustPlugin();
+  segcore::AnnotationSet annotations;
+  PolygonCanvas canvas(nullptr);
+  canvas.SetAnnotationSet(&annotations);
+  canvas.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  manager_.SetCanvas(&canvas);
+  QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
+
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  manager_.RunAutoDetect(image_path_);
+
+  EXPECT_TRUE(annotations.GetSegments().empty());
+  EXPECT_TRUE(config_.GetClasses().isEmpty());
+  EXPECT_EQ(classes_updated.count(), 0);
 }
 
 // Answers modal dialogs: clicks the button labelled `trust_answer` in the

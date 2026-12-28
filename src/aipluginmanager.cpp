@@ -236,9 +236,14 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
     QString class_name = det["class"].toString();
     int external_class_id = det["class_id"].toInt(-1);
     double confidence = det["confidence"].toDouble(0.0);
-    QJsonArray points_array = det["points"].toArray();
-
-    if (points_array.isEmpty())
+    // Normalized points as reported by the plugin (flat array or array of pairs), validated
+    // before a class is looked up or created, so a dropped detection leaves no new class behind
+    const QVector<QPointF> polygon_points =
+        plugin_points::ParseNormalizedPoints(det["points"].toArray());
+    const QSize image_size = canvas_->GetOriginalImageSize();
+    if (plugin_points::NormalizedToImagePolygon(polygon_points, image_size.width(),
+                                                image_size.height())
+            .empty())
     {
       continue;
     }
@@ -297,10 +302,8 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
       spdlog::info("Auto-created class: {}", new_class_name.toStdString());
     }
 
-    // Normalized points as reported by the plugin (flat array or array of pairs). The canvas
-    // scales them to the image without rounding, clamps them to [0, 1] and drops non-finite ones.
-    const QVector<QPointF> polygon_points = plugin_points::ParseNormalizedPoints(points_array);
-
+    // The canvas scales the points to the image without rounding, clamps them to [0, 1] and
+    // drops non-finite ones
     if (canvas_->AddPolygonFromNormalized(polygon_points, class_id, class_color))
     {
       added++;
