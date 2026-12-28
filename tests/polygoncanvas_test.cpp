@@ -1998,10 +1998,33 @@ TEST(PolygonCanvasEdgeAssistTest, ImageChangeDropsFieldOfPreviousImage)
   PolygonCanvas canvas;
   canvas.SetLiveWireEnabled(true);
   canvas.setPixmap(StepPixmap());
+  // The first image's build is still running (its finished signal needs the event loop)
+  ASSERT_TRUE(canvas.IsEdgeFieldBuilding());
+  ASSERT_FALSE(canvas.GetEdgeAssist().FieldCurrent());
   QPixmap small(10, 8);
   small.fill(Qt::gray);
   canvas.setPixmap(small);
+  ASSERT_TRUE(canvas.IsEdgeFieldBuilding());
   ASSERT_TRUE(QTest::qWaitFor([&canvas] { return canvas.GetEdgeAssist().FieldCurrent(); }, 10000));
   EXPECT_EQ(canvas.GetEdgeAssist().Field().width, 10);
   EXPECT_EQ(canvas.GetEdgeAssist().Field().height, 8);
+}
+
+// Fit to edges right after loading an image, with no edge assist mode on and no earlier wait:
+// the proposal waits for the field instead of coming back empty.
+TEST(PolygonCanvasEdgeAssistTest, FitRightAfterImageLoadWaitsForField)
+{
+  PolygonCanvas canvas;
+  canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
+  canvas.setPixmap(StepPixmap());
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  set.AddSegment(0, {{28.5, 10.5}, {28.5, 30.5}, {40.5, 30.5}, {40.5, 10.5}});
+  ASSERT_FALSE(canvas.GetEdgeAssist().FieldCurrent());
+
+  const PolygonCanvas::FitProposal proposal = canvas.ComputeFitProposal(false, false);
+  EXPECT_TRUE(canvas.GetEdgeAssist().FieldCurrent());
+  EXPECT_FALSE(proposal.IsEmpty());
+  ASSERT_EQ(proposal.after.size(), 1u);
+  canvas.SetAnnotationSet(nullptr);
 }

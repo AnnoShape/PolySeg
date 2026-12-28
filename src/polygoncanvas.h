@@ -118,6 +118,7 @@ class PolygonCanvas : public QLabel
   // Blocks until the edge field of the current image is built (normally built in the
   // background); returns whether one is available
   bool WaitForEdgeField();
+  bool IsEdgeFieldBuilding() const { return field_builder_.IsBuilding(); }
   // Tests only: fires the running livewire preview throttle timer at once, so tests do not
   // depend on wall time or the event loop
   void FlushLiveWirePreviewForTest();

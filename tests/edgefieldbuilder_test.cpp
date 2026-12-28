@@ -7,7 +7,11 @@
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QDir>
+#include <QFile>
 #include <QImage>
+#include <QTemporaryDir>
+#include <QTextStream>
 
 namespace
 {
@@ -83,6 +87,67 @@ TEST(EdgeAssistGeneration, SettingsChangeKeepsOldFieldUntilAdopted)
 
   ASSERT_TRUE(assist.AdoptField(EdgeAssist::BuildField(assist.CurrentFieldInputs())));
   EXPECT_GT(*assist.TemperatureAt(QPointF(1.5, 1.5)), before);
+}
+
+bool WriteConstantMatrix(const QString& path, int w, int h, float value)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+  QTextStream out(&file);
+  for (int y = 0; y < h; ++y)
+  {
+    for (int x = 0; x < w; ++x) out << (x > 0 ? " " : "") << value;
+    out << '\n';
+  }
+  return true;
+}
+
+TEST(EdgeAssistGeneration, FieldSettingsKeepOldFieldUntilAdopted)
+{
+  EdgeAssist assist;
+  assist.SetBuildFieldOnDemand(false);
+  assist.SetImage(Gray(8, 6, 100), QString());
+  ASSERT_TRUE(assist.AdoptField(EdgeAssist::BuildField(assist.CurrentFieldInputs())));
+
+  using Change = void (*)(EdgeAssistSettings&);
+  const Change changes[] = {
+      [](EdgeAssistSettings& s) { s.temperature_dir = "/nonexistent/thermal"; },
+      [](EdgeAssistSettings& s) { s.scale_with_image = !s.scale_with_image; },
+      [](EdgeAssistSettings& s) { s.reference_width = s.reference_width + 1; },
+  };
+  for (const Change change : changes)
+  {
+    const uint64_t before = assist.Generation();
+    EdgeAssistSettings s = assist.Settings();
+    change(s);
+    assist.SetSettings(s);
+    EXPECT_GT(assist.Generation(), before);
+    EXPECT_FALSE(assist.FieldCurrent());
+    EXPECT_TRUE(assist.EnsureField());  // the old field stays in use
+    EXPECT_EQ(assist.Field().width, 8);
+    ASSERT_TRUE(assist.AdoptField(EdgeAssist::BuildField(assist.CurrentFieldInputs())));
+  }
+}
+
+TEST(EdgeAssistGeneration, BuildFieldUsesTemperatureFile)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString image_path = dir.filePath("frame.png");
+  ASSERT_TRUE(WriteConstantMatrix(dir.filePath("frame.txt"), 8, 6, 33.5f));
+
+  EdgeAssist assist;
+  assist.SetBuildFieldOnDemand(false);
+  assist.SetImage(Gray(8, 6, 100), image_path);
+  EdgeAssist::FieldResult result = EdgeAssist::BuildField(assist.CurrentFieldInputs());
+  EXPECT_TRUE(result.uses_temperature_file);
+  EXPECT_EQ(result.temperature_path, QDir::cleanPath(dir.filePath("frame.txt")));
+  ASSERT_EQ(result.temperature.size(), 48u);
+  EXPECT_FLOAT_EQ(result.temperature[0], 33.5f);
+
+  ASSERT_TRUE(assist.AdoptField(std::move(result)));
+  EXPECT_TRUE(assist.UsesTemperatureFile());
+  EXPECT_FLOAT_EQ(*assist.TemperatureAt(QPointF(2.5, 2.5)), 33.5f);
 }
 
 TEST(EdgeFieldBuilder, BuildsInBackgroundAndSignals)
