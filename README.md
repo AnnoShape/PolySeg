@@ -321,6 +321,9 @@ format with 6 decimals.
 | **Script Path** | Path to plugin script | `./plugins/model_plugin.py` |
 | **Detect Args** | Detection arguments | `detect --image {image} --model {model}` |
 | **Train Args** | Training arguments (optional) | `train --data {project} --epochs {epochs}` |
+| **Serve Args** | Serve mode arguments (optional, see [Serve mode](#serve-mode)) | `serve --weights {model}` |
+| **Startup Timeout** | Serve mode: time until the plugin is ready (model load) | `120 s` |
+| **Image Timeout** | Time for one image (serve mode and batch detection) | `30 s` |
 
 Plugins are started directly, without a shell (no `bash -c`), on Linux, macOS and Windows alike:
 
@@ -594,6 +597,19 @@ terminated by `\n`.
    {"type": "shutdown"}
    ```
    The plugin exits with code 0. It must also exit when stdin reaches end of file.
+
+The example plugins (`examples/plugins/smp_plugin.py`, `detectron2_plugin.py`) implement serve
+mode with the `serve` subcommand, for example Serve Args
+`serve --architecture Unet --encoder resnet34 --weights {model}` (SMP) or
+`serve --model {model} --conf {confidence}` (Detectron2).
+
+With Serve Args set, Batch Detect and Auto-Detect use the serve process; it stays loaded between
+runs and is stopped when the plugin settings no longer use serve mode (Serve Args cleared or the
+plugin disabled), when another project is opened and when the main window is closed. Batch
+detection runs in the background in both modes: a non-modal progress window shows the current
+image, has a Cancel button and shows the summary at the end. Images approved while the batch runs
+are skipped. Disabling the plugin or switching between serve and one-shot mode during a batch stops
+it before the next image.
 
 **Settings** such as the model path and the confidence are fixed when the plugin starts (through
 the `{placeholders}` of its serve arguments); requests carry only `id`, `image`, `width` and
