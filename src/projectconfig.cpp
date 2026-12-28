@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "atomicfile.h"
+#include "imageextensions.h"
 #include "logger.h"
 #include "plugincommand.h"
 
@@ -332,8 +333,14 @@ ProjectConfig::ProjectConfig()
       next_class_id_(0),
       total_images_(0),
       labeled_images_(0),
-      total_polygons_(0)
+      total_polygons_(0),
+      image_extensions_(imageextensions::DefaultExtensions())
 {
+}
+
+void ProjectConfig::SetImageExtensions(const QStringList& extensions)
+{
+  image_extensions_ = imageextensions::Parse(extensions.join(','));
 }
 
 bool ProjectConfig::LoadFromFile(const QString& filepath)
@@ -546,6 +553,12 @@ QJsonObject ProjectConfig::ToJson() const
   // Import Path Configuration
   obj["import_path_config"] = import_path_config_.ToJson();
 
+  // Image extensions (only when changed, so older project files keep their content)
+  if (image_extensions_ != imageextensions::DefaultExtensions())
+  {
+    obj["image_extensions"] = QJsonArray::fromStringList(image_extensions_);
+  }
+
   // Dataset Export Options
   obj["export_options"] = ExportOptionsToJson(export_options_);
 
@@ -622,6 +635,13 @@ void ProjectConfig::FromJson(const QJsonObject& json)
 
   crop_config_ = CropConfig::FromJson(json["crop_config"].toObject());
   import_path_config_ = ImportPathConfig::FromJson(json["import_path_config"].toObject());
+  // Projects saved before the list existed (or with an empty or invalid one) use the defaults
+  QStringList extensions;
+  for (const QJsonValue& value : json["image_extensions"].toArray())
+  {
+    if (value.isString()) extensions.append(value.toString());
+  }
+  SetImageExtensions(extensions);
   // Projects saved before the dataset export options existed use the defaults
   SetExportOptions(ExportOptionsFromJson(json["export_options"].toObject()));
   split_config_ = SplitConfig::FromJson(json["split_config"].toObject());

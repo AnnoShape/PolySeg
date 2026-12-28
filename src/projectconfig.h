@@ -192,6 +192,14 @@ class ProjectConfig
   const ImportPathConfig& GetImportPathConfig() const { return import_path_config_; }
   void SetImportPathConfig(const ImportPathConfig& config) { import_path_config_ = config; }
 
+  // Image file extensions listed from images/ and offered by Add Images (see
+  // imageextensions.h), lower-case and without dots. Stored as
+  // "image_extensions" only when it differs from the defaults, so project
+  // files without the key load and save unchanged.
+  const QStringList& GetImageExtensions() const { return image_extensions_; }
+  // Normalized with imageextensions::Parse(); an empty list means the defaults.
+  void SetImageExtensions(const QStringList& extensions);
+
   // Dataset export options (Import/Export Settings). The precision is clamped
   // by segcore::ClampNormalizedPrecision(). They only affect
   // File > Export Dataset; the project's labels/*.txt always use six decimals.
@@ -245,6 +253,8 @@ class ProjectConfig
 
   // Image Crop Configuration
   CropConfig crop_config_;
+
+  QStringList image_extensions_;
 
   // Import Path Configuration
   ImportPathConfig import_path_config_;

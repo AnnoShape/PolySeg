@@ -418,6 +418,7 @@ ProjectConfig MakeFullConfig()
   import_path.base_path = "/data/images";
   import_path.skip_folders = QStringList{"RAW", "tmp"};
   config.SetImportPathConfig(import_path);
+  config.SetImageExtensions({"png", "tif"});
 
   SplitConfig split;
   split.enabled = true;
@@ -489,6 +490,7 @@ void ExpectSameConfig(const ProjectConfig& a, const ProjectConfig& b)
 
   EXPECT_EQ(a.GetImportPathConfig().base_path, b.GetImportPathConfig().base_path);
   EXPECT_EQ(a.GetImportPathConfig().skip_folders, b.GetImportPathConfig().skip_folders);
+  EXPECT_EQ(a.GetImageExtensions(), b.GetImageExtensions());
 
   const SplitConfig& sa = a.GetSplitConfig();
   const SplitConfig& sb = b.GetSplitConfig();
@@ -545,9 +547,10 @@ TEST_F(ProjectConfigTest, SavedFileHasDocumentedTopLevelKeys)
   const QJsonObject json = ReadJsonObject(path);
   QStringList keys = json.keys();
   keys.sort();
-  EXPECT_EQ(keys, (QStringList{"annotation_type", "classes", "crop_config", "export_options", "image_splits",
-                               "import_path_config", "model_versions", "modified", "name", "plugin",
-                               "split_config", "statistics", "version"}));
+  EXPECT_EQ(keys, (QStringList{"annotation_type", "classes", "crop_config", "export_options",
+                               "image_extensions", "image_splits", "import_path_config",
+                               "model_versions", "modified", "name", "plugin", "split_config",
+                               "statistics", "version"}));
   EXPECT_EQ(json["version"].toString(), "1.0");
   EXPECT_EQ(json["annotation_type"].toString(), "boundingbox");
   EXPECT_TRUE(QDateTime::fromString(json["modified"].toString(), Qt::ISODate).isValid());
@@ -560,6 +563,50 @@ TEST_F(ProjectConfigTest, SavedFileHasDocumentedTopLevelKeys)
 
   EXPECT_EQ(json["model_versions"].toArray().at(0).toObject()["timestamp"].toString(),
             "2026-05-01T18:45:12");
+}
+
+TEST_F(ProjectConfigTest, ImageExtensionsRoundTrip)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  ProjectConfig config;
+  config.SetImageExtensions({" .TIF", "*.png", "tif", "a/b"});
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"tif", "png"}));
+  ASSERT_TRUE(config.SaveToFile(path));
+  EXPECT_EQ(ReadJsonObject(path)["image_extensions"].toArray(), (QJsonArray{"tif", "png"}));
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(path));
+  EXPECT_EQ(loaded.GetImageExtensions(), (QStringList{"tif", "png"}));
+}
+
+TEST_F(ProjectConfigTest, DefaultImageExtensionsAreNotWritten)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("project.polyseg");
+  ProjectConfig config;
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
+  config.SetImageExtensions({});
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
+  ASSERT_TRUE(config.SaveToFile(path));
+  EXPECT_FALSE(ReadJsonObject(path).contains("image_extensions"));
+}
+
+TEST_F(ProjectConfigTest, MissingOrInvalidImageExtensionsLoadDefaults)
+{
+  ProjectConfig config;
+  config.SetImageExtensions({"tif"});
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"name": "No list"})"));
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
+
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"image_extensions": "png"})"));
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"image_extensions": [1, "*", ""]})"));
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
+  ASSERT_TRUE(LoadFromBytes(&config, R"({"image_extensions": [1, "PNG", "png", "webp"]})"));
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"png", "webp"}));
 }
 
 TEST_F(ProjectConfigTest, PolygonAnnotationTypeIsSavedAsPolygon)
@@ -657,6 +704,7 @@ TEST_F(ProjectConfigTest, LegacyBasicFixtureLoadsWithDefaults)
   EXPECT_EQ(config.GetPluginConfig().command, "python3");
   EXPECT_FALSE(config.IsCropEnabled());
   EXPECT_EQ(config.GetImportPathConfig().skip_folders, (QStringList{"BMP", "Dane_Surowe"}));
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
   EXPECT_FALSE(config.IsSplitEnabled());
   EXPECT_FALSE(config.GetSplitConfig().hash_salt.isEmpty());
   EXPECT_TRUE(config.GetImageSplits().isEmpty());

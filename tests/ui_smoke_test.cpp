@@ -151,6 +151,7 @@ ProjectConfig MakeNonDefaultConfig()
   import_path.base_path = "/data/images";
   import_path.skip_folders = {"BMP", "raw"};
   config.SetImportPathConfig(import_path);
+  config.SetImageExtensions({"png", "tiff"});
 
   ModelVersion model;
   model.name = "model_v1";
@@ -312,6 +313,22 @@ TEST(ImportExportSettingsTabTest, LoadShowsConfigValues)
   EXPECT_EQ(Child<QSpinBox>(&tab, "crop_height_spinbox_")->value(), 240);
   EXPECT_EQ(Child<QLineEdit>(&tab, "import_base_path_edit_")->text(), "/data/images");
   EXPECT_EQ(Child<QListWidget>(&tab, "skip_folders_list_")->count(), 2);
+  EXPECT_EQ(Child<QLineEdit>(&tab, "image_extensions_edit_")->text(), "png, tiff");
+}
+
+TEST(ImportExportSettingsTabTest, SaveParsesImageExtensions)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ImportExportSettingsTab tab(config);
+  tab.LoadFromConfig(config);
+  auto* edit = Child<QLineEdit>(&tab, "image_extensions_edit_");
+  edit->setText(" *.TIF, .webp, png, ?? ");
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"tif", "webp", "png"}));
+
+  edit->clear();
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
 }
 
 TEST(ShortcutsSettingsTabTest, ProjectConfigRoundTripIsNoOp)

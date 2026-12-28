@@ -290,3 +290,26 @@ TEST_F(MainWindowNavigationTest, RescanWithNoImageShownKeepsNoIndex)
   Press(Qt::Key_Right);
   EXPECT_EQ(Current(), "y.png");
 }
+
+// The scan uses the project's extension list and ignores case (PS-500); changing the list in
+// the settings rescans the images.
+TEST_F(MainWindowNavigationTest, ScanUsesProjectImageExtensions)
+{
+  for (const char* name : {"d.PNG", "e.tif"})
+  {
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(Qt::gray);
+    ASSERT_TRUE(image.save(dir_ + "/images/" + name, "PNG"));
+  }
+  AddImages({});
+  EXPECT_EQ(window_->ImageList(), (QStringList{"a.png", "b.png", "c.png", "d.PNG"}));
+
+  ProjectConfig config = window_->Config();
+  config.SetImageExtensions({"tif"});
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+  EXPECT_EQ(window_->ImageList(), QStringList{"e.tif"});
+  EXPECT_EQ(window_->Config().GetTotalImages(), 1);
+
+  OpenWindow(dir_ + "/Nav.polyseg");
+  EXPECT_EQ(window_->ImageList(), QStringList{"e.tif"});
+}

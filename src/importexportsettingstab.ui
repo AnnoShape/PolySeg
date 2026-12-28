@@ -221,7 +221,10 @@
           <item>
            <widget class="QLineEdit" name="image_extensions_edit_">
             <property name="placeholderText">
-             <string>jpg, jpeg, png, bmp, tiff</string>
+             <string>jpg, jpeg, png, bmp</string>
+            </property>
+            <property name="toolTip">
+             <string>Extensions of the image files listed from the project's images folder and offered by Add Images, separated by commas. Case is ignored; an empty field restores the defaults.</string>
             </property>
            </widget>
           </item>
