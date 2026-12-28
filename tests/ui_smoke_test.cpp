@@ -217,8 +217,8 @@ TEST(ProjectSettingsTabTest, LoadShowsConfigValues)
   tab.LoadFromConfig(config);
 
   EXPECT_EQ(Child<QLineEdit>(&tab, "project_name_edit_")->text(), "Thermal study");
-  EXPECT_EQ(Child<QComboBox>(&tab, "annotation_type_combo_")->currentIndex(),
-            static_cast<int>(AnnotationType::BoundingBox));
+  // The annotation type is not shown: drawing is always polygons (PS-500).
+  EXPECT_EQ(tab.findChild<QComboBox*>("annotation_type_combo_"), nullptr);
   auto* table = Child<QTableWidget>(&tab, "classes_table_");
   ASSERT_EQ(table->rowCount(), 2);
   EXPECT_EQ(table->item(0, 1)->text(), "leg");
@@ -232,11 +232,11 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
   ProjectSettingsTab tab(config, "/tmp/project");
   tab.LoadFromConfig(config);
   Child<QLineEdit>(&tab, "project_name_edit_")->setText("Renamed");
-  Child<QComboBox>(&tab, "annotation_type_combo_")->setCurrentIndex(0);
   tab.SaveToConfig(config);
 
   EXPECT_EQ(config.GetProjectName(), "Renamed");
-  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+  // Kept as loaded from the project file.
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::BoundingBox);
 }
 
 TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)

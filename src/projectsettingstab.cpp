@@ -77,10 +77,6 @@ void ProjectSettingsTab::LoadFromConfig(const ProjectConfig& config)
   // Basic settings
   ui_->project_name_edit_->setText(config.GetProjectName());
 
-  // Annotation type
-  AnnotationType anno_type = config.GetAnnotationType();
-  ui_->annotation_type_combo_->setCurrentIndex(static_cast<int>(anno_type));
-
   // Classes
   const auto& classes = config.GetClasses();
   ui_->classes_table_->setRowCount(classes.size());
@@ -114,10 +110,8 @@ void ProjectSettingsTab::SaveToConfig(ProjectConfig& config)
 {
   // Basic settings
   config.SetProjectName(ui_->project_name_edit_->text());
-
-  // Annotation type
-  int anno_idx = ui_->annotation_type_combo_->currentIndex();
-  config.SetAnnotationType(static_cast<AnnotationType>(anno_idx));
+  // The project file's annotation_type is not edited here: the canvas always
+  // draws polygons, so the value is kept as loaded (see ProjectConfig).
 }
 
 void ProjectSettingsTab::OnAddClass()

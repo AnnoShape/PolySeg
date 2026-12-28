@@ -214,7 +214,10 @@ Access settings via **Tools → Project Settings**. Settings are organized into 
 | Setting | Description |
 |---------|-------------|
 | **Project Name** | Display name for your project |
-| **Annotation Type** | Polygon (segmentation) or Bounding Box (detection) |
+
+Annotations are always polygons. For detection datasets choose the Bounding Box export format
+in [Export Settings](#export-settings). Project files may contain an `annotation_type` key from
+older versions; it is kept unchanged and has no effect.
 
 #### Auto-Save Settings
 

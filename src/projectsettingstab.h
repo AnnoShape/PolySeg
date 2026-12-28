@@ -18,7 +18,7 @@ class ProjectSettingsTab;
  * @brief Settings tab for project configuration
  *
  * Manages:
- * - Project name and annotation type
+ * - Project name
  * - Auto-save settings
  * - Annotation classes (add/edit/remove/reorder)
  * - Class guidelines (description and example images of the selected class)

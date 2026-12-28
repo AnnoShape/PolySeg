@@ -110,7 +110,10 @@ struct ModelVersion
   static ModelVersion FromJson(const QJsonObject& json);
 };
 
-// Annotation type
+// Value of the project file's "annotation_type". Not used by the application
+// (the canvas always draws polygons) and not editable in the settings; it is
+// read and written back unchanged so older project files keep their content.
+// Dataset export to bounding boxes is chosen in DatasetExportOptions instead.
 enum class AnnotationType
 {
   Polygon,
