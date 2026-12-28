@@ -224,7 +224,7 @@
              <string>jpg, jpeg, png, bmp</string>
             </property>
             <property name="toolTip">
-             <string>Extensions of the image files listed from the project's images folder and offered by Add Images, separated by commas. Case is ignored; an empty field restores the defaults.</string>
+             <string>Extensions of the image files listed from the project's images folder and offered by Add Images, separated by commas. Case is ignored; an empty field restores the defaults. Only formats supported by the installed Qt image plugins can be opened; files of other types are listed but fail to load (tiff and webp, for example, need the Qt Image Formats module).</string>
             </property>
            </widget>
           </item>

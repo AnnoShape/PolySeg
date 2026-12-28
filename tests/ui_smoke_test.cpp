@@ -347,6 +347,15 @@ TEST(ImportExportSettingsTabTest, SaveWarningListsRejectedExtensions)
   EXPECT_EQ(config.GetImageExtensions(), QStringList{"png"});
 }
 
+TEST(ImportExportSettingsTabTest, ImageExtensionsTooltipNamesQtPlugins)
+{
+  ProjectConfig config;
+  ImportExportSettingsTab tab(config);
+  EXPECT_TRUE(Child<QLineEdit>(&tab, "image_extensions_edit_")
+                  ->toolTip()
+                  .contains("installed Qt image plugins"));
+}
+
 TEST(ShortcutsSettingsTabTest, ProjectConfigRoundTripIsNoOp)
 {
   ProjectConfig config = MakeNonDefaultConfig();
