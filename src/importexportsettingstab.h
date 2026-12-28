@@ -30,6 +30,8 @@ class ImportExportSettingsTab : public BaseSettingsTab
 
   void LoadFromConfig(const ProjectConfig& config) override;
   void SaveToConfig(ProjectConfig& config) override;
+  // Lists the invalid entries of the image extensions field (dropped on save).
+  QString SaveWarning() const override;
 
  private slots:
   void OnBrowseImportBasePath();

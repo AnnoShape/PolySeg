@@ -66,7 +66,7 @@ PolySeg is designed for ML engineers, data scientists, and researchers who need 
 - **Zoom & navigation** - Zoom controls + keyboard shortcuts for image navigation
 - **Dataset export** - Normalized polygons, normalized bounding boxes (YOLO) or COCO JSON (split-aware) via **File → Export Dataset**
 - **Selection & editing** - Click to select, drag points, delete polygons
-- **Image formats** - PNG, JPG, BMP, TIFF support
+- **Image formats** - JPG, PNG, BMP by default; the list of extensions is set per project
 
 ---
 
@@ -190,7 +190,7 @@ A PolySeg project has the following structure:
 ```
 MyProject/
 ├── MyProject.polyseg    # Project configuration (JSON)
-├── images/              # Source images (JPG, PNG, BMP, TIFF)
+├── images/              # Source images (JPG, PNG, BMP by default)
 ├── labels/              # Annotation files
 │   ├── image_001.txt    # Approved annotations (for training)
 │   └── image_002.meta   # Pending AI detections (for review)
@@ -214,7 +214,10 @@ Access settings via **Tools → Project Settings**. Settings are organized into 
 | Setting | Description |
 |---------|-------------|
 | **Project Name** | Display name for your project |
-| **Annotation Type** | Polygon (segmentation) or Bounding Box (detection) |
+
+Annotations are always polygons. For detection datasets choose the Bounding Box export format
+in [Export Settings](#export-settings). Project files may contain an `annotation_type` key from
+older versions; it is kept unchanged and has no effect.
 
 #### Auto-Save Settings
 
@@ -282,9 +285,14 @@ Result: Location_A_photo.jpg
 
 #### Supported Image Extensions
 
-Default: `jpg, jpeg, png, bmp, tiff`
+Default: `jpg, jpeg, png, bmp`
 
-Custom examples: `dcm, nii, nrrd` (medical), `raw, cr2, nef` (raw), `webp, avif` (web)
+Files in `images/` with one of these extensions are listed (case is ignored: `scan.PNG`
+matches `png`), and **Add Images** offers only these files. Separate entries with commas;
+a leading `.` or `*.` is removed, invalid entries are dropped and an empty field restores the
+defaults. Changing the list rescans the project images. Add an extension only for formats Qt
+can read on your system, e.g. `tif, tiff` or `webp` with the Qt Image Formats plugins.
+Saved in the project file (`image_extensions`) when it differs from the defaults.
 
 #### Export Settings
 

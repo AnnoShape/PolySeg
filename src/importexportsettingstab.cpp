@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "imageextensions.h"
 #include "projectconfig.h"
 #include "ui_importexportsettingstab.h"
 
@@ -64,8 +65,12 @@ void ImportExportSettingsTab::LoadFromConfig(const ProjectConfig& config)
     ui_->skip_folders_list_->addItem(folder);
   }
 
-  // Load image extensions (default for now)
-  ui_->image_extensions_edit_->setText("jpg, jpeg, png, bmp, tiff");
+  ui_->image_extensions_edit_->setText(imageextensions::Format(config.GetImageExtensions()));
+}
+
+QString ImportExportSettingsTab::SaveWarning() const
+{
+  return imageextensions::RejectedEntriesWarning(ui_->image_extensions_edit_->text());
 }
 
 void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
@@ -88,6 +93,8 @@ void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
     import_path_cfg.skip_folders.append(ui_->skip_folders_list_->item(i)->text());
   }
   config.SetImportPathConfig(import_path_cfg);
+  // Invalid entries are dropped (see SaveWarning); an empty field restores the defaults.
+  config.SetImageExtensions(imageextensions::Parse(ui_->image_extensions_edit_->text()));
 
   // Save export settings
   DatasetExportOptions export_options;

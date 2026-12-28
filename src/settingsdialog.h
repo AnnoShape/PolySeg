@@ -45,6 +45,8 @@ class SettingsDialog : public QDialog
   void SetupTabs();
   void LoadAllTabs();
   void SaveAllTabs();
+  // Shows the tabs' SaveWarning() texts, if any, after the settings were saved.
+  void ShowSaveWarnings();
   void ConnectSignals();
 
   Ui::SettingsDialog* ui_;

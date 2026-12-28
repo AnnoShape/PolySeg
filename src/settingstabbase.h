@@ -35,6 +35,13 @@ class BaseSettingsTab : public QWidget
    */
   virtual void SaveToConfig(ProjectConfig& config) = 0;
 
+  /**
+   * @brief Warning about values that SaveToConfig() drops or replaces
+   * @return Text shown to the user after saving; empty when there is none.
+   *         Saving is not blocked.
+   */
+  virtual QString SaveWarning() const { return {}; }
+
  protected:
 };
 

@@ -15,6 +15,7 @@ set(POLYSEG_TEST_SOURCES
     plugintrust_test.cpp
     edgeassist_subpixel_test.cpp
     pluginpoints_test.cpp
+    imageextensions_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})

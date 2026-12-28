@@ -53,6 +53,7 @@
 #include "classlookup.h"
 #include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
+#include "imageextensions.h"
 #include "imagenavigator.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -486,7 +487,7 @@ void MainWindow::AddImagesToProject()
 
   QStringList files = QFileDialog::getOpenFileNames(
       this, "Select Images to Add", QDir::homePath(),
-      "Images (*.jpg *.jpeg *.png *.bmp *.tiff *.tif)");
+      imageextensions::FileDialogFilter(project_config_.GetImageExtensions()));
 
   if (files.isEmpty())
   {
@@ -1204,12 +1205,8 @@ void MainWindow::ScanProjectImages()
     return;
   }
 
-  image_list_.clear();
-  QDir imagesDir(project_directory_ + "/images");
-  QStringList filters;
-  filters << "*.jpg" << "*.jpeg" << "*.png" << "*.bmp";
-
-  image_list_ = imagesDir.entryList(filters, QDir::Files, QDir::Name);
+  image_list_ = imageextensions::ListImageFiles(project_directory_ + "/images",
+                                                project_config_.GetImageExtensions());
   // The list is sorted by name, so images added before the shown one shift its index;
   // navigation and the "Image i/n" status start from current_image_index_.
   if (current_image_index_ >= 0)
@@ -1243,6 +1240,39 @@ void MainWindow::ScanProjectImages()
   // Update AI plugin manager with project info
   ai_plugin_manager_->SetProjectDirectory(project_directory_);
   ai_plugin_manager_->SetImageList(&image_list_);
+}
+
+void MainWindow::ReplaceImageMissingFromList()
+{
+  if (current_image_path_.isEmpty() || current_image_index_ >= 0) return;
+
+  // The polygon being drawn is finished (and auto-saved) as on navigation
+  ui->label->FinishCurrentPolygon();
+  if (image_list_.isEmpty())
+  {
+    ClearShownImage();
+  }
+  else
+  {
+    LoadImageAtIndex(0);
+  }
+}
+
+void MainWindow::ClearShownImage()
+{
+  // Still the shown image: its statistics CSV is written before it goes
+  FlushTemperatureStatsCsv();
+  disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
+  ui->label->SetAnnotationSet(nullptr);
+  ui->label->setPixmap(QPixmap());
+  if (current_artifact_id_ != segcore::kInvalidArtifactId)
+  {
+    project_core_.RemoveArtifact(current_artifact_id_);
+    current_artifact_id_ = segcore::kInvalidArtifactId;
+  }
+  current_image_path_.clear();
+  current_image_index_ = -1;
+  ui->label->update();
 }
 
 // ============================================================================
@@ -1440,7 +1470,18 @@ void MainWindow::ShowProjectSettings()
 
 bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
 {
+  const bool extensions_changed =
+      config.GetImageExtensions() != project_config_.GetImageExtensions();
   project_config_ = config;
+  // The image list depends on the extensions; the rescan also updates the statistics saved below.
+  if (extensions_changed)
+  {
+    ScanProjectImages();
+    ReplaceImageMissingFromList();
+    const int found = image_list_.size();
+    statusBar()->showMessage(
+        QString("%1 image%2 found").arg(found).arg(found == 1 ? "" : "s"), 4000);
+  }
   const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
 
   // Keep the current class if it still exists, otherwise select the first one, so the

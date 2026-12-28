@@ -151,6 +151,7 @@ ProjectConfig MakeNonDefaultConfig()
   import_path.base_path = "/data/images";
   import_path.skip_folders = {"BMP", "raw"};
   config.SetImportPathConfig(import_path);
+  config.SetImageExtensions({"png", "tiff"});
 
   ModelVersion model;
   model.name = "model_v1";
@@ -216,8 +217,8 @@ TEST(ProjectSettingsTabTest, LoadShowsConfigValues)
   tab.LoadFromConfig(config);
 
   EXPECT_EQ(Child<QLineEdit>(&tab, "project_name_edit_")->text(), "Thermal study");
-  EXPECT_EQ(Child<QComboBox>(&tab, "annotation_type_combo_")->currentIndex(),
-            static_cast<int>(AnnotationType::BoundingBox));
+  // The annotation type is not shown: drawing is always polygons (PS-500).
+  EXPECT_EQ(tab.findChild<QComboBox*>("annotation_type_combo_"), nullptr);
   auto* table = Child<QTableWidget>(&tab, "classes_table_");
   ASSERT_EQ(table->rowCount(), 2);
   EXPECT_EQ(table->item(0, 1)->text(), "leg");
@@ -231,11 +232,11 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
   ProjectSettingsTab tab(config, "/tmp/project");
   tab.LoadFromConfig(config);
   Child<QLineEdit>(&tab, "project_name_edit_")->setText("Renamed");
-  Child<QComboBox>(&tab, "annotation_type_combo_")->setCurrentIndex(0);
   tab.SaveToConfig(config);
 
   EXPECT_EQ(config.GetProjectName(), "Renamed");
-  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::Polygon);
+  // Kept as loaded from the project file.
+  EXPECT_EQ(config.GetAnnotationType(), AnnotationType::BoundingBox);
 }
 
 TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
@@ -312,6 +313,47 @@ TEST(ImportExportSettingsTabTest, LoadShowsConfigValues)
   EXPECT_EQ(Child<QSpinBox>(&tab, "crop_height_spinbox_")->value(), 240);
   EXPECT_EQ(Child<QLineEdit>(&tab, "import_base_path_edit_")->text(), "/data/images");
   EXPECT_EQ(Child<QListWidget>(&tab, "skip_folders_list_")->count(), 2);
+  EXPECT_EQ(Child<QLineEdit>(&tab, "image_extensions_edit_")->text(), "png, tiff");
+}
+
+TEST(ImportExportSettingsTabTest, SaveParsesImageExtensions)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ImportExportSettingsTab tab(config);
+  tab.LoadFromConfig(config);
+  auto* edit = Child<QLineEdit>(&tab, "image_extensions_edit_");
+  edit->setText(" *.TIF, .webp, png, ?? ");
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"tif", "webp", "png"}));
+
+  edit->clear();
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
+}
+
+// Invalid entries are dropped on save; the dialog shows SaveWarning() so they do not vanish
+// silently.
+TEST(ImportExportSettingsTabTest, SaveWarningListsRejectedExtensions)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ImportExportSettingsTab tab(config);
+  tab.LoadFromConfig(config);
+  EXPECT_EQ(tab.SaveWarning(), "");
+
+  auto* edit = Child<QLineEdit>(&tab, "image_extensions_edit_");
+  edit->setText("png, ??, j-pg");
+  EXPECT_TRUE(tab.SaveWarning().endsWith(": ??, j-pg.")) << tab.SaveWarning().toStdString();
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetImageExtensions(), QStringList{"png"});
+}
+
+TEST(ImportExportSettingsTabTest, ImageExtensionsTooltipNamesQtPlugins)
+{
+  ProjectConfig config;
+  ImportExportSettingsTab tab(config);
+  EXPECT_TRUE(Child<QLineEdit>(&tab, "image_extensions_edit_")
+                  ->toolTip()
+                  .contains("installed Qt image plugins"));
 }
 
 TEST(ShortcutsSettingsTabTest, ProjectConfigRoundTripIsNoOp)
