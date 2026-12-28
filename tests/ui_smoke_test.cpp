@@ -331,6 +331,22 @@ TEST(ImportExportSettingsTabTest, SaveParsesImageExtensions)
   EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
 }
 
+// Invalid entries are dropped on save; the dialog shows SaveWarning() so they do not vanish
+// silently.
+TEST(ImportExportSettingsTabTest, SaveWarningListsRejectedExtensions)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ImportExportSettingsTab tab(config);
+  tab.LoadFromConfig(config);
+  EXPECT_EQ(tab.SaveWarning(), "");
+
+  auto* edit = Child<QLineEdit>(&tab, "image_extensions_edit_");
+  edit->setText("png, ??, j-pg");
+  EXPECT_TRUE(tab.SaveWarning().endsWith(": ??, j-pg.")) << tab.SaveWarning().toStdString();
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetImageExtensions(), QStringList{"png"});
+}
+
 TEST(ShortcutsSettingsTabTest, ProjectConfigRoundTripIsNoOp)
 {
   ProjectConfig config = MakeNonDefaultConfig();

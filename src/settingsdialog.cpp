@@ -77,10 +77,25 @@ void SettingsDialog::SaveAllTabs()
   }
 }
 
+void SettingsDialog::ShowSaveWarnings()
+{
+  QStringList warnings;
+  for (const auto* tab : tabs_)
+  {
+    const QString warning = tab->SaveWarning();
+    if (!warning.isEmpty()) warnings.append(warning);
+  }
+  if (!warnings.isEmpty())
+  {
+    QMessageBox::warning(this, "Settings Saved With Changes", warnings.join("\n\n"));
+  }
+}
+
 void SettingsDialog::OnApply()
 {
   SaveAllTabs();
   shortcuts_tab_->SaveShortcuts();
+  ShowSaveWarnings();
   QMessageBox::information(this, "Settings Applied",
                            "Settings have been applied to the current session.");
 }
@@ -89,6 +104,7 @@ void SettingsDialog::OnSave()
 {
   SaveAllTabs();
   shortcuts_tab_->SaveShortcuts();
+  ShowSaveWarnings();
   accept();
 }
 

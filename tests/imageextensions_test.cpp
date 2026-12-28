@@ -14,6 +14,7 @@ using imageextensions::FileDialogFilter;
 using imageextensions::ListImageFiles;
 using imageextensions::Matches;
 using imageextensions::Parse;
+using imageextensions::RejectedEntriesWarning;
 
 namespace
 {
@@ -48,6 +49,27 @@ TEST(ImageExtensionsTest, EmptyOrInvalidListYieldsDefaults)
   EXPECT_EQ(Parse(""), DefaultExtensions());
   EXPECT_EQ(Parse(" , ; "), DefaultExtensions());
   EXPECT_EQ(Parse("*, ???"), DefaultExtensions());
+}
+
+// The settings dialog shows this text so invalid entries do not vanish silently.
+TEST(ImageExtensionsTest, WarningListsRejectedEntries)
+{
+  EXPECT_EQ(RejectedEntriesWarning("png, *.ti?f, j-pg, .webp"),
+            "These image extensions were ignored (only letters and digits are allowed): "
+            "*.ti?f, j-pg.");
+}
+
+TEST(ImageExtensionsTest, WarningSaysWhenDefaultsAreUsed)
+{
+  EXPECT_EQ(RejectedEntriesWarning("??"),
+            "These image extensions were ignored (only letters and digits are allowed): ??.\n"
+            "No valid extension is left, so the defaults are used: jpg, jpeg, png, bmp.");
+}
+
+TEST(ImageExtensionsTest, NoWarningForValidOrEmptyList)
+{
+  EXPECT_EQ(RejectedEntriesWarning("png, .JPG ,, *.tif"), "");
+  EXPECT_EQ(RejectedEntriesWarning(""), "");
 }
 
 TEST(ImageExtensionsTest, FormatAndParseRoundTrip)
