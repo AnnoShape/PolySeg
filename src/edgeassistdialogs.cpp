@@ -10,6 +10,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -611,8 +612,12 @@ TemperatureStatsDialog::TemperatureStatsDialog(
     }
   }
   table->resizeColumnsToContents();
+  // selectRow() would combine the row with the selection according to the keyboard modifiers
+  // held right now (a held Ctrl toggles it off); the initial selection must not depend on them
   if (view.selected_row >= 0 && view.selected_row < table->rowCount())
-    table->selectRow(view.selected_row);
+    table->selectionModel()->setCurrentIndex(
+        table->model()->index(view.selected_row, 0),
+        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   layout->addWidget(table);
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
