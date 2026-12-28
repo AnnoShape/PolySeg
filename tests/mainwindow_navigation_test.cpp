@@ -313,3 +313,85 @@ TEST_F(MainWindowNavigationTest, ScanUsesProjectImageExtensions)
   OpenWindow(dir_ + "/Nav.polyseg");
   EXPECT_EQ(window_->ImageList(), QStringList{"e.tif"});
 }
+
+// The shown image is no longer listed after an extension change: the first image of the new
+// list is shown, so navigation and the status bar have a valid index (PS-500 review).
+TEST_F(MainWindowNavigationTest, ExtensionChangeShowsFirstImageOfNewList)
+{
+  for (const char* name : {"e.bmp", "d.bmp"})
+  {
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(Qt::gray);
+    ASSERT_TRUE(image.save(dir_ + "/images/" + name, "BMP"));
+  }
+  Press(Qt::Key_Right);
+  ASSERT_EQ(Current(), "b.png");
+
+  ProjectConfig config = window_->Config();
+  config.SetImageExtensions({"bmp"});
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+  ASSERT_EQ(window_->ImageList(), (QStringList{"d.bmp", "e.bmp"}));
+  EXPECT_EQ(Current(), "d.bmp");
+  EXPECT_EQ(window_->CurrentImageIndex(), 0);
+  EXPECT_EQ(ImageStatus(), "Image 1/2 - d.bmp (20x10)");
+  EXPECT_EQ(window_->statusBar()->currentMessage(), "2 images found");
+
+  Press(Qt::Key_Right);
+  EXPECT_EQ(Current(), "e.bmp");
+  EXPECT_EQ(window_->CurrentImageIndex(), 1);
+
+  // The shown image stays listed: it stays shown, at its new position.
+  config = window_->Config();
+  config.SetImageExtensions({"bmp", "png"});
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+  EXPECT_EQ(Current(), "e.bmp");
+  EXPECT_EQ(window_->CurrentImageIndex(), 4);
+  EXPECT_EQ(window_->statusBar()->currentMessage(), "5 images found");
+}
+
+// No file matches the new list: the canvas is cleared (no image without an index) and the
+// navigation keys only warn.
+TEST_F(MainWindowNavigationTest, ExtensionChangeWithoutMatchesClearsCanvas)
+{
+  ASSERT_EQ(Current(), "a.png");
+  ASSERT_FALSE(canvas_->pixmap().isNull());
+  ProjectConfig config = window_->Config();
+  config.SetImageExtensions({"webp"});
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+
+  EXPECT_TRUE(window_->ImageList().isEmpty());
+  EXPECT_EQ(Current(), "");
+  EXPECT_EQ(window_->CurrentImageIndex(), -1);
+  EXPECT_TRUE(canvas_->pixmap().isNull());
+  EXPECT_EQ(canvas_->GetAnnotationSet(), nullptr);
+  EXPECT_EQ(ImageStatus(), "No image loaded");
+  EXPECT_EQ(window_->statusBar()->currentMessage(), "0 images found");
+  EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
+
+  int warnings = 0;
+  QTimer driver;
+  driver.setInterval(10);
+  QObject::connect(&driver, &QTimer::timeout,
+                   [&]()
+                   {
+                     auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                     if (box == nullptr) return;
+                     ++warnings;
+                     box->done(QMessageBox::Ok);
+                   });
+  driver.start();
+  Press(Qt::Key_Right);
+  driver.stop();
+  EXPECT_EQ(warnings, 1);
+  EXPECT_EQ(Current(), "");
+  EXPECT_EQ(window_->CurrentImageIndex(), -1);
+
+  // Back to the defaults: nothing was shown, so nothing is loaded until the user navigates.
+  config = window_->Config();
+  config.SetImageExtensions({});
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+  EXPECT_EQ(window_->ImageList(), (QStringList{"a.png", "b.png", "c.png"}));
+  EXPECT_EQ(Current(), "");
+  Press(Qt::Key_Right);
+  EXPECT_EQ(Current(), "a.png");
+}

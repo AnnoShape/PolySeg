@@ -40,6 +40,8 @@ class MainWindow : public QMainWindow
   const ProjectConfig& Config() const { return project_config_; }
   const QStringList& ImageList() const { return image_list_; }
   const QString& CurrentImagePath() const { return current_image_path_; }
+  // Position of the shown image in ImageList(); -1 when none of them is shown.
+  int CurrentImageIndex() const { return current_image_index_; }
   const AIPluginManager* PluginManager() const { return ai_plugin_manager_; }
   const ClassGuidelineWindow* GuidelineWindow() const { return guideline_window_; }
   int CurrentClassId() const { return current_class_id_; }
@@ -156,6 +158,12 @@ class MainWindow : public QMainWindow
   void FlushTemperatureStatsCsv();
   void UpdateWindowTitle();
   void ScanProjectImages();
+  // After a rescan that dropped the shown image from image_list_ (a changed extension list):
+  // shows the first image of the list, or clears the canvas when the list is empty, so an
+  // image is never on screen without a valid current_image_index_.
+  void ReplaceImageMissingFromList();
+  // Removes the shown image and its annotations from the canvas (labels stay on disk).
+  void ClearShownImage();
   void UpdateStatusBar();
   void LoadShortcuts();
   void SaveShortcuts();

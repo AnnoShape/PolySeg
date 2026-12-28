@@ -1242,6 +1242,39 @@ void MainWindow::ScanProjectImages()
   ai_plugin_manager_->SetImageList(&image_list_);
 }
 
+void MainWindow::ReplaceImageMissingFromList()
+{
+  if (current_image_path_.isEmpty() || current_image_index_ >= 0) return;
+
+  // The polygon being drawn is finished (and auto-saved) as on navigation
+  ui->label->FinishCurrentPolygon();
+  if (image_list_.isEmpty())
+  {
+    ClearShownImage();
+  }
+  else
+  {
+    LoadImageAtIndex(0);
+  }
+}
+
+void MainWindow::ClearShownImage()
+{
+  // Still the shown image: its statistics CSV is written before it goes
+  FlushTemperatureStatsCsv();
+  disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
+  ui->label->SetAnnotationSet(nullptr);
+  ui->label->setPixmap(QPixmap());
+  if (current_artifact_id_ != segcore::kInvalidArtifactId)
+  {
+    project_core_.RemoveArtifact(current_artifact_id_);
+    current_artifact_id_ = segcore::kInvalidArtifactId;
+  }
+  current_image_path_.clear();
+  current_image_index_ = -1;
+  ui->label->update();
+}
+
 // ============================================================================
 // AI Plugin System (delegated to AIPluginManager)
 // ============================================================================
@@ -1441,7 +1474,14 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
       config.GetImageExtensions() != project_config_.GetImageExtensions();
   project_config_ = config;
   // The image list depends on the extensions; the rescan also updates the statistics saved below.
-  if (extensions_changed) ScanProjectImages();
+  if (extensions_changed)
+  {
+    ScanProjectImages();
+    ReplaceImageMissingFromList();
+    const int found = image_list_.size();
+    statusBar()->showMessage(
+        QString("%1 image%2 found").arg(found).arg(found == 1 ? "" : "s"), 4000);
+  }
   const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
 
   // Keep the current class if it still exists, otherwise select the first one, so the
