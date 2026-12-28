@@ -221,6 +221,14 @@ class ProjectConfig
   void RemoveModelVersion(int index);
   void UpdateModelVersion(int index, const ModelVersion& model);
 
+  // Edge assist parameters (EdgeAssistSettings::MergeIntoProjectBlock, stored as
+  // "edge_assist"). Empty when the project file has none (projects created before
+  // the parameters moved into the project): callers then fall back to the user's
+  // QSettings, and the project file is written without the block, unchanged.
+  bool HasEdgeAssistSettings() const { return !edge_assist_settings_.isEmpty(); }
+  const QJsonObject& GetEdgeAssistSettings() const { return edge_assist_settings_; }
+  void SetEdgeAssistSettings(const QJsonObject& json) { edge_assist_settings_ = json; }
+
  private:
   QString version_;
   QString project_name_;
@@ -250,6 +258,9 @@ class ProjectConfig
 
   // Model Versions
   QList<ModelVersion> model_versions_;
+
+  // Edge assist parameters (opaque here; owned by EdgeAssistSettings)
+  QJsonObject edge_assist_settings_;
 
   QJsonObject ToJson() const;
   void FromJson(const QJsonObject& json);

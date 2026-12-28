@@ -2,12 +2,15 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonValue>
 #include <QLineF>
 #include <QPainter>
 #include <QSettings>
+#include <QVariant>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include <edgefit/temperature_file.h>
 
@@ -28,82 +31,235 @@ segcore::Point2D ToPoint2D(const QPoint& p)
   return {p.x(), p.y()};
 }
 
+// Single list of the parameters: Clamped / ToJson / FromJson / QSettings /
+// operator== iterate these tables. [min, max] is the valid range (also the
+// range of the settings dialog). kProject marks parameters that change Fit
+// results and are stored in the project file; kUser the display options.
+using S = EdgeAssistSettings;
+enum class Scope
+{
+  kProject,
+  kUser
+};
+
+struct DoubleField
+{
+  const char* key;
+  double S::*member;
+  double min;
+  double max;
+  Scope scope;
+};
+
+struct IntField
+{
+  const char* key;
+  int S::*member;
+  int min;
+  int max;
+  Scope scope;
+};
+
+struct BoolField
+{
+  const char* key;
+  bool S::*member;
+  Scope scope;
+};
+
+// Always user parameters (paths are machine-specific)
+struct StringField
+{
+  const char* key;
+  QString S::*member;
+};
+
+const DoubleField kDoubleFields[] = {
+    {"isotherm_step", &S::isotherm_step, 0.05, 10.0, Scope::kUser},
+    {"opacity", &S::opacity, 0.0, 1.0, Scope::kUser},
+    {"smoothing_sigma", &S::smoothing_sigma, 0.0, 10.0, Scope::kProject},
+    {"gray_t_min", &S::gray_t_min, -100.0, 500.0, Scope::kProject},
+    {"gray_t_max", &S::gray_t_max, -100.0, 500.0, Scope::kProject},
+    {"snap_radius", &S::snap_radius, 1.0, 50.0, Scope::kProject},
+    {"livewire_epsilon", &S::livewire_epsilon, 0.001, 10.0, Scope::kProject},
+    {"livewire_length_penalty", &S::livewire_length_penalty, 0.0, 10.0, Scope::kProject},
+    {"livewire_margin", &S::livewire_margin, 2.0, 100.0, Scope::kProject},
+    {"simplify_tolerance", &S::simplify_tolerance, 0.0, 5.0, Scope::kProject},
+    {"fit_max_offset", &S::fit_max_offset, 1.0, 50.0, Scope::kProject},
+};
+
+const IntField kIntFields[] = {
+    {"bold_every", &S::bold_every, 1, 100, Scope::kUser},
+    {"reference_width", &S::reference_width, 16, 10000, Scope::kProject},
+};
+
+const BoolField kBoolFields[] = {
+    {"scale_with_image", &S::scale_with_image, Scope::kProject},
+};
+
+const StringField kStringFields[] = {
+    {"temperature_dir", &S::temperature_dir},
+};
+
 }  // namespace
 
 EdgeAssistSettings EdgeAssistSettings::Load()
 {
-  EdgeAssistSettings s;
+  // Every parameter of ToJson() is read; stored values are converted to the
+  // JSON type of the default and validated by FromJson.
+  const QJsonObject defaults = EdgeAssistSettings().ToJson();
+  QJsonObject stored;
   QSettings q("PolySeg", "PolySeg");
   q.beginGroup(kGroup);
-  s.isotherm_step = q.value("isotherm_step", s.isotherm_step).toDouble();
-  s.bold_every = q.value("bold_every", s.bold_every).toInt();
-  s.opacity = q.value("opacity", s.opacity).toDouble();
-  s.smoothing_sigma = q.value("smoothing_sigma", s.smoothing_sigma).toDouble();
-  s.gray_t_min = q.value("gray_t_min", s.gray_t_min).toDouble();
-  s.gray_t_max = q.value("gray_t_max", s.gray_t_max).toDouble();
-  s.temperature_dir = q.value("temperature_dir", s.temperature_dir).toString();
-  s.snap_radius = q.value("snap_radius", s.snap_radius).toDouble();
-  s.livewire_epsilon = q.value("livewire_epsilon", s.livewire_epsilon).toDouble();
-  s.livewire_length_penalty =
-      q.value("livewire_length_penalty", s.livewire_length_penalty).toDouble();
-  s.livewire_margin = q.value("livewire_margin", s.livewire_margin).toDouble();
-  s.simplify_tolerance = q.value("simplify_tolerance", s.simplify_tolerance).toDouble();
-  s.fit_max_offset = q.value("fit_max_offset", s.fit_max_offset).toDouble();
-  s.scale_with_image = q.value("scale_with_image", s.scale_with_image).toBool();
-  s.reference_width = q.value("reference_width", s.reference_width).toInt();
+  for (auto it = defaults.begin(); it != defaults.end(); ++it)
+  {
+    if (!q.contains(it.key())) continue;
+    const QVariant v = q.value(it.key());
+    if (it.value().isBool())
+      stored[it.key()] = v.toBool();
+    else if (it.value().isDouble())
+      stored[it.key()] = v.toDouble();
+    else
+      stored[it.key()] = v.toString();
+  }
   q.endGroup();
-  return s.Clamped();
+  return FromJson(stored);
 }
 
 EdgeAssistSettings EdgeAssistSettings::Clamped() const
 {
-  // Ranges match the settings dialog
   const EdgeAssistSettings defaults;
-  auto clamp = [](double v, double lo, double hi, double fallback)
-  { return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback; };
   EdgeAssistSettings s = *this;
-  s.isotherm_step = clamp(isotherm_step, 0.05, 10.0, defaults.isotherm_step);
-  s.bold_every = std::clamp(bold_every, 1, 100);
-  s.opacity = clamp(opacity, 0.0, 1.0, defaults.opacity);
-  s.smoothing_sigma = clamp(smoothing_sigma, 0.0, 10.0, defaults.smoothing_sigma);
-  s.gray_t_min = clamp(gray_t_min, -100.0, 500.0, defaults.gray_t_min);
-  s.gray_t_max = clamp(gray_t_max, -100.0, 500.0, defaults.gray_t_max);
+  for (const auto& f : kDoubleFields)
+  {
+    const double v = this->*f.member;
+    s.*f.member = std::isfinite(v) ? std::clamp(v, f.min, f.max) : defaults.*f.member;
+  }
+  for (const auto& f : kIntFields) s.*f.member = std::clamp(this->*f.member, f.min, f.max);
   if (s.gray_t_min >= s.gray_t_max)
   {
     s.gray_t_min = defaults.gray_t_min;
     s.gray_t_max = defaults.gray_t_max;
   }
-  s.snap_radius = clamp(snap_radius, 1.0, 50.0, defaults.snap_radius);
-  s.livewire_epsilon = clamp(livewire_epsilon, 0.001, 10.0, defaults.livewire_epsilon);
-  s.livewire_length_penalty =
-      clamp(livewire_length_penalty, 0.0, 10.0, defaults.livewire_length_penalty);
-  s.livewire_margin = clamp(livewire_margin, 2.0, 100.0, defaults.livewire_margin);
-  s.simplify_tolerance = clamp(simplify_tolerance, 0.0, 5.0, defaults.simplify_tolerance);
-  s.fit_max_offset = clamp(fit_max_offset, 1.0, 50.0, defaults.fit_max_offset);
-  s.reference_width = std::clamp(reference_width, 16, 10000);
   return s;
+}
+
+void EdgeAssistSettings::SaveKeys(bool user_local_only) const
+{
+  const QJsonObject values = ToJson();
+  QSettings q("PolySeg", "PolySeg");
+  q.beginGroup(kGroup);
+  for (auto it = values.begin(); it != values.end(); ++it)
+    if (!user_local_only || !IsProjectKey(it.key())) q.setValue(it.key(), it.value().toVariant());
+  q.endGroup();
 }
 
 void EdgeAssistSettings::Save() const
 {
-  QSettings q("PolySeg", "PolySeg");
-  q.beginGroup(kGroup);
-  q.setValue("isotherm_step", isotherm_step);
-  q.setValue("bold_every", bold_every);
-  q.setValue("opacity", opacity);
-  q.setValue("smoothing_sigma", smoothing_sigma);
-  q.setValue("gray_t_min", gray_t_min);
-  q.setValue("gray_t_max", gray_t_max);
-  q.setValue("temperature_dir", temperature_dir);
-  q.setValue("snap_radius", snap_radius);
-  q.setValue("livewire_epsilon", livewire_epsilon);
-  q.setValue("livewire_length_penalty", livewire_length_penalty);
-  q.setValue("livewire_margin", livewire_margin);
-  q.setValue("simplify_tolerance", simplify_tolerance);
-  q.setValue("fit_max_offset", fit_max_offset);
-  q.setValue("scale_with_image", scale_with_image);
-  q.setValue("reference_width", reference_width);
-  q.endGroup();
+  SaveKeys(false);
+}
+
+void EdgeAssistSettings::SaveUserLocal() const
+{
+  SaveKeys(true);
+}
+
+QJsonObject EdgeAssistSettings::ToJson() const
+{
+  QJsonObject o;
+  for (const auto& f : kDoubleFields) o[f.key] = this->*f.member;
+  for (const auto& f : kIntFields) o[f.key] = this->*f.member;
+  for (const auto& f : kBoolFields) o[f.key] = this->*f.member;
+  for (const auto& f : kStringFields) o[f.key] = this->*f.member;
+  return o;
+}
+
+QJsonObject EdgeAssistSettings::ProjectJson() const
+{
+  const QJsonObject all = ToJson();
+  QJsonObject o;
+  for (auto it = all.begin(); it != all.end(); ++it)
+    if (IsProjectKey(it.key())) o[it.key()] = it.value();
+  return o;
+}
+
+EdgeAssistSettings EdgeAssistSettings::FromJson(const QJsonObject& o,
+                                                const EdgeAssistSettings& base)
+{
+  EdgeAssistSettings s = base;
+  for (const auto& f : kDoubleFields)
+  {
+    const QJsonValue v = o[f.key];
+    if (v.isDouble() && std::isfinite(v.toDouble())) s.*f.member = v.toDouble();
+  }
+  for (const auto& f : kIntFields)
+  {
+    // Clamp before the conversion: a huge value must not overflow int
+    const QJsonValue v = o[f.key];
+    if (v.isDouble() && std::isfinite(v.toDouble()))
+      s.*f.member = static_cast<int>(std::lround(
+          std::clamp(v.toDouble(), static_cast<double>(f.min), static_cast<double>(f.max))));
+  }
+  for (const auto& f : kBoolFields)
+    if (o[f.key].isBool()) s.*f.member = o[f.key].toBool();
+  for (const auto& f : kStringFields)
+    if (o[f.key].isString()) s.*f.member = o[f.key].toString();
+  return s.Clamped();
+}
+
+EdgeAssistSettings EdgeAssistSettings::FromJson(const QJsonObject& o)
+{
+  return FromJson(o, EdgeAssistSettings());
+}
+
+EdgeAssistSettings EdgeAssistSettings::ForProject(const QJsonObject& project_block,
+                                                  const EdgeAssistSettings& user_defaults)
+{
+  if (project_block.isEmpty()) return user_defaults;
+  // Result-affecting parameters come from the project (defaults for keys the
+  // block lacks, so every user gets the same values); display options and the
+  // temperature folder stay the user's own.
+  QJsonObject from_project;
+  for (auto it = project_block.begin(); it != project_block.end(); ++it)
+    if (IsProjectKey(it.key())) from_project[it.key()] = it.value();
+  const EdgeAssistSettings base = FromJson(EdgeAssistSettings().ProjectJson(), user_defaults);
+  return FromJson(from_project, base);
+}
+
+QJsonObject EdgeAssistSettings::MergeIntoProjectBlock(const QJsonObject& existing) const
+{
+  QJsonObject merged = existing;  // keeps keys written by newer versions
+  const QJsonObject all = ToJson();
+  for (auto it = all.begin(); it != all.end(); ++it)
+    if (!IsProjectKey(it.key())) merged.remove(it.key());
+  const QJsonObject project = ProjectJson();
+  for (auto it = project.begin(); it != project.end(); ++it) merged[it.key()] = it.value();
+  return merged;
+}
+
+bool EdgeAssistSettings::IsProjectKey(const QString& key)
+{
+  for (const auto& f : kDoubleFields)
+    if (key == QLatin1String(f.key)) return f.scope == Scope::kProject;
+  for (const auto& f : kIntFields)
+    if (key == QLatin1String(f.key)) return f.scope == Scope::kProject;
+  for (const auto& f : kBoolFields)
+    if (key == QLatin1String(f.key)) return f.scope == Scope::kProject;
+  return false;  // string fields (temperature folder) and unknown keys
+}
+
+std::pair<double, double> EdgeAssistSettings::Range(const char* key)
+{
+  for (const auto& f : kDoubleFields)
+    if (std::strcmp(key, f.key) == 0) return {f.min, f.max};
+  for (const auto& f : kIntFields)
+    if (std::strcmp(key, f.key) == 0) return {f.min, f.max};
+  return {0.0, 0.0};
+}
+
+bool EdgeAssistSettings::operator==(const EdgeAssistSettings& o) const
+{
+  return ToJson() == o.ToJson();
 }
 
 double EdgeAssistSettings::PixelScale(int image_width) const
@@ -414,4 +570,22 @@ std::vector<segcore::Point2D> EdgeAssist::FitPolygon(const std::vector<segcore::
   fp.snap_vertices = snap_vertices;
   fp.snap.radius = SnapRadius();
   return edgefit::FitPolygonToEdges(field_, polygon, fp);
+}
+
+EdgeAssistStoragePlan PlanEdgeAssistStorage(const EdgeAssistSettings& original,
+                                            const EdgeAssistSettings& edited, bool in_project,
+                                            const QJsonObject& project_block,
+                                            bool save_as_defaults)
+{
+  EdgeAssistStoragePlan plan;
+  if (!in_project)
+  {
+    plan.save_all_to_user = true;
+    return plan;
+  }
+  plan.write_project = edited.ProjectJson() != original.ProjectJson();
+  if (plan.write_project) plan.project_block = edited.MergeIntoProjectBlock(project_block);
+  plan.save_all_to_user = save_as_defaults;
+  plan.save_user_local = !save_as_defaults;
+  return plan;
 }

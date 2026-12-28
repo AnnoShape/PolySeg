@@ -566,6 +566,9 @@ QJsonObject ProjectConfig::ToJson() const
     models_array.append(mv.ToJson());
   }
   obj["model_versions"] = models_array;
+
+  // Edge assist parameters (only when set, so older project files keep their content)
+  if (!edge_assist_settings_.isEmpty()) obj["edge_assist"] = edge_assist_settings_;
   
   spdlog::info("ToJson: Serializing {} model versions", model_versions_.size());
 
@@ -649,6 +652,9 @@ void ProjectConfig::FromJson(const QJsonObject& json)
     model_versions_.append(ModelVersion::FromJson(model_val.toObject()));
   }
   
+  // Edge assist parameters (absent in older projects)
+  edge_assist_settings_ = json["edge_assist"].toObject();
+
   spdlog::info("FromJson: Loaded {} model versions", model_versions_.size());
   spdlog::info("Loaded project: {} with {} classes", project_name_.toStdString(),
                classes_.size());
