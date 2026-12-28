@@ -507,6 +507,16 @@ QByteArray ReadAll(const QString& path)
   return f.readAll();
 }
 
+// Delivers a mouse move even if the cursor is already there (QTest::mouseMove drops such a
+// move, which makes a test depend on where the previous test left the cursor)
+void SendMove(QWidget* widget, const QPointF& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+              Qt::MouseButtons buttons = Qt::NoButton)
+{
+  QMouseEvent ev(QEvent::MouseMove, pos, widget->mapToGlobal(pos), Qt::NoButton, buttons,
+                 modifiers);
+  QApplication::sendEvent(widget, &ev);
+}
+
 }  // namespace
 
 TEST_F(PolygonCanvasTest, ExportWithoutAnnotationSetFails)
@@ -603,7 +613,7 @@ TEST_F(PolygonCanvasIsothermTest, ReadoutGoesToItsOwnSignalOncePerPixel)
   canvas_->SetIsothermsVisible(true);
   const qsizetype messages_after_toggle = messages.count();
 
-  QTest::mouseMove(canvas_, QPoint(3, 4));
+  SendMove(canvas_, QPointF(3, 4));
   ASSERT_GE(readout.count(), 1);
   const QString text = readout.last().at(0).toString();
   EXPECT_TRUE(text.startsWith("(3, 4)")) << text.toStdString();
@@ -612,16 +622,15 @@ TEST_F(PolygonCanvasIsothermTest, ReadoutGoesToItsOwnSignalOncePerPixel)
   EXPECT_TRUE(text.contains("grey estimate")) << text.toStdString();
 
   const qsizetype count = readout.count();
-  QTest::mouseMove(canvas_, QPoint(3, 4));
+  SendMove(canvas_, QPointF(3, 4));
   EXPECT_EQ(readout.count(), count);
   EXPECT_EQ(messages.count(), messages_after_toggle);
 }
 
 TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
 {
-  // Qt drops a move to the cursor's current position, so use a point other tests do not use
   canvas_->SetIsothermsVisible(true);
-  QTest::mouseMove(canvas_, QPoint(7, 8));
+  SendMove(canvas_, QPointF(7, 8));
   QSignalSpy readout(canvas_, &PolygonCanvas::CursorTemperatureChanged);
   canvas_->SetIsothermsVisible(false);
   ASSERT_EQ(readout.count(), 1);
@@ -776,7 +785,7 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewireClosingPreviewMatchesCommit)
   ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
 
   // The first move is computed at once; only later moves are throttled
-  QTest::mouseMove(canvas_, QPoint(12, 16));
+  SendMove(canvas_, QPointF(12, 16));
   const QVector<QPointF>& preview = canvas_->LiveWirePreview();
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 15));
@@ -809,7 +818,7 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
   ip.points = {{5, 5}, {35, 5}};
   ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
 
-  QTest::mouseMove(canvas_, QPoint(13, 17));
+  SendMove(canvas_, QPointF(13, 17));
   const QVector<QPointF>& preview = canvas_->LiveWirePreview();
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 5));
