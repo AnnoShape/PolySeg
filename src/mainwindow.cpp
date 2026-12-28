@@ -50,7 +50,6 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "atomicfile.h"
-#include "classguidelines.h"
 #include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "imagenavigator.h"
@@ -1148,9 +1147,13 @@ void MainWindow::CreateNewProject()
   QString projectDir = location_edit->text().trimmed();
 
   // Build the new project locally: this window keeps its own project (PS-521).
-  // New projects carry their own edge assist parameters (start from the user's defaults)
-  ProjectConfig base = classguidelines::WithoutExampleImages(project_config_);
-  base.SetEdgeAssistSettings(EdgeAssistSettings::Load().ProjectJson());
+  // Settings only, no per-project data (PS-525). Edge assist parameters are the ones this
+  // window uses (its project's block, or the user's defaults without one).
+  ProjectConfig base = projectcreator::TemplateFrom(project_config_, project_directory_);
+  base.SetEdgeAssistSettings(
+      EdgeAssistSettings::ForProject(project_config_.GetEdgeAssistSettings(),
+                                     EdgeAssistSettings::Load())
+          .ProjectJson());
   const projectcreator::NewProject created =
       projectcreator::CreateProject(projectDir, projectName, base);
   if (created.status == projectcreator::Status::kAlreadyExists ||

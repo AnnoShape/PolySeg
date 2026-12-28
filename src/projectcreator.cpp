@@ -2,6 +2,9 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QUuid>
+
+#include "classguidelines.h"
 
 namespace projectcreator
 {
@@ -49,7 +52,37 @@ QString RemoveCreatedDirectory(const QString& directory, QString error)
   return error;
 }
 
+// True when `value` is an absolute path to `directory` or below it.
+bool IsPathInside(const QString& value, const QString& directory)
+{
+  if (directory.isEmpty() || !QDir::isAbsolutePath(value))
+  {
+    return false;
+  }
+  const QString root = QDir::cleanPath(QDir(directory).absolutePath());
+  const QString path = QDir::cleanPath(value);
+  return path == root || path.startsWith(root.endsWith('/') ? root : root + '/');
+}
+
 }  // namespace
+
+ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_project_dir)
+{
+  ProjectConfig config = classguidelines::WithoutExampleImages(current);
+  config.ClearImageSplits();
+  while (!config.GetModelVersions().isEmpty())
+  {
+    config.RemoveModelVersion(0);
+  }
+  config.GetSplitConfig().hash_salt = QUuid::createUuid().toString(QUuid::WithoutBraces);
+
+  QMap<QString, QString>& settings = config.GetPluginConfig().settings;
+  for (auto it = settings.begin(); it != settings.end();)
+  {
+    it = IsPathInside(it.value(), old_project_dir) ? settings.erase(it) : std::next(it);
+  }
+  return config;
+}
 
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base)
 {
