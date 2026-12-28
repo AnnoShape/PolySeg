@@ -10,6 +10,7 @@
 #include <QSignalSpy>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTest>
 
 #include "edgeassistdialogs.h"
 
@@ -184,6 +185,32 @@ TEST(TemperatureStatsDialogTest, RealTemperaturesHaveNoWarning)
   EXPECT_EQ(table->item(0, 10)->text(), "7.00");  // delta-T = 32 - 25
   EXPECT_TRUE(table->horizontalHeaderItem(4)->text().contains(QChar(0x00B0)));
   EXPECT_TRUE(table->item(0, 0)->isSelected());
+}
+
+// Regression: the initial row selection followed the keyboard modifiers held while the dialog
+// was built (QAbstractItemView::selectRow), so a held Ctrl toggled the row off and another test
+// leaving a modifier pressed made RealTemperaturesHaveNoWarning fail under --gtest_shuffle.
+TEST(TemperatureStatsDialogTest, SelectedRowDoesNotDependOnHeldModifiers)
+{
+  QWidget focus;
+  focus.show();
+  TemperatureStatsView view;
+  view.real_temperatures = true;
+  view.selected_row = 1;
+  for (const auto& [key, modifier] :
+       {std::pair{Qt::Key_Control, Qt::ControlModifier}, std::pair{Qt::Key_Shift, Qt::ShiftModifier}})
+  {
+    QTest::keyPress(&focus, key, modifier);
+    ASSERT_TRUE(QGuiApplication::keyboardModifiers().testFlag(modifier));
+    TemperatureStatsDialog dialog({StatsRow(true), StatsRow(true), StatsRow(true)}, view);
+    QTest::keyRelease(&focus, key, Qt::NoModifier);
+    auto* table = Child<QTableWidget>(dialog, "stats_table");
+    ASSERT_NE(table, nullptr);
+    const QModelIndexList rows = table->selectionModel()->selectedRows();
+    ASSERT_EQ(rows.size(), 1) << "modifier " << modifier;
+    EXPECT_EQ(rows[0].row(), 1);
+    EXPECT_EQ(table->currentRow(), 1);
+  }
 }
 
 TEST(TemperatureStatsDialogTest, GreyLevelsAreFlagged)
