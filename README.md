@@ -543,6 +543,17 @@ In one-shot mode PolySeg starts the plugin once per image, so the model is loade
 image. In serve mode the plugin starts once, loads its model and then answers one request after
 another. The one-shot mode stays available for plugins without serve mode.
 
+**Configuration** (plugin section of the project file):
+- `serve_args`: arguments for serve mode, with the same `{placeholders}` as `detect_args` except
+  `{image}` (for example `serve --model {model} --conf {confidence}`). Empty: the plugin has no
+  serve mode, and batch and auto-detect run `detect_args` once per image.
+- `startup_timeout_s` (default 120): time from the start until the `ready` line (model load).
+- `image_timeout_s` (default 30): time for one image until its result (also the per-image
+  timeout of a one-shot batch).
+
+Changing the plugin configuration or its settings restarts the serve process before the next
+request. `serve_args` is part of what the user approves when trusting the plugin.
+
 **Transport (protocol version 1):** UTF-8, one JSON object per line ("JSON lines"), each line
 terminated by `\n`.
 - stdin: requests from PolySeg.
@@ -592,7 +603,9 @@ the `{placeholders}` of its serve arguments); requests carry only `id`, `image`,
 - No `ready` line within the startup timeout, or the plugin exits before it: serve mode fails and
   the error is shown with the end of the plugin's stderr. There is no silent fallback to one-shot.
 - No result within the per-image timeout, or the plugin dies: the image is marked as failed and
-  the plugin is killed.
+  the plugin is killed. A batch goes on with the next image and starts the plugin again; three
+  failed images in a row stop the batch. A plugin that exits right after a result is started again
+  for the next image without marking it failed.
 - Stopping (also on cancel): PolySeg sends `shutdown`, closes stdin, waits 2 s (so a GPU plugin can
   free its memory) and then kills the plugin. A request still running is abandoned.
 

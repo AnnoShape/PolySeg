@@ -90,6 +90,7 @@ struct PromptInfo
   // such as {image} stay as placeholders.
   QString detect_command;
   QString train_command;
+  QString serve_command;   // Empty without serve mode.
   QString script_path;     // Resolved script path.
 };
 

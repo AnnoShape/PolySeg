@@ -90,6 +90,7 @@ set(POLYSEG_SOURCES
     src/pluginrunner.cpp
     src/pluginserveprotocol.cpp
     src/pluginservesession.cpp
+    src/batchdetectcontroller.cpp
     src/plugintrust.cpp
     src/plugintrustdialog.cpp
     src/edgedetector.cpp
@@ -144,6 +145,7 @@ set(POLYSEG_HEADERS
     src/pluginrunner.h
     src/pluginserveprotocol.h
     src/pluginservesession.h
+    src/batchdetectcontroller.h
     src/plugintrust.h
     src/plugintrustdialog.h
     src/edgedetector.h

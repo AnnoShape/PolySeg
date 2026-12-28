@@ -393,6 +393,9 @@ ProjectConfig MakeFullConfig()
   plugin.script_path = "./plugins/p.py";
   plugin.detect_args = "detect --image {image}";
   plugin.train_args = "train --data {dataset}";
+  plugin.serve_args = "serve --conf {confidence}";
+  plugin.startup_timeout_s = 300;
+  plugin.image_timeout_s = 5;
   plugin.settings["confidence"] = "0.5";
   plugin.settings["base_model"] = "base.pt";
   plugin.settings["model"] = "best.pt";
@@ -468,6 +471,9 @@ void ExpectSameConfig(const ProjectConfig& a, const ProjectConfig& b)
   EXPECT_EQ(pa.script_path, pb.script_path);
   EXPECT_EQ(pa.detect_args, pb.detect_args);
   EXPECT_EQ(pa.train_args, pb.train_args);
+  EXPECT_EQ(pa.serve_args, pb.serve_args);
+  EXPECT_EQ(pa.startup_timeout_s, pb.startup_timeout_s);
+  EXPECT_EQ(pa.image_timeout_s, pb.image_timeout_s);
   EXPECT_EQ(pa.settings, pb.settings);
   EXPECT_EQ(pa.plugin_id, pb.plugin_id);
   EXPECT_EQ(pa.architecture, pb.architecture);
@@ -702,6 +708,9 @@ TEST_F(ProjectConfigTest, LegacyBasicFixtureLoadsWithDefaults)
   EXPECT_FALSE(config.IsPluginEnabled());
   EXPECT_EQ(config.GetPluginConfig().name, "AI Plugin");
   EXPECT_EQ(config.GetPluginConfig().command, "python3");
+  EXPECT_TRUE(config.GetPluginConfig().serve_args.isEmpty());
+  EXPECT_EQ(config.GetPluginConfig().startup_timeout_s, 120);
+  EXPECT_EQ(config.GetPluginConfig().image_timeout_s, 30);
   EXPECT_FALSE(config.IsCropEnabled());
   EXPECT_EQ(config.GetImportPathConfig().skip_folders, (QStringList{"BMP", "Dane_Surowe"}));
   EXPECT_EQ(config.GetImageExtensions(), (QStringList{"jpg", "jpeg", "png", "bmp"}));
@@ -1451,4 +1460,48 @@ TEST_F(ProjectConfigTest, GuidelineMoreThanMaxImagesAreKeptOnLoad)
   ASSERT_TRUE(config.LoadFromFile(path));
   ASSERT_EQ(config.GetClasses().size(), 1);
   EXPECT_EQ(config.GetClasses()[0].example_images.size(), 7);
+}
+
+// Serve mode fields are additive: a plugin section without them loads with the defaults,
+// timeouts below one second fall back to the defaults and longer than an hour are cut.
+TEST(PluginConfigServeTest, MissingOrInvalidServeFieldsGetDefaults)
+{
+  const PluginConfig missing = PluginConfig::FromJson(QJsonObject{{"detect_args", "{image}"}});
+  EXPECT_TRUE(missing.serve_args.isEmpty());
+  EXPECT_EQ(missing.startup_timeout_s, 120);
+  EXPECT_EQ(missing.image_timeout_s, 30);
+
+  const PluginConfig invalid =
+      PluginConfig::FromJson(QJsonObject{{"startup_timeout_s", 0}, {"image_timeout_s", "ten"}});
+  EXPECT_EQ(invalid.startup_timeout_s, 120);
+  EXPECT_EQ(invalid.image_timeout_s, 30);
+
+  const PluginConfig set = PluginConfig::FromJson(QJsonObject{
+      {"serve_args", "serve --model {model}"}, {"startup_timeout_s", 600}, {"image_timeout_s", 2}});
+  EXPECT_EQ(set.serve_args, "serve --model {model}");
+  EXPECT_EQ(set.startup_timeout_s, 600);
+  EXPECT_EQ(set.image_timeout_s, 2);
+
+  // In milliseconds 2147484 s overflows an int (no timeout at all): cut to one hour
+  const PluginConfig huge = PluginConfig::FromJson(
+      QJsonObject{{"startup_timeout_s", 2147484}, {"image_timeout_s", 3601}});
+  EXPECT_EQ(huge.startup_timeout_s, 3600);
+  EXPECT_EQ(huge.image_timeout_s, 3600);
+}
+
+TEST(PluginConfigServeTest, WritesServeFieldsOnlyWhenSet)
+{
+  PluginConfig plugin;
+  QJsonObject json = plugin.ToJson();
+  EXPECT_FALSE(json.contains("serve_args"));
+  EXPECT_FALSE(json.contains("startup_timeout_s"));
+  EXPECT_FALSE(json.contains("image_timeout_s"));
+
+  plugin.serve_args = "serve";
+  plugin.startup_timeout_s = 10;
+  plugin.image_timeout_s = 3;
+  json = plugin.ToJson();
+  EXPECT_EQ(json.value("serve_args").toString(), "serve");
+  EXPECT_EQ(json.value("startup_timeout_s").toInt(), 10);
+  EXPECT_EQ(json.value("image_timeout_s").toInt(), 3);
 }

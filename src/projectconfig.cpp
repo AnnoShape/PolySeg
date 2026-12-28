@@ -58,6 +58,8 @@ PluginConfig::PluginConfig()
       script_path(""),
       detect_args(""),
       train_args(""),
+      startup_timeout_s(120),
+      image_timeout_s(30),
       plugin_id(""),
       architecture(""),
       backbone(""),
@@ -83,6 +85,21 @@ QJsonObject PluginConfig::ToJson() const
   obj["script_path"] = script_path;
   obj["detect_args"] = detect_args;
   obj["train_args"] = train_args;
+  // Serve mode fields are written only when set, so projects without serve mode
+  // are saved exactly as before.
+  const PluginConfig defaults;
+  if (!serve_args.isEmpty())
+  {
+    obj["serve_args"] = serve_args;
+  }
+  if (startup_timeout_s != defaults.startup_timeout_s)
+  {
+    obj["startup_timeout_s"] = startup_timeout_s;
+  }
+  if (image_timeout_s != defaults.image_timeout_s)
+  {
+    obj["image_timeout_s"] = image_timeout_s;
+  }
 
   QJsonObject settings_obj;
   for (auto it = settings.begin(); it != settings.end(); ++it)
@@ -130,6 +147,23 @@ PluginConfig PluginConfig::FromJson(const QJsonObject& json)
   pc.script_path = json["script_path"].toString("");
   pc.detect_args = json["detect_args"].toString("");
   pc.train_args = json["train_args"].toString("");
+  pc.serve_args = json["serve_args"].toString("");
+  // Timeouts below one second would fail every run: such values fall back to the defaults.
+  // Longer ones are cut to the maximum (the settings tab allows no more, and milliseconds must
+  // fit an int).
+  const PluginConfig defaults;
+  pc.startup_timeout_s = json["startup_timeout_s"].toInt(0);
+  if (pc.startup_timeout_s < 1)
+  {
+    pc.startup_timeout_s = defaults.startup_timeout_s;
+  }
+  pc.startup_timeout_s = std::min(pc.startup_timeout_s, PluginConfig::kMaxTimeoutS);
+  pc.image_timeout_s = json["image_timeout_s"].toInt(0);
+  if (pc.image_timeout_s < 1)
+  {
+    pc.image_timeout_s = defaults.image_timeout_s;
+  }
+  pc.image_timeout_s = std::min(pc.image_timeout_s, PluginConfig::kMaxTimeoutS);
 
   QJsonObject settings_obj = json["settings"].toObject();
   for (auto it = settings_obj.begin(); it != settings_obj.end(); ++it)

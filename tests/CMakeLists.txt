@@ -232,7 +232,8 @@ set_tests_properties(aipluginmanager_unit_tests PROPERTIES
 )
 
 # QProcessPluginServeSession against a fake serve plugin built here (no
-# interpreter needed). Needs an event loop; runs offscreen.
+# interpreter needed) and BatchDetectController with a fake session. Needs an
+# event loop; runs offscreen.
 add_executable(fake_serve_plugin plugins/fake_serve_plugin.cpp)
 target_link_libraries(fake_serve_plugin PRIVATE Qt6::Core)
 target_compile_options(fake_serve_plugin PRIVATE ${POLYSEG_COMPILE_OPTIONS})
@@ -240,6 +241,7 @@ target_compile_options(fake_serve_plugin PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 add_executable(pluginservesession_tests
     qt_test_main.cpp
     pluginservesession_test.cpp
+    batchdetectcontroller_test.cpp
 )
 
 target_link_libraries(pluginservesession_tests PRIVATE

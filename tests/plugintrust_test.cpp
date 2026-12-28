@@ -104,6 +104,9 @@ TEST_F(PluginTrustTest, FingerprintChangesWithEveryCommandField)
   EXPECT_TRUE(changed(&PluginConfig::script_path, "other.py"));
   EXPECT_TRUE(changed(&PluginConfig::detect_args, "detect {image} --extra"));
   EXPECT_TRUE(changed(&PluginConfig::train_args, "train"));
+  EXPECT_TRUE(changed(&PluginConfig::serve_args, "serve --model {model}"));
+  // Plugins trusted before serve mode existed stay trusted
+  EXPECT_FALSE(changed(&PluginConfig::serve_args, ""));
   plugin_.enabled = false;
   EXPECT_NE(Hash(), base);
   plugin_.enabled = true;
@@ -129,6 +132,12 @@ TEST_F(PluginTrustTest, PromptShowsCommandsWithSettingsSubstituted)
   ASSERT_EQ(prompts_.size(), 1);
   EXPECT_EQ(prompts_[0].detect_command,
             "python3 " + project_ + "/plugin.py -c 'evil()' '{image}'");
+  EXPECT_TRUE(prompts_[0].serve_command.isEmpty());
+
+  plugin_.serve_args = "serve {b}";
+  plugintrust::EnsureTrusted(plugin_, project_, store_, Prompt(false));
+  ASSERT_EQ(prompts_.size(), 2);
+  EXPECT_EQ(prompts_[1].serve_command, "python3 " + project_ + "/plugin.py serve 'evil()'");
 }
 
 TEST_F(PluginTrustTest, FingerprintCoversCodeFilesNextToScript)
