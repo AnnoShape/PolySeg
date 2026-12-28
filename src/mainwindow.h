@@ -17,9 +17,11 @@ namespace Ui
 class MainWindow;
 }
 class QLabel;
+class QProgressDialog;
 QT_END_NAMESPACE
 
 class AIPluginManager;
+struct BatchDetectSummary;
 class ClassGuidelineWindow;
 
 class MainWindow : public QMainWindow
@@ -93,6 +95,10 @@ class MainWindow : public QMainWindow
   // AI Plugin Interface
   void RunAutoDetect();
   void RunBatchDetect();
+  // Non-modal batch progress with Cancel; the UI stays usable meanwhile.
+  void ShowBatchProgress(int done, int total, const QString& image_path);
+  // The end of the batch: its report in the progress window, or hides it.
+  void ShowBatchReport(const BatchDetectSummary& summary, const QString& report);
   void RunTrainModel();
   void ShowPluginWizard();
 
@@ -222,6 +228,9 @@ class MainWindow : public QMainWindow
 
   // AI Plugin Manager
   AIPluginManager* ai_plugin_manager_;
+
+  // Non-modal batch detection progress, created on first use
+  QProgressDialog* batch_progress_ = nullptr;
 
   // Non-modal guideline window, created on first use
   ClassGuidelineWindow* guideline_window_ = nullptr;

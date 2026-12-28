@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
@@ -19,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
@@ -38,6 +40,7 @@
 #include "aipluginmanager.h"
 #include "classguidelinewindow.h"
 #include "edgeassist.h"
+#include "fakeservesession.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "projectsettingstab.h"
@@ -941,6 +944,70 @@ TEST_F(MainWindowProjectStateTest, OpenRecentOfOpenProjectActivatesItsWindow)
   ASSERT_EQ(others.size(), 1);
   EXPECT_EQ(others.first(), window_b);
   EXPECT_EQ(StateOf(*window_), before);
+}
+
+// PS-012: the end of a background batch is reported in the progress window, without a modal box
+// and without leaving the current image.
+TEST_F(MainWindowProjectStateTest, BatchReportStaysInProgressWindow)
+{
+  auto* manager = window_->findChild<AIPluginManager*>();
+  ASSERT_NE(manager, nullptr);
+  const QString image = window_->CurrentImagePath();
+  emit manager->BatchProgress(0, 2, image);
+  auto* progress = window_->findChild<QProgressDialog*>();
+  ASSERT_NE(progress, nullptr);
+  EXPECT_TRUE(progress->isVisible());
+
+  BatchDetectSummary summary;
+  summary.total = 2;
+  emit manager->BatchFinished(summary, "Batch detection complete!");
+  EXPECT_TRUE(progress->isVisible());
+  EXPECT_EQ(progress->labelText(), "Batch detection complete!");
+  EXPECT_EQ(QApplication::activeModalWidget(), nullptr);
+  EXPECT_EQ(window_->CurrentImagePath(), image);
+
+  // Nothing to report (cancelled): the window closes
+  emit manager->BatchProgress(0, 2, image);
+  emit manager->BatchFinished(summary, QString());
+  EXPECT_FALSE(progress->isVisible());
+}
+
+// The window is not deleted on close: no plugin may keep running behind it.
+TEST_F(MainWindowProjectStateTest, ClosingWindowStopsPluginsAndHidesProgress)
+{
+  auto* manager = window_->findChild<AIPluginManager*>();
+  ASSERT_NE(manager, nullptr);
+  auto serve = std::make_unique<FakeServeSession>();
+  FakeServeSession* serve_session = serve.get();
+  manager->SetServeSession(std::move(serve));
+  emit manager->BatchProgress(0, 1, window_->CurrentImagePath());
+  auto* progress = window_->findChild<QProgressDialog*>();
+  ASSERT_NE(progress, nullptr);
+
+  QCloseEvent close;
+  QApplication::sendEvent(window_.get(), &close);
+
+  EXPECT_EQ(serve_session->stop_count, 1);
+  EXPECT_FALSE(progress->isVisible());
+}
+
+// Plugin settings without serve mode stop a loaded serve plugin.
+TEST_F(MainWindowProjectStateTest, LeavingServeModeInSettingsStopsServePlugin)
+{
+  auto* manager = window_->findChild<AIPluginManager*>();
+  ASSERT_NE(manager, nullptr);
+  auto serve = std::make_unique<FakeServeSession>();
+  FakeServeSession* serve_session = serve.get();
+  manager->SetServeSession(std::move(serve));
+  ProjectConfig edited = window_->Config();
+  PluginConfig plugin = edited.GetPluginConfig();
+  plugin.enabled = true;
+  plugin.serve_args.clear();
+  edited.SetPluginConfig(plugin);
+
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(edited));
+
+  EXPECT_EQ(serve_session->stop_count, 1);
 }
 
 // ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).

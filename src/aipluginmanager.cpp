@@ -33,6 +33,9 @@ namespace
 
 constexpr int kPluginTimeoutMs = 30000;
 
+constexpr char kImageChangedMessage[] =
+    "Auto-detect: the image changed before the plugin answered; its detections were dropped";
+
 // Serve mode is used when Serve Args holds more than whitespace.
 bool UsesServeMode(const PluginConfig& plugin)
 {
@@ -64,12 +67,20 @@ AIPluginManager::AIPluginManager(QObject* parent)
 {
   SetServeSession(nullptr);
   SetOneShotSession(nullptr);
-  connect(batch_, &BatchDetectController::Progress, this, &AIPluginManager::BatchProgress);
-  connect(batch_, &BatchDetectController::ImageFailed, this,
-          [](const QString& image_path, const QString& reason)
+  connect(batch_, &BatchDetectController::Progress, this,
+          [this](int done, int total, const QString& image_path)
           {
-            spdlog::warn("Batch detection failed for {}: {}", image_path.toStdString(),
+            if (!auto_detect_)
+            {
+              emit BatchProgress(done, total, image_path);
+            }
+          });
+  connect(batch_, &BatchDetectController::ImageFailed, this,
+          [this](const QString& image_path, const QString& reason)
+          {
+            spdlog::warn("Detection failed for {}: {}", image_path.toStdString(),
                          reason.toStdString());
+            last_failure_ = reason;
           });
   connect(batch_, &BatchDetectController::Finished, this, &AIPluginManager::OnBatchFinished);
 }
@@ -459,12 +470,26 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     QMessageBox::warning(nullptr, "No Image", "Please load an image first.");
     return;
   }
+  if (IsBatchRunning())
+  {
+    emit StatusMessage(auto_detect_ ? QString("Auto-detect is already running")
+                                    : QString("Batch detection is running; try Auto-Detect again "
+                                              "when it has finished"),
+                       5000);
+    return;
+  }
   if (!ApprovePlugin())
   {
     return;
   }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
+  AnnounceIgnoredEnvSetup();
+  if (UsesServeMode(plugin))
+  {
+    RunServeAutoDetect(current_image_path);
+    return;
+  }
 
   // Build variable substitutions
   QMap<QString, QString> vars;
@@ -477,8 +502,65 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     vars[it.key()] = it.value();
   }
 
-  AnnounceIgnoredEnvSetup();
   ExecutePluginCommand(BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), vars));
+}
+
+BatchDetectController::Hooks AIPluginManager::SessionHooks(bool serve)
+{
+  BatchDetectController::Hooks hooks;
+  hooks.approve = [this]() { return ApprovePlugin(); };
+  hooks.start_spec = [this, serve](PluginServeStart* start, QString* error)
+  { return SessionStart(serve, start, error); };
+  hooks.image_timeout_ms = [this]()
+  { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
+  return hooks;
+}
+
+void AIPluginManager::RunServeAutoDetect(const QString& image_path)
+{
+  // The detections belong to the image shown now; if another one is shown when they
+  // are applied, they are dropped (OnServeAutoDetectFinished)
+  auto_detect_pixmap_key_ = canvas_->GetPixmap().cacheKey();
+  auto_detect_ = true;
+  auto_detect_detections_ = QJsonArray();
+  last_failure_.clear();
+  BatchDetectController::Hooks hooks = SessionHooks(true);
+  hooks.handle_result = [this](const QString&, const QJsonArray& detections, QString*)
+  {
+    auto_detect_detections_ = detections;
+    return true;
+  };
+  emit StatusMessage("Auto-detect running (serve mode)...");
+  batch_->Start(serve_session_.get(), {image_path}, std::move(hooks));
+}
+
+void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summary)
+{
+  auto_detect_ = false;
+  if (summary.cancelled || summary.stop_reason == BatchDetectController::kNotApproved)
+  {
+    return;
+  }
+  if (summary.succeeded == 0)
+  {
+    const QString reason = summary.stop_reason.isEmpty() ? last_failure_ : summary.stop_reason;
+    // Shown once the plugin's signal handling has returned
+    QTimer::singleShot(0, this,
+                       [reason]() { QMessageBox::warning(nullptr, "Plugin Error", reason); });
+    return;
+  }
+  const QJsonDocument output(QJsonObject{{"detections", auto_detect_detections_}});
+  const qint64 pixmap_key = auto_detect_pixmap_key_;
+  QTimer::singleShot(0, this,
+                     [this, output, pixmap_key]()
+                     {
+                       if (canvas_->GetPixmap().cacheKey() != pixmap_key)
+                       {
+                         emit StatusMessage(kImageChangedMessage, 10000);
+                         return;
+                       }
+                       ParseDetectionResults(QString::fromUtf8(output.toJson()));
+                     });
 }
 
 bool AIPluginManager::WriteDataYaml(QString* error) const
@@ -741,7 +823,10 @@ void AIPluginManager::RunBatchDetect()
 {
   if (IsBatchRunning())
   {
-    emit StatusMessage("Batch detection is already running", 5000);
+    emit StatusMessage(auto_detect_ ? QString("Auto-detect is running; try Batch Detect again "
+                                              "when it has finished")
+                                    : QString("Batch detection is already running"),
+                       5000);
     return;
   }
   if (!IsPluginAvailable())
@@ -817,12 +902,7 @@ void AIPluginManager::RunBatchDetect()
   emit StatusMessage("Batch detection in progress...");
   AnnounceIgnoredEnvSetup();
 
-  BatchDetectController::Hooks hooks;
-  hooks.approve = [this]() { return ApprovePlugin(); };
-  hooks.start_spec = [this, serve](PluginServeStart* start, QString* error)
-  { return SessionStart(serve, start, error); };
-  hooks.image_timeout_ms = [this]()
-  { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
+  BatchDetectController::Hooks hooks = SessionHooks(serve);
   hooks.handle_result =
       [this](const QString& image_path, const QJsonArray& detections, QString* error)
   {
@@ -847,6 +927,11 @@ void AIPluginManager::OnBatchFinished(const BatchDetectSummary& summary)
   if (plugin_config_changed_)
   {
     OnPluginConfigChanged();
+  }
+  if (auto_detect_)
+  {
+    OnServeAutoDetectFinished(summary);
+    return;
   }
   const int processed = summary.succeeded + summary.failed;
   const int skipped = batch_skipped_ + summary.skipped;

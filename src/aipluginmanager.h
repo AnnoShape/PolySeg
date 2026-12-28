@@ -1,6 +1,7 @@
 #ifndef AIPLUGINMANAGER_H
 #define AIPLUGINMANAGER_H
 
+#include <QJsonArray>
 #include <QObject>
 #include <QProcess>
 #include <QString>
@@ -46,7 +47,9 @@ class AIPluginManager : public QObject
   // Plugin availability
   bool IsPluginAvailable() const;
 
-  // Single image detection
+  // Single image detection. With serve_args it runs in the background through
+  // the serve session (the model stays loaded); otherwise it blocks until the
+  // plugin exits.
   void RunAutoDetect(const QString& current_image_path);
 
   // Batch detection: asks for confirmation, then runs in the background
@@ -55,8 +58,8 @@ class AIPluginManager : public QObject
   void RunBatchDetect();
   bool IsBatchRunning() const { return batch_->IsRunning(); }
   void CancelBatch();
-  // Stops every detection plugin process: a running batch is cancelled and a
-  // loaded serve plugin is stopped. Training is not affected.
+  // Stops every detection plugin process: a running batch or auto-detect is
+  // cancelled and a loaded serve plugin is stopped. Training is not affected.
   void StopPlugins();
   // To be called after the plugin settings changed: stops a loaded serve
   // plugin the settings no longer use (plugin disabled or serve mode left).
@@ -120,6 +123,11 @@ class AIPluginManager : public QObject
   // Writes the plugin's detections for one image to its .meta file (nothing
   // without valid detections). False with the reason in `error`.
   bool WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections, QString* error);
+  // Approve, start and timeout hooks shared by batch and serve auto-detect.
+  BatchDetectController::Hooks SessionHooks(bool serve);
+  // Auto-detect through the serve session, in the background.
+  void RunServeAutoDetect(const QString& image_path);
+  void OnServeAutoDetectFinished(const BatchDetectSummary& summary);
   void OnBatchFinished(const BatchDetectSummary& summary);
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
   void ParseDetectionResults(const QString& json_output);
@@ -134,8 +142,12 @@ class AIPluginManager : public QObject
   std::unique_ptr<IPluginServeSession> serve_session_;
   std::unique_ptr<IPluginServeSession> one_shot_session_;
   BatchDetectController* batch_;
-  int batch_skipped_ = 0;   // Approved images left out of the running batch.
-  int batch_detected_ = 0;  // Images of the running batch with a .meta file.
+  int batch_skipped_ = 0;     // Approved images left out of the running batch.
+  int batch_detected_ = 0;    // Images of the running batch with a .meta file.
+  bool auto_detect_ = false;  // The controller runs a serve auto-detect, not a batch.
+  QJsonArray auto_detect_detections_;
+  qint64 auto_detect_pixmap_key_ = 0;  // Image the running auto-detect belongs to.
+  QString last_failure_;               // Reason of the last failed image.
   // OnPluginConfigChanged() came while a batch ran: applied when it finishes.
   bool plugin_config_changed_ = false;
   QProcess* training_process_;

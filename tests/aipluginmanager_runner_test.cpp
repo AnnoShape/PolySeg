@@ -1107,6 +1107,107 @@ TEST_F(AIPluginManagerRunnerTest, StopPluginsCancelsBatchAndStopsSessions)
   EXPECT_EQ(serve_->stop_count, 1);
 }
 
+// --- Auto-detect in serve mode ------------------------------------------------
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectUsesServeSessionInBackground)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  QSignalSpy progress(&manager_, &AIPluginManager::BatchProgress);
+  QSignalSpy finished(&manager_, &AIPluginManager::BatchFinished);
+
+  modals_.Expect();
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_TRUE(manager_.IsBatchRunning());
+  ASSERT_EQ(serve_->requests.size(), 1);
+  EXPECT_EQ(serve_->requests.first().image_path, image_path_);
+  serve_->EmitResult(Detections(kOneDetection));
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return done.count() == 1; }, 60000));
+
+  EXPECT_TRUE(runner_->requests.isEmpty());
+  EXPECT_EQ(annotations_.GetSegments().size(), 1u);
+  EXPECT_EQ(modals_.titles, QStringList{"Detection Complete"});
+  EXPECT_EQ(progress.count(), 0);
+  EXPECT_EQ(finished.count(), 0);
+  // The model stays loaded: the next auto-detect needs no start
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_EQ(serve_->starts.size(), 1);
+  EXPECT_EQ(serve_->requests.size(), 2);
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeDropsResultForChangedImage)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  QImage other(16, 16, QImage::Format_RGB32);
+  other.fill(Qt::white);
+  canvas_.setPixmap(QPixmap::fromImage(other));
+  serve_->EmitResult(Detections(kOneDetection));
+  ASSERT_TRUE(QTest::qWaitFor(
+      [&]() { return status.last().first().toString().contains("image changed"); }, 60000));
+
+  // A status message, no modal box
+  EXPECT_TRUE(annotations_.GetSegments().empty());
+}
+
+// The image also changes after the result arrived but before the detections are applied.
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeDropsResultWhenImageChangesBeforeApplying)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  serve_->EmitResult(Detections(kOneDetection));
+  QImage other(16, 16, QImage::Format_RGB32);
+  other.fill(Qt::white);
+  canvas_.setPixmap(QPixmap::fromImage(other));
+  ASSERT_TRUE(QTest::qWaitFor(
+      [&]() { return status.last().first().toString().contains("image changed"); }, 60000));
+
+  EXPECT_TRUE(annotations_.GetSegments().empty());
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeStartFailureShowsReason)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  serve_->auto_ready = false;
+
+  modals_.Expect();
+  manager_.RunAutoDetect(image_path_);
+  serve_->EmitFailed("Plugin was not ready within 120 s");
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return !modals_.titles.isEmpty(); }, 60000));
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(modals_.titles, QStringList{"Plugin Error"});
+  EXPECT_EQ(modals_.texts.first(), "Plugin failed to start: Plugin was not ready within 120 s");
+}
+
+// While a serve auto-detect runs, neither another auto-detect nor a batch starts; the message says
+// which one is running.
+TEST_F(AIPluginManagerRunnerTest, DetectionWhileAutoDetectRunsIsRefused)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_EQ(status.last().first().toString(), "Auto-detect is already running");
+  manager_.RunBatchDetect();
+  EXPECT_TRUE(status.last().first().toString().startsWith("Auto-detect is running"));
+
+  EXPECT_EQ(serve_->requests.size(), 1);
+}
+
 TEST_F(AIPluginManagerRunnerTest, ProjectChangeStopsServePlugin)
 {
   manager_.SetProjectDirectory(project_ + "/other");
