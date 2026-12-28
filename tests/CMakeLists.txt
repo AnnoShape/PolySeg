@@ -216,6 +216,8 @@ add_test(NAME aipluginmanager_unit_tests COMMAND aipluginmanager_tests)
 
 set_tests_properties(aipluginmanager_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    SKIP_RETURN_CODE 77
+    TIMEOUT 60
 )
 
 add_executable(ui_smoke_tests

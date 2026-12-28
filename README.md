@@ -327,6 +327,19 @@ Plugins are started directly, without a shell (no `bash -c`), on Linux, macOS an
 - An unquoted Command that names an existing file, such as `/opt/my tools/python3`, is used as one
   path. An unbalanced double quote in Command or in the args is reported as an error.
 
+**Plugin trust:** the plugin command comes from the project file, and projects are shared, so
+PolySeg never runs a plugin you have not approved. Before Detect, Batch Detect or Train it computes
+a SHA-256 over Command, Interpreter, the Detect and Train args templates, the script path and the
+script content (and the content of an interpreter located inside the project). When that
+fingerprint is new for the project, or differs from the one you approved, a dialog shows the full
+command lines and the script path: **Run and trust** stores the fingerprint, **Deny** runs nothing.
+Approved fingerprints are kept per user in PolySeg's settings (`plugin_trust` group), never in the
+project. Batch Detect checks again before each image and stops if the script changed and you deny.
+
+**Running as root:** on Linux and macOS PolySeg refuses to start as root, because plugins would
+run with full system rights. CI containers that can only run as root may set
+`POLYSEG_ALLOW_ROOT=1`.
+
 **Upgrading older projects:** the former **Env Setup** field (a shell snippet run before the plugin)
 is gone. `source X/bin/activate` or `. X/bin/activate` is converted to the interpreter
 `X/bin/python` when the project is opened. Any other Env Setup value is ignored: PolySeg logs a

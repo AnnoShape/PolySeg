@@ -15,6 +15,7 @@
 #include "atomicfile.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
+#include "plugintrustdialog.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
 
@@ -415,6 +416,11 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     QMessageBox::warning(nullptr, "No Image", "Please load an image first.");
     return;
   }
+  if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
+                                             project_directory_))
+  {
+    return;
+  }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
 
@@ -481,6 +487,11 @@ void AIPluginManager::RunTrainModel()
   if (project_directory_.isEmpty())
   {
     QMessageBox::warning(nullptr, "No Project", "Please open a project first.");
+    return;
+  }
+  if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
+                                             project_directory_))
+  {
     return;
   }
 
@@ -710,6 +721,11 @@ void AIPluginManager::RunBatchDetect()
     QMessageBox::critical(nullptr, "Plugin Error", probe.error);
     return;
   }
+  if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
+                                             project_directory_))
+  {
+    return;
+  }
 
   // Confirm batch operation
   int total_images = image_list_->size();
@@ -753,6 +769,13 @@ void AIPluginManager::RunBatchDetect()
       skipped++;
       spdlog::info("Skipping (already approved): {}", image_file.toStdString());
       continue;
+    }
+
+    // A script edited during the batch needs consent again (cheap: one hash).
+    if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
+                                               project_directory_))
+    {
+      break;
     }
 
     // Run detection on this image

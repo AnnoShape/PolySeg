@@ -1,8 +1,14 @@
 #include <QApplication>
+#include <QMessageBox>
 #include <QtGlobal>
 
 #include "logger.h"
 #include "mainwindow.h"
+#include "plugintrust.h"
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 static void SpdlogQtMessageHandler(QtMsgType type, const QMessageLogContext&, const QString& msg)
 {
@@ -40,6 +46,19 @@ int main(int argc, char* argv[])
 #endif
 
   QApplication a(argc, argv);
+
+#ifdef Q_OS_UNIX
+  // Plugins run with the rights of PolySeg; as root, a shared project could
+  // take over the machine. POLYSEG_ALLOW_ROOT=1 is for CI containers only.
+  if (plugintrust::RefuseRoot(geteuid(), qgetenv("POLYSEG_ALLOW_ROOT")))
+  {
+    spdlog::critical("Refusing to run as root (set POLYSEG_ALLOW_ROOT=1 to override)");
+    QMessageBox::critical(nullptr, "PolySeg",
+                          "PolySeg must not be run as root: AI plugins would run with full "
+                          "system rights.\n\nStart PolySeg as a normal user.");
+    return 1;
+  }
+#endif
   MainWindow w;
   w.show();
   return a.exec();
