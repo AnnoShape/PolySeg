@@ -591,6 +591,8 @@ class PolygonCanvasIsothermTest : public PolygonCanvasTest
     QPixmap pixmap(20, 20);
     pixmap.fill(Qt::black);
     canvas_->setPixmap(pixmap);
+    // The field is built in the background; tests need it now
+    ASSERT_TRUE(canvas_->WaitForEdgeField());
   }
 };
 
@@ -647,6 +649,7 @@ class PolygonCanvasGradientSnapTest : public PolygonCanvasTest
     settings.scale_with_image = false;
     settings.snap_radius = 6.0;
     canvas_->SetEdgeAssistSettings(settings);
+    ASSERT_TRUE(canvas_->WaitForEdgeField());
     canvas_->SetDrawingMode(0);
   }
 
@@ -1788,6 +1791,7 @@ TEST(PolygonCanvasEdgeAssistTest, LiveWireSplicesPathBetweenExactSubPixelClicks)
   PolygonCanvas canvas;
   canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
   canvas.setPixmap(StepPixmap());
+  ASSERT_TRUE(canvas.WaitForEdgeField());
   segcore::AnnotationSet set;
   canvas.SetAnnotationSet(&set);
   canvas.show();
@@ -1814,6 +1818,7 @@ TEST(PolygonCanvasEdgeAssistTest, FitKeepsImageBorderPolygonUnchanged)
   PolygonCanvas canvas;
   canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
   canvas.setPixmap(StepPixmap());
+  ASSERT_TRUE(canvas.WaitForEdgeField());
   segcore::AnnotationSet set;
   canvas.SetAnnotationSet(&set);
   // Vertices on the image border (pixel-edge convention: 0 and w/h), one sub-pixel
@@ -1832,6 +1837,7 @@ TEST(PolygonCanvasEdgeAssistTest, LiveWireCommitKeepsVerticesAndTracesClosingEdg
   PolygonCanvas canvas;
   canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
   canvas.setPixmap(StepPixmap());
+  ASSERT_TRUE(canvas.WaitForEdgeField());
   segcore::AnnotationSet set;
   canvas.SetAnnotationSet(&set);
   canvas.show();
@@ -1964,4 +1970,61 @@ TEST_F(PolygonCanvasHiddenSelectionTest, FinishSelectsVisiblePolygon)
     set_.AddPoint(id, p);
   canvas_->FinishCurrentPolygon();
   EXPECT_EQ(Selected(), id);
+}
+
+// The edge field is built in a worker: enabling livewire on a new image does not block, says
+// the field is being prepared, and reports the source once it is ready.
+TEST(PolygonCanvasEdgeAssistTest, FieldIsBuiltInBackgroundAndReportedWhenReady)
+{
+  PolygonCanvas canvas;
+  canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
+  canvas.setPixmap(StepPixmap());
+  QSignalSpy messages(&canvas, &PolygonCanvas::EdgeAssistMessage);
+  canvas.SetLiveWireEnabled(true);
+  ASSERT_EQ(messages.count(), 1);
+  EXPECT_EQ(messages.last().at(0).toString(), "Livewire edges: on (preparing edge field)");
+  EXPECT_FALSE(canvas.GetEdgeAssist().FieldCurrent());
+
+  ASSERT_TRUE(QTest::qWaitFor([&canvas] { return canvas.GetEdgeAssist().FieldCurrent(); }, 10000));
+  ASSERT_EQ(messages.count(), 2);
+  EXPECT_TRUE(messages.last().at(0).toString().startsWith("Edge assist source: grey levels"))
+      << messages.last().at(0).toString().toStdString();
+}
+
+// A new image while the previous one's field is building: the old result is dropped and the
+// field that arrives belongs to the new image.
+TEST(PolygonCanvasEdgeAssistTest, ImageChangeDropsFieldOfPreviousImage)
+{
+  PolygonCanvas canvas;
+  canvas.SetLiveWireEnabled(true);
+  canvas.setPixmap(StepPixmap());
+  // The first image's build is still running (its finished signal needs the event loop)
+  ASSERT_TRUE(canvas.IsEdgeFieldBuilding());
+  ASSERT_FALSE(canvas.GetEdgeAssist().FieldCurrent());
+  QPixmap small(10, 8);
+  small.fill(Qt::gray);
+  canvas.setPixmap(small);
+  ASSERT_TRUE(canvas.IsEdgeFieldBuilding());
+  ASSERT_TRUE(QTest::qWaitFor([&canvas] { return canvas.GetEdgeAssist().FieldCurrent(); }, 10000));
+  EXPECT_EQ(canvas.GetEdgeAssist().Field().width, 10);
+  EXPECT_EQ(canvas.GetEdgeAssist().Field().height, 8);
+}
+
+// Fit to edges right after loading an image, with no edge assist mode on and no earlier wait:
+// the proposal waits for the field instead of coming back empty.
+TEST(PolygonCanvasEdgeAssistTest, FitRightAfterImageLoadWaitsForField)
+{
+  PolygonCanvas canvas;
+  canvas.SetEdgeAssistSettings(SharpEdgeAssistSettings());
+  canvas.setPixmap(StepPixmap());
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  set.AddSegment(0, {{28.5, 10.5}, {28.5, 30.5}, {40.5, 30.5}, {40.5, 10.5}});
+  ASSERT_FALSE(canvas.GetEdgeAssist().FieldCurrent());
+
+  const PolygonCanvas::FitProposal proposal = canvas.ComputeFitProposal(false, false);
+  EXPECT_TRUE(canvas.GetEdgeAssist().FieldCurrent());
+  EXPECT_FALSE(proposal.IsEmpty());
+  ASSERT_EQ(proposal.after.size(), 1u);
+  canvas.SetAnnotationSet(nullptr);
 }

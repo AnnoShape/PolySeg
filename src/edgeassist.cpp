@@ -10,6 +10,7 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -296,15 +297,15 @@ void EdgeAssist::SetSettings(const EdgeAssistSettings& requested)
                              settings.temperature_dir != settings_.temperature_dir ||
                              settings.scale_with_image != settings_.scale_with_image ||
                              settings.reference_width != settings_.reference_width;
-  const bool iso_changed =
-      field_changed || settings.isotherm_step != settings_.isotherm_step ||
-      settings.bold_every != settings_.bold_every;
-  // The grey-level fallback depends on the grey mapping, so it must be rebuilt as well
+  const bool iso_changed = settings.isotherm_step != settings_.isotherm_step ||
+                           settings.bold_every != settings_.bold_every;
+  // The grey-level fallback depends on the grey mapping, so it must be reloaded as well
   if (settings.temperature_dir != settings_.temperature_dir ||
       settings.gray_t_min != settings_.gray_t_min || settings.gray_t_max != settings_.gray_t_max)
-    temperature_loaded_ = false;
+    ++temperature_generation_;
   settings_ = settings;
-  if (field_changed) field_valid_ = false;
+  // The old field (and its isolines) stays in use until the rebuilt one is adopted
+  if (field_changed) ++generation_;
   if (iso_changed)
   {
     isolines_valid_ = false;
@@ -318,8 +319,8 @@ void EdgeAssist::SetImage(const QImage& image, const QString& source_path,
   gray_ = image.isNull() ? QImage() : image.convertToFormat(QImage::Format_Grayscale8);
   source_path_ = source_path;
   crop_offset_ = crop_offset;
-  field_valid_ = false;
-  temperature_loaded_ = false;
+  ++generation_;
+  ++temperature_generation_;
   uses_temperature_file_ = false;
   temperature_path_.clear();
   fallback_reason_.clear();
@@ -354,23 +355,35 @@ QStringList EdgeAssist::TemperatureFileCandidates(const QString& image_path,
   return out;
 }
 
-void EdgeAssist::LoadTemperature()
+EdgeAssist::FieldInputs EdgeAssist::CurrentFieldInputs() const
 {
-  temperature_loaded_ = true;
-  uses_temperature_file_ = false;
-  temperature_path_.clear();
-  fallback_reason_.clear();
-  const int w = gray_.width();
-  const int h = gray_.height();
+  FieldInputs in;
+  in.generation = generation_;
+  in.temperature_generation = temperature_generation_;
+  in.gray = gray_;
+  in.source_path = source_path_;
+  in.crop_offset = crop_offset_;
+  in.settings = settings_;
+  in.sigma = SmoothingSigma();
+  return in;
+}
+
+void EdgeAssist::LoadTemperature(const FieldInputs& in, FieldResult* out)
+{
+  out->temperature_generation = in.temperature_generation;
+  const QImage& gray = in.gray;
+  const int w = gray.width();
+  const int h = gray.height();
   QStringList rejected;  // existing candidates that could not be used, with the reason
 
-  const QStringList candidates = TemperatureFileCandidates(source_path_, settings_.temperature_dir);
+  const QStringList candidates =
+      TemperatureFileCandidates(in.source_path, in.settings.temperature_dir);
   for (const auto& path : candidates)
   {
     if (!QFileInfo::exists(path)) continue;
     std::string err;
     // With a crop the matrix is larger than the image, so its size cannot be enforced here
-    auto m = crop_offset_.has_value()
+    auto m = in.crop_offset.has_value()
                  ? edgefit::LoadTemperatureFile(path.toStdString(), 0, 0, &err)
                  : edgefit::LoadTemperatureFile(path.toStdString(), w, h, &err);
     if (!m.IsValid())
@@ -383,11 +396,11 @@ void EdgeAssist::LoadTemperature()
     }
     if (m.width == w && m.height == h)
     {
-      temperature_ = std::move(m.values);
+      out->temperature = std::move(m.values);
     }
-    else if (!crop_offset_.has_value() ||
-             !edgefit::CropTemperature(m, crop_offset_->x(), crop_offset_->y(), w, h,
-                                       &temperature_))
+    else if (!in.crop_offset.has_value() ||
+             !edgefit::CropTemperature(m, in.crop_offset->x(), in.crop_offset->y(), w, h,
+                                       &out->temperature))
     {
       spdlog::warn("[EdgeAssist] {}: matrix {}x{} does not match image {}x{}",
                    path.toStdString(), m.width, m.height, w, h);
@@ -399,49 +412,87 @@ void EdgeAssist::LoadTemperature()
                       .arg(h);
       continue;
     }
-    uses_temperature_file_ = true;
-    temperature_path_ = path;
+    out->uses_temperature_file = true;
+    out->temperature_path = path;
     spdlog::info("[EdgeAssist] temperature data: {}", path.toStdString());
     return;
   }
 
   // Fallback: grey level -> temperature (linear export mapping).
   if (!rejected.isEmpty())
-    fallback_reason_ = rejected.join("; ");
-  else if (source_path_.isEmpty())
-    fallback_reason_ = "image has no file path";
+    out->fallback_reason = rejected.join("; ");
+  else if (in.source_path.isEmpty())
+    out->fallback_reason = "image has no file path";
   else
-    fallback_reason_ = QString("no temperature file found (looked for %1)")
-                           .arg(candidates.isEmpty() ? QString() : candidates.first());
+    out->fallback_reason = QString("no temperature file found (looked for %1)")
+                               .arg(candidates.isEmpty() ? QString() : candidates.first());
   std::vector<unsigned char> g(static_cast<size_t>(w) * h);
   for (int y = 0; y < h; ++y)
   {
-    const uchar* row = gray_.constScanLine(y);
+    const uchar* row = gray.constScanLine(y);
     std::copy(row, row + w, g.begin() + static_cast<std::ptrdiff_t>(y) * w);
   }
-  temperature_ = edgefit::GrayToTemperature(g, static_cast<float>(settings_.gray_t_min),
-                                            static_cast<float>(settings_.gray_t_max));
+  out->temperature = edgefit::GrayToTemperature(g, static_cast<float>(in.settings.gray_t_min),
+                                                static_cast<float>(in.settings.gray_t_max));
   spdlog::info("[EdgeAssist] no temperature file for {}, using grey levels",
-               source_path_.toStdString());
+               in.source_path.toStdString());
+}
+
+EdgeAssist::FieldResult EdgeAssist::BuildField(const FieldInputs& in)
+{
+  FieldResult out;
+  out.generation = in.generation;
+  if (in.gray.isNull()) return out;
+  const auto t0 = std::chrono::steady_clock::now();
+  const int w = in.gray.width();
+  const int h = in.gray.height();
+  LoadTemperature(in, &out);
+  out.field = edgefit::BuildEdgeField(out.temperature, w, h, in.sigma);
+  spdlog::debug("[EdgeAssist] {}x{} field built in {} ms", w, h,
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - t0)
+                    .count());
+  return out;
+}
+
+void EdgeAssist::AdoptTemperature(FieldResult* result)
+{
+  temperature_ = std::move(result->temperature);
+  uses_temperature_file_ = result->uses_temperature_file;
+  temperature_path_ = std::move(result->temperature_path);
+  fallback_reason_ = std::move(result->fallback_reason);
+  temperature_loaded_generation_ = result->temperature_generation;
+}
+
+bool EdgeAssist::AdoptField(FieldResult result)
+{
+  if (!HasImage() || result.generation != generation_ || FieldCurrent()) return false;
+  AdoptTemperature(&result);
+  field_ = std::move(result.field);
+  field_generation_ = generation_;
+  isolines_valid_ = false;
+  overlay_scale_ = -1.0f;
+  return true;
 }
 
 bool EdgeAssist::EnsureTemperature()
 {
   if (gray_.isNull()) return false;
-  if (!temperature_loaded_) LoadTemperature();
+  if (temperature_loaded_generation_ != temperature_generation_)
+  {
+    // Only the raw matrix is needed (statistics, source): no field is built here
+    FieldResult result;
+    LoadTemperature(CurrentFieldInputs(), &result);
+    AdoptTemperature(&result);
+  }
   return temperature_.size() == static_cast<size_t>(gray_.width()) * gray_.height();
 }
 
 bool EdgeAssist::EnsureField()
 {
   if (gray_.isNull()) return false;
-  if (field_valid_) return true;
-  if (!temperature_loaded_) LoadTemperature();
-  field_ = edgefit::BuildEdgeField(temperature_, gray_.width(), gray_.height(), SmoothingSigma());
-  field_valid_ = field_.IsValid();
-  isolines_valid_ = false;
-  overlay_scale_ = -1.0f;
-  return field_valid_;
+  if (!FieldCurrent() && build_on_demand_) AdoptField(BuildField(CurrentFieldInputs()));
+  return field_.IsValid();
 }
 
 QString EdgeAssist::FieldSourceDescription() const

@@ -11,6 +11,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <cstdint>
+
 #include <edgefit/edge_field.h>
 #include <edgefit/isolines.h>
 #include <edgefit/livewire.h>
@@ -151,6 +153,29 @@ bool ApplyStatsCsvAction(const QString& path, StatsCsvAction action,
 class EdgeAssist
 {
  public:
+  // Everything BuildField() needs, copied on the GUI thread so the build can run in a worker.
+  struct FieldInputs
+  {
+    uint64_t generation = 0;
+    uint64_t temperature_generation = 0;
+    QImage gray;
+    QString source_path;
+    std::optional<QPoint> crop_offset;
+    EdgeAssistSettings settings;
+    float sigma = 0.0f;
+  };
+  // Result of BuildField(), handed back to AdoptField() on the GUI thread.
+  struct FieldResult
+  {
+    uint64_t generation = 0;
+    uint64_t temperature_generation = 0;
+    std::vector<float> temperature;  // raw (unsmoothed) field, degrees C
+    bool uses_temperature_file = false;
+    QString temperature_path;
+    QString fallback_reason;  // why the grey-level fallback is used, empty with a file
+    edgefit::EdgeField field;
+  };
+
   void SetSettings(const EdgeAssistSettings& settings);
   const EdgeAssistSettings& Settings() const { return settings_; }
 
@@ -162,8 +187,24 @@ class EdgeAssist
                 std::optional<QPoint> crop_offset = std::nullopt);
 
   bool HasImage() const { return !gray_.isNull(); }
-  // Builds the smoothed field lazily; returns false if no image is loaded.
+  // Builds the smoothed field lazily; returns false if no image is loaded. With on-demand
+  // building off, it never builds: it reports whether a field (possibly one built for older
+  // settings of the same image) is available, and the owner builds it with BuildField().
   bool EnsureField();
+
+  // On by default. The canvas turns it off and builds the field in a worker, so that a large
+  // image does not freeze the GUI thread.
+  void SetBuildFieldOnDemand(bool on) { build_on_demand_ = on; }
+  // Bumped by every change of the image or of a setting the field depends on.
+  uint64_t Generation() const { return generation_; }
+  // True when the field matches the current image and settings.
+  bool FieldCurrent() const { return HasImage() && field_generation_ == generation_; }
+  FieldInputs CurrentFieldInputs() const;
+  // Pure and thread-safe: loads the temperature matrix (or maps grey levels) and smooths it.
+  static FieldResult BuildField(const FieldInputs& inputs);
+  // Takes a built field if it belongs to the current generation; a result for an older image
+  // or older settings is dropped and false returned.
+  bool AdoptField(FieldResult result);
   const edgefit::EdgeField& Field() const { return field_; }
   bool UsesTemperatureFile() const { return uses_temperature_file_; }
   QString TemperatureFilePath() const { return temperature_path_; }
@@ -253,7 +294,10 @@ class EdgeAssist
                                                const QString& extra_dir);
 
  private:
-  void LoadTemperature();
+  // Pure: fills the temperature fields of *out (matrix or grey fallback, with the reason).
+  static void LoadTemperature(const FieldInputs& inputs, FieldResult* out);
+  void AdoptTemperature(FieldResult* result);
+  // Loads only the raw temperature data (no field) for the current image and settings.
   bool EnsureTemperature();
   bool EnsureIsolines();
   QImage DrawIsolines(const QRect& roi, float scale) const;
@@ -264,8 +308,12 @@ class EdgeAssist
   QString source_path_;
   std::optional<QPoint> crop_offset_;
 
-  bool field_valid_ = false;
-  bool temperature_loaded_ = false;
+  bool build_on_demand_ = true;
+  uint64_t generation_ = 0;
+  uint64_t field_generation_ = 0;
+  // Bumped by a new image or a change of temperature_dir / grey mapping
+  uint64_t temperature_generation_ = 0;
+  uint64_t temperature_loaded_generation_ = 0;
   bool uses_temperature_file_ = false;
   QString temperature_path_;
   QString fallback_reason_;
