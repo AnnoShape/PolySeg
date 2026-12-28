@@ -52,8 +52,11 @@ NewProjectDialog::NewProjectDialog(QWidget* parent) : QDialog(parent)
   layout->addLayout(location_layout);
   layout->addWidget(location_error_);
 
-  connect(name_edit_, &QLineEdit::textEdited, name_error_, &QLabel::hide);
-  connect(location_edit_, &QLineEdit::textEdited, location_error_, &QLabel::hide);
+  connect(name_edit_, &QLineEdit::textEdited, this, [this]() {
+    name_error_->hide();
+    name_depends_on_location_ = false;
+  });
+  connect(location_edit_, &QLineEdit::textEdited, this, &NewProjectDialog::LocationChanged);
 
   layout->addSpacing(10);
   auto* button_layout = new QHBoxLayout();
@@ -81,20 +84,33 @@ QString NewProjectDialog::Location() const
 
 void NewProjectDialog::accept()
 {
-  name_error_->hide();
-  location_error_->hide();
   const projectcreator::InputCheck check = projectcreator::CheckInput(Location(), Name());
   if (check.Ok())
   {
     QDialog::accept();
     return;
   }
-  const bool location_field = check.field == projectcreator::InputField::kLocation;
-  QLabel* error_label = location_field ? location_error_ : name_error_;
-  QLineEdit* edit = location_field ? location_edit_ : name_edit_;
-  error_label->setText(check.error);
-  error_label->show();
-  edit->setFocus();
+  name_depends_on_location_ = check.status == projectcreator::Status::kAlreadyExists;
+  ShowError(name_error_, check.name_error);
+  ShowError(location_error_, check.location_error);
+  (check.name_error.isEmpty() ? location_edit_ : name_edit_)->setFocus();
+}
+
+void NewProjectDialog::ShowError(QLabel* label, const QString& error)
+{
+  label->setText(error);
+  label->setVisible(!error.isEmpty());
+}
+
+void NewProjectDialog::LocationChanged()
+{
+  location_error_->hide();
+  // "Already exists" is about the name in this location: a new location may resolve it.
+  if (name_depends_on_location_)
+  {
+    name_error_->hide();
+    name_depends_on_location_ = false;
+  }
 }
 
 void NewProjectDialog::BrowseLocation()
@@ -104,6 +120,6 @@ void NewProjectDialog::BrowseLocation()
   if (!dir.isEmpty())
   {
     location_edit_->setText(dir);
-    location_error_->hide();
+    LocationChanged();
   }
 }

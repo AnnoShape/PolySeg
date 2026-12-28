@@ -86,33 +86,29 @@ ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_proj
 
 InputCheck CheckInput(const QString& location, const QString& name)
 {
-  const auto failure = [](Status status, InputField field, const QString& error) {
-    return InputCheck{status, field, error};
-  };
-  if (name.isEmpty())
-  {
-    return failure(Status::kInvalidInput, InputField::kName, "Please provide a project name.");
-  }
-  if (const QString error = NameError(name); !error.isEmpty())
-  {
-    return failure(Status::kInvalidInput, InputField::kName, error);
-  }
+  InputCheck check;
+  check.name_error = name.isEmpty() ? QString("Please provide a project name.") : NameError(name);
   if (location.isEmpty())
   {
-    return failure(Status::kInvalidInput, InputField::kLocation,
-                   "Please provide a project location.");
+    check.location_error = "Please provide a project location.";
   }
-  // No parent chain is created (and left behind): the location must exist.
-  if (!QFileInfo(location).isDir())
+  else if (!QFileInfo(location).isDir())
   {
-    return failure(Status::kInvalidInput, InputField::kLocation,
-                   "The project location does not exist:\n" + location);
+    // No parent chain is created (and left behind): the location must exist.
+    check.location_error = "The project location does not exist:\n" + location;
   }
-  if (QFileInfo::exists(QDir(location).absoluteFilePath(name)))
+
+  if (!check.name_error.isEmpty() || !check.location_error.isEmpty())
   {
-    return failure(Status::kAlreadyExists, InputField::kName, "Project already exists!");
+    check.status = Status::kInvalidInput;
+    check.error = check.name_error.isEmpty() ? check.location_error : check.name_error;
   }
-  return {};
+  else if (QFileInfo::exists(QDir(location).absoluteFilePath(name)))
+  {
+    check.status = Status::kAlreadyExists;
+    check.name_error = check.error = "Project already exists!";
+  }
+  return check;
 }
 
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base)

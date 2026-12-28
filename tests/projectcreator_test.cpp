@@ -418,8 +418,9 @@ TEST(ProjectCreatorCheckInputTest, AcceptsValidInput)
   const projectcreator::InputCheck check = projectcreator::CheckInput(root.path(), "ProjectB");
 
   EXPECT_TRUE(check.Ok());
-  EXPECT_EQ(check.field, projectcreator::InputField::kNone);
   EXPECT_TRUE(check.error.isEmpty());
+  EXPECT_TRUE(check.name_error.isEmpty());
+  EXPECT_TRUE(check.location_error.isEmpty());
   EXPECT_FALSE(QFileInfo::exists(root.path() + "/ProjectB"));  // nothing created
 }
 
@@ -433,8 +434,9 @@ TEST(ProjectCreatorCheckInputTest, NameErrorsBelongToNameField)
   {
     const projectcreator::InputCheck check = projectcreator::CheckInput(root.path(), name);
     EXPECT_EQ(check.status, projectcreator::Status::kInvalidInput) << name.toStdString();
-    EXPECT_EQ(check.field, projectcreator::InputField::kName) << name.toStdString();
-    EXPECT_FALSE(check.error.isEmpty()) << name.toStdString();
+    EXPECT_FALSE(check.name_error.isEmpty()) << name.toStdString();
+    EXPECT_TRUE(check.location_error.isEmpty()) << name.toStdString();
+    EXPECT_EQ(check.error, check.name_error) << name.toStdString();
   }
 }
 
@@ -447,8 +449,9 @@ TEST(ProjectCreatorCheckInputTest, LocationErrorsBelongToLocationField)
   {
     const projectcreator::InputCheck check = projectcreator::CheckInput(location, "ProjectB");
     EXPECT_EQ(check.status, projectcreator::Status::kInvalidInput) << location.toStdString();
-    EXPECT_EQ(check.field, projectcreator::InputField::kLocation) << location.toStdString();
-    EXPECT_FALSE(check.error.isEmpty());
+    EXPECT_FALSE(check.location_error.isEmpty()) << location.toStdString();
+    EXPECT_TRUE(check.name_error.isEmpty()) << location.toStdString();
+    EXPECT_EQ(check.error, check.location_error) << location.toStdString();
   }
   EXPECT_FALSE(QFileInfo::exists(root.path() + "/missing"));
 }
@@ -462,5 +465,20 @@ TEST(ProjectCreatorCheckInputTest, ExistingProjectFolderIsANameError)
   const projectcreator::InputCheck check = projectcreator::CheckInput(root.path(), "ProjectB");
 
   EXPECT_EQ(check.status, projectcreator::Status::kAlreadyExists);
-  EXPECT_EQ(check.field, projectcreator::InputField::kName);
+  EXPECT_FALSE(check.name_error.isEmpty());
+  EXPECT_TRUE(check.location_error.isEmpty());
+}
+
+TEST(ProjectCreatorCheckInputTest, ReportsNameAndLocationErrorsTogether)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+
+  const projectcreator::InputCheck check =
+      projectcreator::CheckInput(root.path() + "/missing", "a/b");
+
+  EXPECT_EQ(check.status, projectcreator::Status::kInvalidInput);
+  EXPECT_TRUE(check.name_error.contains("path separators"));
+  EXPECT_TRUE(check.location_error.contains("does not exist"));
+  EXPECT_EQ(check.error, check.name_error);  // CreateProject reports the name first
 }

@@ -114,6 +114,39 @@ TEST_F(NewProjectDialogTest, EditingFieldHidesItsErrorAndRetrySucceeds)
   EXPECT_FALSE(dialog_.isVisible());
 }
 
+TEST_F(NewProjectDialogTest, ShowsNameAndLocationErrorsAtOnce)
+{
+  Submit("a/b", root_.path() + "/missing");
+
+  EXPECT_TRUE(dialog_.isVisible());
+  EXPECT_FALSE(name_error_->isHidden());
+  EXPECT_FALSE(location_error_->isHidden());
+  EXPECT_TRUE(name_error_->text().contains("path separators"));
+  EXPECT_TRUE(location_error_->text().contains("does not exist"));
+}
+
+TEST_F(NewProjectDialogTest, TypingNewLocationHidesAlreadyExistsError)
+{
+  ASSERT_TRUE(QDir().mkpath(root_.path() + "/ProjectB"));
+  Submit("ProjectB", root_.path());
+  ASSERT_FALSE(name_error_->isHidden());
+
+  QTest::keyClicks(location_edit_, "/sub");
+
+  EXPECT_TRUE(name_error_->isHidden());
+}
+
+// A name error that is not about the location stays when the location changes.
+TEST_F(NewProjectDialogTest, TypingNewLocationKeepsInvalidNameError)
+{
+  Submit("a/b", root_.path());
+  ASSERT_FALSE(name_error_->isHidden());
+
+  QTest::keyClicks(location_edit_, "/sub");
+
+  EXPECT_FALSE(name_error_->isHidden());
+}
+
 int main(int argc, char** argv)
 {
   QStandardPaths::setTestModeEnabled(true);
