@@ -231,6 +231,46 @@ set_tests_properties(aipluginmanager_unit_tests PROPERTIES
     TIMEOUT 60
 )
 
+# QProcessPluginServeSession against a fake serve plugin built here (no
+# interpreter needed). Needs an event loop; runs offscreen.
+add_executable(fake_serve_plugin plugins/fake_serve_plugin.cpp)
+target_link_libraries(fake_serve_plugin PRIVATE Qt6::Core)
+target_compile_options(fake_serve_plugin PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+
+add_executable(pluginservesession_tests
+    qt_test_main.cpp
+    pluginservesession_test.cpp
+)
+
+target_link_libraries(pluginservesession_tests PRIVATE
+    gtest
+    PolySeg_lib
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Test
+)
+
+target_include_directories(pluginservesession_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+target_compile_definitions(pluginservesession_tests PRIVATE
+    FAKE_SERVE_PLUGIN="$<TARGET_FILE:fake_serve_plugin>"
+)
+add_dependencies(pluginservesession_tests fake_serve_plugin)
+
+if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
+    target_link_libraries(pluginservesession_tests PRIVATE ${COVERAGE_FLAGS})
+endif()
+
+add_test(NAME pluginservesession_unit_tests COMMAND pluginservesession_tests)
+
+set_tests_properties(pluginservesession_unit_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 300
+)
+
 add_executable(ui_smoke_tests
     ui_smoke_test.cpp
 )

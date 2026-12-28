@@ -1,0 +1,382 @@
+#include "pluginservesession.h"
+
+#include <gtest/gtest.h>
+#include <signal.h>
+#include <sys/wait.h>
+
+#include <QFile>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <cerrno>
+#include <memory>
+
+// QProcessPluginServeSession against the fake serve plugin built with the
+// tests (tests/plugins/fake_serve_plugin.cpp). Waits have generous upper
+// bounds only; timeouts under test are far shorter than the fake's sleeps.
+
+namespace
+{
+
+// Upper bound for any wait; a passing test never gets near it.
+constexpr int kWaitLimitMs = 60000;
+// Timeouts under test: the fake sleeps for an hour, so they always expire.
+constexpr int kShortTimeoutMs = 300;
+
+class SessionProbe
+{
+ public:
+  explicit SessionProbe(IPluginServeSession* session)
+  {
+    QObject::connect(session, &IPluginServeSession::Ready,
+                     [this](const QString& name, const QStringList& classes)
+                     {
+                       ++ready_count;
+                       ready_name = name;
+                       ready_classes = classes;
+                     });
+    QObject::connect(session, &IPluginServeSession::Result,
+                     [this](const PluginServeResult& result) { results.append(result); });
+    QObject::connect(session, &IPluginServeSession::Failed,
+                     [this](const QString& reason) { failures.append(reason); });
+    QObject::connect(session, &IPluginServeSession::Warning,
+                     [this](const QString& message) { warnings.append(message); });
+  }
+
+  int ready_count = 0;
+  QString ready_name;
+  QStringList ready_classes;
+  QList<PluginServeResult> results;
+  QStringList failures;
+  QStringList warnings;
+};
+
+class PluginServeSessionTest : public ::testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    ASSERT_TRUE(dir_.isValid());
+    state_file_ = dir_.filePath("state.txt");
+    session_ = std::make_unique<QProcessPluginServeSession>();
+    probe_ = std::make_unique<SessionProbe>(session_.get());
+  }
+
+  PluginServeStart FakeStart(const QString& mode, int startup_timeout_ms = kWaitLimitMs) const
+  {
+    PluginServeStart start;
+    start.program = FAKE_SERVE_PLUGIN;
+    start.arguments = {mode, state_file_};
+    start.startup_timeout_ms = startup_timeout_ms;
+    return start;
+  }
+
+  bool StartAndWaitReady(const QString& mode)
+  {
+    const int before = probe_->ready_count;
+    session_->Start(FakeStart(mode));
+    return QTest::qWaitFor([&]() { return probe_->ready_count > before; }, kWaitLimitMs);
+  }
+
+  bool WaitForResults(qsizetype count)
+  {
+    return QTest::qWaitFor([&]() { return probe_->results.size() >= count; }, kWaitLimitMs);
+  }
+
+  bool WaitForFailure()
+  {
+    return QTest::qWaitFor([this]() { return !probe_->failures.isEmpty(); }, kWaitLimitMs);
+  }
+
+  QStringList StateLines() const
+  {
+    QFile file(state_file_);
+    if (!file.open(QIODevice::ReadOnly))
+      return {};
+    return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+  }
+
+  pid_t FakePid() const
+  {
+    const QStringList lines = StateLines();
+    return lines.isEmpty() ? 0 : static_cast<pid_t>(lines.first().mid(4).toLongLong());
+  }
+
+  // True once the process is gone and reaped.
+  static bool WaitForProcessGone(pid_t pid)
+  {
+    return QTest::qWaitFor(
+        [pid]()
+        {
+          errno = 0;
+          return kill(pid, 0) == -1 && errno == ESRCH;
+        },
+        kWaitLimitMs);
+  }
+
+  QTemporaryDir dir_;
+  QString state_file_;
+  std::unique_ptr<QProcessPluginServeSession> session_;
+  std::unique_ptr<SessionProbe> probe_;
+};
+
+}  // namespace
+
+TEST_F(PluginServeSessionTest, AnswersRequestsAfterReady)
+{
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  EXPECT_EQ(probe_->ready_name, "fake");
+  EXPECT_EQ(probe_->ready_classes, QStringList{"leg"});
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
+
+  const QString first = session_->Detect(dir_.filePath("a.png"), 32, 24, kWaitLimitMs);
+  ASSERT_FALSE(first.isEmpty());
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kBusy);
+  ASSERT_TRUE(WaitForResults(1));
+  const QString second = session_->Detect(dir_.filePath("b.png"), 32, 24, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(2));
+
+  // One process served both requests
+  EXPECT_EQ(probe_->ready_count, 1);
+  EXPECT_NE(first, second);
+  EXPECT_EQ(probe_->results[0].id, first);
+  EXPECT_EQ(probe_->results[1].id, second);
+  EXPECT_TRUE(probe_->results[0].success);
+  ASSERT_EQ(probe_->results[0].detections.size(), 1);
+  EXPECT_EQ(probe_->results[0].detections[0].toObject().value("class").toString(), "leg");
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
+  EXPECT_TRUE(probe_->failures.isEmpty());
+}
+
+TEST_F(PluginServeSessionTest, SendsImagePathAsUtf8)
+{
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  const QString image = dir_.filePath(QString::fromUtf8("zdj\u0119cie \u00fc.png"));
+  session_->Detect(image, 320, 240, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(1));
+
+  EXPECT_TRUE(StateLines().contains("detect " + image + " 320x240"));
+}
+
+TEST_F(PluginServeSessionTest, DetectIsRefusedUnlessReady)
+{
+  EXPECT_TRUE(session_->Detect("a.png", 1, 1, kWaitLimitMs).isEmpty());
+
+  session_->Start(FakeStart("slow_start"));
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStarting);
+  EXPECT_TRUE(session_->Detect("a.png", 1, 1, kWaitLimitMs).isEmpty());
+}
+
+TEST_F(PluginServeSessionTest, ErrorResultKeepsSessionRunning)
+{
+  ASSERT_TRUE(StartAndWaitReady("error_result"));
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(1));
+  session_->Detect("b.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(2));
+
+  EXPECT_FALSE(probe_->results[0].success);
+  EXPECT_EQ(probe_->results[0].error, "cannot read image");
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
+  EXPECT_TRUE(probe_->failures.isEmpty());
+}
+
+TEST_F(PluginServeSessionTest, IgnoresNonJsonAndUnknownLinesWithWarning)
+{
+  ASSERT_TRUE(StartAndWaitReady("garbage_stdout"));
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(1));
+
+  EXPECT_TRUE(probe_->results[0].success);
+  EXPECT_TRUE(probe_->failures.isEmpty());
+  const QString warnings = probe_->warnings.join('\n');
+  EXPECT_TRUE(warnings.contains("not a JSON object: loading model")) << warnings.toStdString();
+  EXPECT_TRUE(warnings.contains("not a JSON object: [1, 2]")) << warnings.toStdString();
+  EXPECT_TRUE(warnings.contains("unknown type \"progress\"")) << warnings.toStdString();
+  EXPECT_TRUE(warnings.contains("unknown type \"news\"")) << warnings.toStdString();
+}
+
+TEST_F(PluginServeSessionTest, IgnoresResultWithStaleId)
+{
+  ASSERT_TRUE(StartAndWaitReady("stale_id"));
+  const QString id = session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(1));
+  // A second request round-trips, so nothing else was queued from the first
+  session_->Detect("b.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(2));
+
+  EXPECT_EQ(probe_->results.size(), 2);
+  EXPECT_EQ(probe_->results[0].id, id);
+  EXPECT_TRUE(probe_->warnings.join('\n').contains("\"stale\""));
+}
+
+TEST_F(PluginServeSessionTest, RefusesOtherProtocolVersion)
+{
+  session_->Start(FakeStart("bad_protocol"));
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_EQ(probe_->ready_count, 0);
+  EXPECT_TRUE(probe_->failures[0].contains("protocol 2")) << probe_->failures[0].toStdString();
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+}
+
+TEST_F(PluginServeSessionTest, FailsAndKillsPluginNotReadyInTime)
+{
+  session_->Start(FakeStart("slow_start", kShortTimeoutMs));
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_EQ(probe_->ready_count, 0);
+  EXPECT_TRUE(probe_->failures[0].contains("not ready within 0.3 s"))
+      << probe_->failures[0].toStdString();
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+  const pid_t pid = FakePid();
+  ASSERT_GT(pid, 0);
+  EXPECT_TRUE(WaitForProcessGone(pid));
+}
+
+TEST_F(PluginServeSessionTest, FailsWhenPluginExitsBeforeReady)
+{
+  session_->Start(FakeStart("exit_before_ready"));
+  ASSERT_TRUE(WaitForFailure());
+
+  const QString reason = probe_->failures[0];
+  EXPECT_TRUE(reason.contains("exited with code 1 before it was ready")) << reason.toStdString();
+}
+
+TEST_F(PluginServeSessionTest, FailsWhenProgramCannotStart)
+{
+  PluginServeStart start;
+  start.program = dir_.filePath("no-such-plugin");
+  session_->Start(start);
+  EXPECT_TRUE(probe_->failures.isEmpty());  // Not from within Start
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_TRUE(probe_->failures[0].startsWith("Failed to start plugin"));
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+}
+
+TEST_F(PluginServeSessionTest, RequestTimeoutKillsPlugin)
+{
+  ASSERT_TRUE(StartAndWaitReady("hang_on_image"));
+  session_->Detect("a.png", 1, 1, kShortTimeoutMs);
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_TRUE(probe_->results.isEmpty());
+  EXPECT_TRUE(probe_->failures[0].contains("No result for request"))
+      << probe_->failures[0].toStdString();
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+  EXPECT_TRUE(WaitForProcessGone(FakePid()));
+}
+
+TEST_F(PluginServeSessionTest, CrashDuringRequestFails)
+{
+  ASSERT_TRUE(StartAndWaitReady("crash_on_image"));
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForFailure());
+
+  const QString reason = probe_->failures[0];
+  EXPECT_TRUE(reason.contains("exited with code 3 while processing a request"))
+      << reason.toStdString();
+  EXPECT_TRUE(probe_->results.isEmpty());
+}
+
+TEST_F(PluginServeSessionTest, OverlongLineIsProtocolError)
+{
+  ASSERT_TRUE(StartAndWaitReady("huge_line"));
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_TRUE(probe_->failures[0].contains("longer than 16 MiB"))
+      << probe_->failures[0].toStdString();
+  EXPECT_TRUE(probe_->results.isEmpty());
+  EXPECT_TRUE(WaitForProcessGone(FakePid()));
+}
+
+// A request still running is abandoned: nothing is reported for it.
+TEST_F(PluginServeSessionTest, StopKillsPlugin)
+{
+  ASSERT_TRUE(StartAndWaitReady("hang_on_image"));
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return StateLines().size() >= 2; }, kWaitLimitMs));
+  session_->Stop();
+
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+  EXPECT_TRUE(WaitForProcessGone(FakePid()));
+  EXPECT_TRUE(probe_->results.isEmpty());
+  EXPECT_TRUE(probe_->failures.isEmpty());
+}
+
+TEST_F(PluginServeSessionTest, StartsAgainAfterFailure)
+{
+  session_->Start(FakeStart("bad_protocol"));
+  ASSERT_TRUE(WaitForFailure());
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  EXPECT_TRUE(WaitForResults(1));
+}
+
+// Starting while a plugin runs replaces it.
+TEST_F(PluginServeSessionTest, StartReplacesRunningPlugin)
+{
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  const pid_t first = FakePid();
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+
+  EXPECT_TRUE(WaitForProcessGone(first));
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
+}
+
+// The plugin answers and exits at once, and PolySeg sees both together: the answer counts, and the
+// request sent from the Result slot is refused (the next one starts the plugin again) instead of
+// failing with the exit.
+TEST_F(PluginServeSessionTest, PluginExitingAfterResultIsNotChargedToNextRequest)
+{
+  ASSERT_TRUE(StartAndWaitReady("exit_after_result"));
+  QString next_id = "not called";
+  QObject::connect(session_.get(), &IPluginServeSession::Result, session_.get(),
+                   [this, &next_id]() { next_id = session_->Detect("b.png", 1, 1, kWaitLimitMs); });
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return StateLines().size() >= 2; }, kWaitLimitMs));
+  // Without running the event loop: let the plugin answer and wait until it has exited
+  QFile go(state_file_ + ".go");
+  ASSERT_TRUE(go.open(QIODevice::WriteOnly));
+  go.close();
+  siginfo_t info{};
+  ASSERT_EQ(waitid(P_PID, static_cast<id_t>(FakePid()), &info, WEXITED | WNOWAIT), 0);
+  ASSERT_TRUE(WaitForResults(1));
+
+  EXPECT_TRUE(probe_->results[0].success);
+  EXPECT_TRUE(next_id.isEmpty()) << next_id.toStdString();
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  EXPECT_TRUE(probe_->failures.isEmpty()) << probe_->failures.join('\n').toStdString();
+}
+
+// The destructor returns when the plugin is gone, also one killed by Stop() before.
+TEST_F(PluginServeSessionTest, DestroyingSessionKillsPlugins)
+{
+  ASSERT_TRUE(StartAndWaitReady("hang_on_image"));
+  const pid_t stopped = FakePid();
+  session_->Stop();
+  QFile::remove(state_file_);
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  const pid_t running = FakePid();
+  session_.reset();
+
+  errno = 0;
+  EXPECT_TRUE(kill(stopped, 0) == -1 && errno == ESRCH);
+  errno = 0;
+  EXPECT_TRUE(kill(running, 0) == -1 && errno == ESRCH);
+}
+
+TEST_F(PluginServeSessionTest, EmptyProgramFailsFromEventLoop)
+{
+  session_->Start(PluginServeStart());
+  EXPECT_TRUE(probe_->failures.isEmpty());  // Not from within Start
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_EQ(probe_->failures[0], "Failed to start plugin: no program given");
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+}
