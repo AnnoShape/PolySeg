@@ -22,6 +22,31 @@ enum class Status
   kCreateFailed    // a directory could not be created or the project file not written
 };
 
+// Input field an InputCheck error belongs to.
+enum class InputField
+{
+  kNone,
+  kName,
+  kLocation
+};
+
+// Result of CheckInput: kOk, or the error and the field it belongs to.
+struct InputCheck
+{
+  Status status = Status::kOk;
+  InputField field = InputField::kNone;
+  QString error;
+  bool Ok() const { return status == Status::kOk; }
+};
+
+// The checks CreateProject runs before it touches the disk, so the New
+// Project dialog can show them while the user still sees the typed values:
+// a non-empty name that is one path element without leading/trailing
+// whitespace or control characters (kInvalidInput, kName), an existing
+// location directory (kInvalidInput, kLocation) and no existing
+// <location>/<name> (kAlreadyExists, kName).
+InputCheck CheckInput(const QString& location, const QString& name);
+
 struct NewProject
 {
   Status status = Status::kInvalidInput;
