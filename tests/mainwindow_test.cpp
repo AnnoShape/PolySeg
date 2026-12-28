@@ -35,6 +35,7 @@
 
 #include "aipluginmanager.h"
 #include "classguidelinewindow.h"
+#include "edgeassist.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "projectsettingstab.h"
@@ -556,6 +557,134 @@ TEST_F(MainWindowGuidelineTest, NewProjectKeepsDescriptionsButNotExampleImages)
   // This window's project keeps its images.
   EXPECT_EQ(window_->Config().GetClasses()[0].example_images.size(), 1);
 }
+namespace
+{
+
+// PS-526: accepts every modal dialog (message boxes too, recording their
+// titles) while `run` executes. Used for dialogs DriveDialogs does not know,
+// such as Project Settings.
+QStringList AcceptAllDialogs(const std::function<void()>& run)
+{
+  QStringList titles;
+  QTimer driver;
+  driver.setInterval(10);
+  QObject::connect(&driver, &QTimer::timeout,
+                   [&titles]()
+                   {
+                     auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                     if (dialog == nullptr)
+                       return;
+                     titles << dialog->windowTitle();
+                     dialog->accept();
+                   });
+  driver.start();
+  run();
+  driver.stop();
+  return titles;
+}
+
+}  // namespace
+
+// Regression for PS-526: an unreadable last project used to leave the window
+// with its paths and a default config, so Save Project or accepting the
+// settings replaced the user's project file with defaults.
+// Every way of opening a project goes through LoadProjectFile(), which applies
+// the project's edge assist parameters before the first image is shown.
+TEST_F(MainWindowProjectStateTest, LoadedProjectAppliesItsEdgeAssistParameters)
+{
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(file_a_));
+  EdgeAssistSettings project_settings;
+  project_settings.snap_radius = 6.5;
+  project_settings.smoothing_sigma = 1.5;
+  config.SetEdgeAssistSettings(project_settings.ProjectJson());
+  ASSERT_TRUE(config.SaveToFile(file_a_));
+
+  // Startup loads the last project (file_a_) through LoadProjectFile().
+  window_.reset();
+  window_ = std::make_unique<MainWindow>();
+  ASSERT_EQ(window_->ProjectDirectory(), dir_a_);
+  auto* canvas = window_->findChild<PolygonCanvas*>();
+  ASSERT_NE(canvas, nullptr);
+  EXPECT_DOUBLE_EQ(canvas->GetEdgeAssist().Settings().snap_radius, 6.5);
+  EXPECT_DOUBLE_EQ(canvas->GetEdgeAssist().Settings().smoothing_sigma, 1.5);
+}
+
+TEST_F(MainWindowProjectStateTest, CorruptLastProjectIsNeverOverwritten)
+{
+  const QString dir_c = root_.path() + "/ProjectC";
+  const QString file_c = dir_c + "/ProjectC.polyseg";
+  ASSERT_TRUE(QDir().mkpath(dir_c + "/images"));
+  ASSERT_TRUE(QDir().mkpath(dir_c + "/labels"));
+  QImage image(16, 12, QImage::Format_RGB32);
+  image.fill(Qt::gray);
+  ASSERT_TRUE(image.save(dir_c + "/images/frame.png"));
+  // Truncated JSON, as left behind by an interrupted non-atomic write.
+  const QByteArray corrupt =
+      "{\n  \"project_name\": \"ProjectC\",\n  \"classes\": [\n    {\"id\": 0, ";
+  ASSERT_TRUE(WriteAll(file_c, corrupt));
+  {
+    QSettings settings("PolySeg", "PolySeg");
+    settings.setValue("lastProject", file_c);
+    settings.sync();
+  }
+
+  std::unique_ptr<MainWindow> window;
+  QStringList boxes = AcceptAllDialogs([&window]() { window = std::make_unique<MainWindow>(); });
+  EXPECT_TRUE(boxes.isEmpty()) << boxes.join(", ").toStdString();
+  EXPECT_TRUE(window->ProjectDirectory().isEmpty());
+  EXPECT_TRUE(window->ProjectFilePath().isEmpty());
+  EXPECT_TRUE(window->ImageList().isEmpty());
+  EXPECT_TRUE(window->CurrentImagePath().isEmpty());
+  EXPECT_EQ(ReadAll(file_c), corrupt);
+
+  boxes = AcceptAllDialogs([&window]() { window->SaveProject(); });
+  EXPECT_EQ(boxes, QStringList{"No Project"});
+  EXPECT_EQ(ReadAll(file_c), corrupt);
+
+  AcceptAllDialogs([&window]() { window->ShowProjectSettings(); });
+  EXPECT_EQ(ReadAll(file_c), corrupt);
+
+  EXPECT_TRUE(window->AutoSaveCurrentImage());
+  EXPECT_EQ(ReadAll(file_c), corrupt);
+  EXPECT_TRUE(QDir(dir_c + "/labels").isEmpty());
+  EXPECT_EQ(QDir(dir_c).entryList(QDir::Files), QStringList{"ProjectC.polyseg"});
+
+  // The project in the other window is untouched as well.
+  EXPECT_EQ(ReadAll(label_a_), label_a_bytes_);
+}
+
+// Regression for PS-526 (reported by session B): Open Recent of a project that
+// is already open must raise that window, not create a second writer.
+TEST_F(MainWindowProjectStateTest, OpenRecentOfOpenProjectActivatesItsWindow)
+{
+  const State before = StateOf(*window_);
+  QAction action;
+  QObject::connect(&action, &QAction::triggered, window_.get(), &MainWindow::OpenRecentProject);
+
+  // Same project as window_, through a non-canonical path.
+  action.setData(dir_a_ + "/../ProjectA/./ProjectA.polyseg");
+  DriveDialogs([&action]() { action.trigger(); });
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
+  EXPECT_EQ(StateOf(*window_), before);
+
+  // Project B: the first Open Recent creates its window, the second reuses it.
+  const projectcreator::NewProject b =
+      projectcreator::CreateProject(root_.path(), "ProjectB", ProjectConfig());
+  ASSERT_EQ(b.status, projectcreator::Status::kOk) << b.error.toStdString();
+  action.setData(b.project_file);
+  DriveDialogs([&action]() { action.trigger(); });
+  ASSERT_EQ(OtherWindows(window_.get()).size(), 1);
+  MainWindow* window_b = OtherWindows(window_.get()).first();
+  DriveDialogs([&action]() { action.trigger(); });
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  const QList<MainWindow*> others = OtherWindows(window_.get());
+  ASSERT_EQ(others.size(), 1);
+  EXPECT_EQ(others.first(), window_b);
+  EXPECT_EQ(StateOf(*window_), before);
+}
+
 // ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).
 constexpr int kSkipped = 77;
 
