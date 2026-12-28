@@ -5,9 +5,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QLabel>
 #include <QSignalSpy>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -54,6 +56,7 @@ class AIPluginManagerTest : public ::testing::Test
 
     manager_.SetProjectConfig(&config_);
     manager_.SetProjectDirectory(project_);
+    TrustPlugin();
   }
 
   void WriteFile(const QString& relative_path, const QByteArray& bytes)
@@ -99,6 +102,12 @@ class AIPluginManagerTest : public ::testing::Test
     plugintrust::SettingsTrustStore store(&settings);
     store.Set(plugintrust::ProjectKey(project_),
               plugintrust::Fingerprint(config_.GetPluginConfig(), project_));
+  }
+
+  void ForgetTrust()
+  {
+    QSettings settings("PolySeg", "PolySeg");
+    plugintrust::SettingsTrustStore(&settings).Set(plugintrust::ProjectKey(project_), {});
   }
 
   QByteArray StoredTrust() const
@@ -305,54 +314,112 @@ TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
   EXPECT_EQ(points[1].y, 12);
 }
 
-// Answers modal boxes: clicks the button labelled `trust_answer` in the trust
-// dialog, and accepts any other box (detection summary). Records the trust
-// dialog's text.
+// Answers modal dialogs: clicks the button labelled `trust_answer` in the
+// trust dialog (recording its text), "Yes" in questions and OK elsewhere.
 class ModalAnswerer
 {
  public:
   explicit ModalAnswerer(const QString& trust_answer)
   {
-    QObject::connect(&timer_, &QTimer::timeout,
-                     [this, trust_answer]()
-                     {
-                       auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                       if (box == nullptr) return;
-                       for (QAbstractButton* button : box->buttons())
-                       {
-                         if (button->text() == trust_answer)
-                         {
-                           trust_text_ = box->text() + "\n" + box->informativeText();
-                           button->click();
-                           return;
-                         }
-                       }
-                       box->done(QMessageBox::Ok);
-                     });
+    QObject::connect(&timer_, &QTimer::timeout, [this, trust_answer]() { Answer(trust_answer); });
     timer_.start(10);
   }
 
   const QString& TrustText() const { return trust_text_; }
+  int TrustPrompts() const { return trust_prompts_; }
+  int OtherBoxes() const { return other_boxes_; }
 
  private:
+  void Answer(const QString& trust_answer)
+  {
+    QWidget* modal = QApplication::activeModalWidget();
+    if (auto* box = qobject_cast<QMessageBox*>(modal))
+    {
+      ++other_boxes_;
+      QAbstractButton* yes = box->button(QMessageBox::Yes);
+      yes != nullptr ? yes->click() : box->done(QMessageBox::Ok);
+      return;
+    }
+    if (modal == nullptr) return;
+    for (QPushButton* button : modal->findChildren<QPushButton*>())
+    {
+      if (button->text() == trust_answer)
+      {
+        ++trust_prompts_;
+        trust_text_.clear();
+        for (QLabel* label : modal->findChildren<QLabel*>()) trust_text_ += label->text() + "\n";
+        for (QPlainTextEdit* edit : modal->findChildren<QPlainTextEdit*>())
+        {
+          trust_text_ += edit->toPlainText();
+        }
+        button->click();
+        return;
+      }
+    }
+  }
+
   QTimer timer_;
   QString trust_text_;
+  int trust_prompts_ = 0;
+  int other_boxes_ = 0;
 };
 
 TEST_F(AIPluginManagerTest, AutoDetectDeniedPluginRunsNothing)
 {
+  ForgetTrust();
   ModalAnswerer answerer("Deny");
   QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
 
   manager_.RunAutoDetect(image_path_);
 
   EXPECT_EQ(done.count(), 0);
+  EXPECT_EQ(answerer.TrustPrompts(), 1);
   EXPECT_TRUE(answerer.TrustText().contains(project_ + "/plugin.sh"));
+  EXPECT_TRUE(answerer.TrustText().contains("site-packages"));
   EXPECT_TRUE(StoredTrust().isEmpty());
+  ASSERT_EQ(status.count(), 1);
+  EXPECT_EQ(status.first().first().toString(), "Plugin not approved; nothing was run");
+}
+
+TEST_F(AIPluginManagerTest, BatchDetectOnImageRunsNothingWhenDenied)
+{
+  ForgetTrust();
+  ModalAnswerer answerer("Deny");
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(answerer.TrustPrompts(), 1);
+  EXPECT_TRUE(LabelsDirectoryEntries().isEmpty());
+}
+
+TEST_F(AIPluginManagerTest, BatchStopsWhenPluginChangesAndIsDenied)
+{
+  // The plugin edits itself, so the second image needs approval again.
+  WriteFile("plugin.sh", QByteArray("echo '#' >> plugin.sh\ncat <<'EOF'\n") + kPluginJson +
+                             "\nEOF\n");
+  TrustPlugin();
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  const QStringList images = {"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+  ModalAnswerer answerer("Deny");
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  QSignalSpy next(&manager_, &AIPluginManager::RequestNextUnreviewed);
+
+  manager_.RunBatchDetect();
+
+  EXPECT_EQ(answerer.TrustPrompts(), 1);
+  EXPECT_EQ(answerer.OtherBoxes(), 1);  // Only the start confirmation, no summary.
+  EXPECT_EQ(next.count(), 0);
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.meta"});
+  ASSERT_FALSE(status.isEmpty());
+  EXPECT_EQ(status.last().first().toString(),
+            "Batch stopped: plugin not approved (1 of 2 processed)");
 }
 
 TEST_F(AIPluginManagerTest, AutoDetectRunAndTrustRemembersPlugin)
 {
+  ForgetTrust();
   segcore::AnnotationSet annotations;
   PolygonCanvas canvas(nullptr);
   canvas.SetAnnotationSet(&annotations);

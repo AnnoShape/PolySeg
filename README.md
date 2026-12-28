@@ -329,10 +329,13 @@ Plugins are started directly, without a shell (no `bash -c`), on Linux, macOS an
 
 **Plugin trust:** the plugin command comes from the project file, and projects are shared, so
 PolySeg never runs a plugin you have not approved. Before Detect, Batch Detect or Train it computes
-a SHA-256 over Command, Interpreter, the Detect and Train args templates, the script path and the
-script content (and the content of an interpreter located inside the project). When that
+a SHA-256 over Command, Interpreter (as found in `PATH`, through every symlink; its content and
+`pyvenv.cfg` when it lies inside the project), the Detect and Train args templates, the Plugin
+Settings, the script and the code files (`.py`, `.so`, `.sh`, ..., executables) in the script's
+folder. Packages installed in a virtual environment (site-packages) and model or data files are not
+verified. When that
 fingerprint is new for the project, or differs from the one you approved, a dialog shows the full
-command lines and the script path: **Run and trust** stores the fingerprint, **Deny** runs nothing.
+command lines (settings substituted) and the script path: **Run and trust** stores the fingerprint, **Deny** runs nothing.
 Approved fingerprints are kept per user in PolySeg's settings (`plugin_trust` group), never in the
 project. Batch Detect checks again before each image and stops if the script changed and you deny.
 

@@ -124,6 +124,17 @@ plugincommand::Invocation AIPluginManager::BuildInvocation(
                               project_directory_, args_field);
 }
 
+bool AIPluginManager::ApprovePlugin()
+{
+  if (plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
+                                            project_directory_))
+  {
+    return true;
+  }
+  emit StatusMessage("Plugin not approved; nothing was run", 10000);
+  return false;
+}
+
 void AIPluginManager::AnnounceIgnoredEnvSetup()
 {
   const QString notice =
@@ -416,8 +427,7 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     QMessageBox::warning(nullptr, "No Image", "Please load an image first.");
     return;
   }
-  if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
-                                             project_directory_))
+  if (!ApprovePlugin())
   {
     return;
   }
@@ -489,8 +499,7 @@ void AIPluginManager::RunTrainModel()
     QMessageBox::warning(nullptr, "No Project", "Please open a project first.");
     return;
   }
-  if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
-                                             project_directory_))
+  if (!ApprovePlugin())
   {
     return;
   }
@@ -721,8 +730,7 @@ void AIPluginManager::RunBatchDetect()
     QMessageBox::critical(nullptr, "Plugin Error", probe.error);
     return;
   }
-  if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
-                                             project_directory_))
+  if (!ApprovePlugin())
   {
     return;
   }
@@ -771,11 +779,15 @@ void AIPluginManager::RunBatchDetect()
       continue;
     }
 
-    // A script edited during the batch needs consent again (cheap: one hash).
-    if (!plugintrust::EnsureTrustedInteractive(project_config_->GetPluginConfig(),
-                                               project_directory_))
+    // A plugin changed during the batch needs consent again (cheap: one
+    // fingerprint); a denial stops the batch.
+    if (!ApprovePlugin())
     {
-      break;
+      emit StatusMessage(QString("Batch stopped: plugin not approved (%1 of %2 processed)")
+                             .arg(processed)
+                             .arg(total_images),
+                         10000);
+      return;
     }
 
     // Run detection on this image
@@ -848,6 +860,12 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
   if (!project_directory_.isEmpty())
   {
     process.setWorkingDirectory(project_directory_);
+  }
+
+  // Also checked here so that no caller runs an unapproved plugin.
+  if (!ApprovePlugin())
+  {
+    return;
   }
 
   spdlog::info("Batch detect: {}", plugincommand::FormatForLog(invocation).toStdString());
