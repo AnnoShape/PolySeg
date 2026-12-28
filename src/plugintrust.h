@@ -13,10 +13,21 @@ struct PluginConfig;
 // Per-user trust for the plugin command of a project. Projects are shared, so
 // opening someone else's project must not run its plugin without consent.
 //
-// The fingerprint is a SHA-256 over everything that decides what runs: the
-// command, the interpreter, the detect and train argument templates, the
-// resolved script path and the CONTENT of the script. The trusted fingerprint
-// is stored per project in the user's settings, never in the project file.
+// The fingerprint is a SHA-256 over everything that decides what runs:
+// - enabled flag, command, interpreter, detect and train argument templates
+//   and the plugin settings (they are substituted into the arguments);
+// - the program: a bare name as found in PATH, each symlink hop and the
+//   canonical target; its content when the target lies inside the project,
+//   and the pyvenv.cfg of a venv inside the project;
+// - the resolved script path and the script content;
+// - code files (.py, .so, .sh, ... and executables) under the script's folder,
+//   recursively, skipping venv/.venv/__pycache__/.git/node_modules; capped at
+//   2000 files / 256 MiB (beyond that the fingerprint marks it truncated).
+// Not covered: site-packages of a venv, data files (models, configs).
+// Only regular files are read (in chunks, max 256 MiB each), so a FIFO or
+// device in place of the script cannot block.
+// The trusted fingerprint is stored per project in the user's settings, never
+// in the project file.
 namespace plugintrust
 {
 
@@ -75,8 +86,10 @@ Decision Decide(const TrustStore& store, const QString& key, const QByteArray& f
 struct PromptInfo
 {
   Decision decision = Decision::kNew;
-  QString detect_command;  // Full detect command line, templates not expanded.
-  QString train_command;   // Full train command line, templates not expanded.
+  // Full command lines with plugin settings substituted; per-run variables
+  // such as {image} stay as placeholders.
+  QString detect_command;
+  QString train_command;
   QString script_path;     // Resolved script path.
 };
 

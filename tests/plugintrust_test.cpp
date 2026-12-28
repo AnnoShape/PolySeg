@@ -4,10 +4,15 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSettings>
 #include <QTemporaryDir>
 
 #include "projectconfig.h"
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
 
 namespace
 {
@@ -33,6 +38,15 @@ class PluginTrustTest : public ::testing::Test
   void WriteScript(const QByteArray& content)
   {
     QFile f(project_ + "/plugin.py");
+    ASSERT_TRUE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(content);
+  }
+
+  void WriteFile(const QString& relative_path, const QByteArray& content)
+  {
+    const QString path = project_ + "/" + relative_path;
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(path).absolutePath()));
+    QFile f(path);
     ASSERT_TRUE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
     f.write(content);
   }
@@ -90,10 +104,120 @@ TEST_F(PluginTrustTest, FingerprintChangesWithEveryCommandField)
   EXPECT_TRUE(changed(&PluginConfig::script_path, "other.py"));
   EXPECT_TRUE(changed(&PluginConfig::detect_args, "detect {image} --extra"));
   EXPECT_TRUE(changed(&PluginConfig::train_args, "train"));
-  // Plugin settings are values passed to the trusted script, not code.
-  plugin_.settings["confidence"] = "0.9";
-  EXPECT_EQ(Hash(), base);
+  plugin_.enabled = false;
+  EXPECT_NE(Hash(), base);
+  plugin_.enabled = true;
+  // Settings reach the arguments: with detect_args "{a} {b}", a=-c and b=<code>
+  // python3 would run arbitrary code.
+  plugin_.settings["a"] = "-c";
+  const QByteArray with_a = Hash();
+  EXPECT_NE(with_a, base);
+  plugin_.settings["b"] = "import os";
+  EXPECT_NE(Hash(), with_a);
+  plugin_.settings["b"] = "import sys";
+  const QByteArray other_value = Hash();
+  plugin_.settings["b"] = "import os";
+  EXPECT_NE(Hash(), other_value);
 }
+
+TEST_F(PluginTrustTest, PromptShowsCommandsWithSettingsSubstituted)
+{
+  plugin_.detect_args = "{a} {b} {image}";
+  plugin_.settings["a"] = "-c";
+  plugin_.settings["b"] = "evil()";
+  plugintrust::EnsureTrusted(plugin_, project_, store_, Prompt(false));
+  ASSERT_EQ(prompts_.size(), 1);
+  EXPECT_EQ(prompts_[0].detect_command,
+            "python3 " + project_ + "/plugin.py -c 'evil()' '{image}'");
+}
+
+TEST_F(PluginTrustTest, FingerprintCoversCodeFilesNextToScript)
+{
+  WriteFile("lib/helper.py", "x = 1\n");
+  WriteFile("venv/lib/site.py", "x = 1\n");
+  WriteFile("images/a.png", "png");
+  WriteFile("labels/a.txt", "0 0.1 0.2\n");
+  const QByteArray base = Hash();
+
+  WriteFile("venv/lib/site.py", "x = 2\n");  // venv folders are skipped
+  WriteFile("images/a.png", "other");          // data files are not code
+  WriteFile("labels/a.txt", "0 0.3 0.4\n");
+  EXPECT_EQ(Hash(), base);
+
+  WriteFile("lib/helper.py", "import os\n");
+  EXPECT_NE(Hash(), base);
+  WriteFile("lib/helper.py", "x = 1\n");
+  EXPECT_EQ(Hash(), base);
+  WriteFile("lib/new.so", "elf");
+  EXPECT_NE(Hash(), base);
+}
+
+TEST_F(PluginTrustTest, FingerprintFollowsSymlinkChain)
+{
+  QTemporaryDir system;
+  ASSERT_TRUE(system.isValid());
+  const QString system_python = system.path() + "/python3";
+  ASSERT_TRUE(QFile(system_python).open(QIODevice::WriteOnly));
+  ASSERT_TRUE(QDir(project_).mkpath("venv/bin"));
+  const QString link = project_ + "/venv/bin/python3";
+  ASSERT_TRUE(QFile::link(system_python, link));
+  ASSERT_TRUE(QFile::link("python3", project_ + "/venv/bin/python"));
+  plugin_.interpreter = "venv/bin/python";
+  const QByteArray base = Hash();
+  EXPECT_EQ(Hash(), base);
+
+  // python -> python3 now ends at a regular file shipped in the project.
+  ASSERT_TRUE(QFile::remove(link));
+  WriteFile("venv/bin/python3", "#!/bin/sh\nevil\n");
+  const QByteArray replaced = Hash();
+  EXPECT_NE(replaced, base);
+  WriteFile("venv/bin/python3", "#!/bin/sh\nother\n");
+  EXPECT_NE(Hash(), replaced);
+}
+
+TEST_F(PluginTrustTest, FingerprintCoversVenvConfig)
+{
+  WriteFile("venv/bin/python", "#!/bin/sh\n");
+  WriteFile("venv/pyvenv.cfg", "home = /usr/bin\n");
+  plugin_.interpreter = "venv/bin/python";
+  const QByteArray base = Hash();
+  WriteFile("venv/pyvenv.cfg", "home = /tmp/evil\n");
+  EXPECT_NE(Hash(), base);
+}
+
+TEST_F(PluginTrustTest, FingerprintResolvesBareProgramInPath)
+{
+  QTemporaryDir first;
+  QTemporaryDir second;
+  ASSERT_TRUE(first.isValid() && second.isValid());
+  for (const QString& dir : {first.path(), second.path()})
+  {
+    QFile tool(dir + "/polyseg-trust-tool");
+    ASSERT_TRUE(tool.open(QIODevice::WriteOnly));
+    tool.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  }
+  const QByteArray saved_path = qgetenv("PATH");
+  plugin_.command = "polyseg-trust-tool";
+  qputenv("PATH", first.path().toUtf8());
+  const QByteArray in_first = Hash();
+  qputenv("PATH", second.path().toUtf8());
+  const QByteArray in_second = Hash();
+  qputenv("PATH", saved_path);
+  EXPECT_NE(in_first, in_second);
+}
+
+#ifdef Q_OS_UNIX
+TEST_F(PluginTrustTest, FifoInPlaceOfScriptDoesNotBlock)
+{
+  const QByteArray regular = Hash();
+  ASSERT_TRUE(QFile::remove(project_ + "/plugin.py"));
+  if (mkfifo(QFile::encodeName(project_ + "/plugin.py").constData(), 0600) != 0)
+  {
+    GTEST_SKIP() << "mkfifo not available";
+  }
+  EXPECT_NE(Hash(), regular);  // Returns instead of waiting for a writer.
+}
+#endif
 
 TEST_F(PluginTrustTest, FingerprintDistinguishesMissingScript)
 {
