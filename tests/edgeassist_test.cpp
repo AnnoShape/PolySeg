@@ -676,8 +676,8 @@ TEST_F(EdgeAssistTest, PixelParametersScaleWithImageWidth)
 
 TEST_F(EdgeAssistTest, ToolsWithoutImageReturnInput)
 {
-  EXPECT_EQ(assist_.Snap(QPoint(3, 4), std::nullopt), QPoint(3, 4));
-  const QVector<QPoint> path = assist_.LiveWire(QPoint(1, 2), QPoint(5, 6));
+  EXPECT_EQ(assist_.Snap(QPoint(3, 4), std::nullopt), QPointF(3, 4));
+  const QVector<QPointF> path = assist_.LiveWire(QPoint(1, 2), QPoint(5, 6));
   ASSERT_EQ(path.size(), 2);
   EXPECT_EQ(path[0], QPoint(1, 2));
   EXPECT_EQ(path[1], QPoint(5, 6));
@@ -691,11 +691,12 @@ TEST_F(EdgeAssistIsothermTest, SnapMovesToTemperatureStep)
 {
   settings_.snap_radius = 4.0;
   assist_.SetSettings(settings_);
-  const QPoint snapped = assist_.Snap(QPoint(kBoundaryX - 3, 15), std::nullopt);
+  const QPointF snapped = assist_.Snap(QPoint(kBoundaryX - 3, 15), std::nullopt);
   EXPECT_LE(std::abs(snapped.x() - kBoundaryX), 1);
-  EXPECT_EQ(snapped.y(), 15);
+  // Found edges lie on pixel centres (pixel-edge convention): row 15 is at y = 15.5
+  EXPECT_EQ(snapped.y(), 15.5);
 
-  const QPoint along_normal = assist_.Snap(QPoint(kBoundaryX + 3, 15), QPointF(1.0, 0.0));
+  const QPointF along_normal = assist_.Snap(QPoint(kBoundaryX + 3, 15), QPointF(1.0, 0.0));
   EXPECT_LE(std::abs(along_normal.x() - kBoundaryX), 1);
 }
 
@@ -703,11 +704,11 @@ TEST_F(EdgeAssistIsothermTest, LiveWireFollowsTemperatureStep)
 {
   const QPoint a(kBoundaryX, 3);
   const QPoint b(kBoundaryX, kHeight - 4);
-  const QVector<QPoint> path = assist_.LiveWire(a, b);
+  const QVector<QPointF> path = assist_.LiveWire(a, b);
   ASSERT_GE(path.size(), 2);
   EXPECT_EQ(path.front(), a);
   EXPECT_EQ(path.back(), b);
-  for (const QPoint& p : path)
+  for (const QPointF& p : path)
     EXPECT_LE(std::abs(p.x() - kBoundaryX), 1);
 }
 

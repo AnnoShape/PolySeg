@@ -161,3 +161,29 @@ TEST(ViewTransformTest, FitScaleWithEmptyAvailableSizeIsOne)
   EXPECT_DOUBLE_EQ(ViewTransform::FitScale(QSize(100, 50), QSize()), 1.0);
   EXPECT_DOUBLE_EQ(ViewTransform::FitScale(QSize(100, 50), QSize(0, 200)), 1.0);
 }
+
+TEST(ViewTransformTest, ViewToImageFIsExactInverse)
+{
+  // Continuous image coordinates (pixel-edge convention): no rounding to whole pixels
+  ViewTransform t;
+  t.SetScale(4.0);
+  EXPECT_EQ(t.ViewToImageF(QPointF(9.9, 10.0)), QPointF(2.475, 2.5));
+  EXPECT_EQ(t.ViewToImageF(QPointF(41.0, 83.0)), QPointF(10.25, 20.75));
+  for (double scale : {0.1, 0.8, 1.0, 1.25, 3.3, 7.45, 32.0})
+  {
+    t.SetScale(scale);
+    const QPointF p(13.37, 27.81);
+    const QPointF back = t.ViewToImageF(t.ImageToView(p));
+    EXPECT_NEAR(back.x(), p.x(), 1e-12) << scale;
+    EXPECT_NEAR(back.y(), p.y(), 1e-12) << scale;
+  }
+}
+
+TEST(ViewTransformTest, ImageEdgesMapToViewEdges)
+{
+  ViewTransform t;
+  t.SetScale(2.5);
+  const QRectF r = t.ImageRectInView(QSize(320, 240));
+  EXPECT_EQ(t.ViewToImageF(r.topLeft()), QPointF(0.0, 0.0));
+  EXPECT_EQ(t.ViewToImageF(r.bottomRight()), QPointF(320.0, 240.0));
+}

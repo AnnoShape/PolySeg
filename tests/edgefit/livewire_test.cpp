@@ -510,7 +510,8 @@ TEST(FitPolygonTest, KeepsSubPixelVerticesWithoutSnap)
   for (int k = 0; k < 8; ++k)
   {
     const double a = 2.0 * 3.14159265358979 * k / 8.0;
-    poly.push_back({cx + r * std::cos(a) + 0.37, cy + r * std::sin(a) - 0.21});
+    poly.push_back({static_cast<double>(cx) + static_cast<double>(r) * std::cos(a) + 0.37,
+                    static_cast<double>(cy) + static_cast<double>(r) * std::sin(a) - 0.21});
   }
   FitParams fp;
   fp.snap_vertices = false;

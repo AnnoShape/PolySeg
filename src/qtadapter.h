@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QImage>
-#include <QPoint>
 #include <QPointF>
 #include <imgproc/frame.h>
 #include <segcore/display.h>
@@ -9,13 +8,13 @@
 
 namespace qt_adapter {
 
-// Nearest integer point (Point2D holds continuous coordinates).
-inline QPoint ToQPoint(segcore::Point2D p)
+// Exact conversions for continuous image coordinates (no rounding).
+inline QPointF ToQPointF(segcore::Point2D p)
 {
-  return QPointF(p.x, p.y).toPoint();
+  return {p.x, p.y};
 }
 
-inline segcore::Point2D FromQPoint(QPoint p)
+inline segcore::Point2D FromQPointF(QPointF p)
 {
   return {p.x(), p.y()};
 }

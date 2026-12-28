@@ -46,6 +46,11 @@ QPoint ViewTransform::ViewToImage(const QPointF& view_point) const
                 static_cast<int>(std::lround(view_point.y() / scale_)));
 }
 
+QPointF ViewTransform::ViewToImageF(const QPointF& view_point) const
+{
+  return view_point / scale_;
+}
+
 double ViewTransform::ViewToImageDistance(double view_distance) const
 {
   return view_distance / scale_;

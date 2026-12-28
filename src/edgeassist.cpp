@@ -23,14 +23,28 @@ namespace {
 
 constexpr const char* kGroup = "EdgeAssist";
 
-QPoint ToQPoint(segcore::Point2D p)
+// The edge field has one sample per pixel, located at the pixel centre: sample (i, j) is image
+// position (i + 0.5, j + 0.5) in the pixel-edge convention.
+constexpr double kSampleOffset = 0.5;
+
+segcore::Point2D ImageToSample(const QPointF& p)
 {
-  return QPointF(p.x, p.y).toPoint();
+  return {p.x() - kSampleOffset, p.y() - kSampleOffset};
 }
 
-segcore::Point2D ToPoint2D(const QPoint& p)
+segcore::Point2D ImageToSample(segcore::Point2D p)
 {
-  return {p.x(), p.y()};
+  return {p.x - kSampleOffset, p.y - kSampleOffset};
+}
+
+segcore::Point2D SampleToImage(segcore::Point2D p)
+{
+  return {p.x + kSampleOffset, p.y + kSampleOffset};
+}
+
+QPointF SampleToImageF(segcore::Point2D p)
+{
+  return {p.x + kSampleOffset, p.y + kSampleOffset};
 }
 
 // Single list of the parameters: Clamped / ToJson / FromJson / QSettings /
@@ -437,12 +451,14 @@ QString EdgeAssist::FieldSourceDescription() const
   return QString("grey levels (%1..%2 C)").arg(settings_.gray_t_min).arg(settings_.gray_t_max);
 }
 
-std::optional<float> EdgeAssist::TemperatureAt(const QPoint& p)
+std::optional<float> EdgeAssist::TemperatureAt(const QPointF& p)
 {
   if (!EnsureField()) return std::nullopt;
-  if (p.x() < 0 || p.y() < 0 || p.x() >= gray_.width() || p.y() >= gray_.height())
+  if (!(p.x() >= 0.0 && p.y() >= 0.0 && p.x() < gray_.width() && p.y() < gray_.height()))
     return std::nullopt;
-  return temperature_[static_cast<size_t>(p.y()) * gray_.width() + p.x()];
+  const int x = static_cast<int>(std::floor(p.x()));
+  const int y = static_cast<int>(std::floor(p.y()));
+  return temperature_[static_cast<size_t>(y) * gray_.width() + x];
 }
 
 bool EdgeAssist::EnsureIsolines()
@@ -478,15 +494,21 @@ QImage EdgeAssist::DrawIsolines(const QRect& roi, float scale) const
   QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
   image.fill(Qt::transparent);
 
+  // Isolines are computed on field samples; shift them to pixel centres (image coordinates).
   const QRectF bounds(roi);
+  constexpr float kOffset = static_cast<float>(kSampleOffset);
+  const float ox = static_cast<float>(roi.x()) - kOffset;
+  const float oy = static_cast<float>(roi.y()) - kOffset;
   QVector<QLineF> thin;
   QVector<QLineF> bold;
   const int every = std::max(1, settings_.bold_every);
   for (const auto& s : isolines_)
   {
-    if (!bounds.contains(s.x1, s.y1) && !bounds.contains(s.x2, s.y2)) continue;
-    const QLineF line((s.x1 - roi.x()) * scale, (s.y1 - roi.y()) * scale,
-                      (s.x2 - roi.x()) * scale, (s.y2 - roi.y()) * scale);
+    if (!bounds.contains(s.x1 + kOffset, s.y1 + kOffset) &&
+        !bounds.contains(s.x2 + kOffset, s.y2 + kOffset))
+      continue;
+    const QLineF line((s.x1 - ox) * scale, (s.y1 - oy) * scale, (s.x2 - ox) * scale,
+                      (s.y2 - oy) * scale);
     if (s.level_index % every == 0)
       bold.append(line);
     else
@@ -670,7 +692,7 @@ edgefit::LiveWireParams EdgeAssist::LiveWireParams() const
   return p;
 }
 
-QPoint EdgeAssist::Snap(const QPoint& p, std::optional<QPointF> normal)
+QPointF EdgeAssist::Snap(const QPointF& p, std::optional<QPointF> normal)
 {
   if (!EnsureField()) return p;
   edgefit::SnapParams sp;
@@ -678,21 +700,37 @@ QPoint EdgeAssist::Snap(const QPoint& p, std::optional<QPointF> normal)
   std::optional<edgefit::Vec2> n;
   if (normal.has_value())
     n = edgefit::Vec2{static_cast<float>(normal->x()), static_cast<float>(normal->y())};
-  return ToQPoint(edgefit::SnapToGradientMaximum(field_, ToPoint2D(p), sp, n));
+  const segcore::Point2D in = ImageToSample(p);
+  const segcore::Point2D out = edgefit::SnapToGradientMaximum(field_, in, sp, n);
+  // No edge found: return the exact input (the half-pixel shift is not always exact near 0)
+  if (out == in)
+    return p;
+  return SampleToImageF(out);
 }
 
-QVector<QPoint> EdgeAssist::LiveWire(const QPoint& a, const QPoint& b)
+QVector<QPointF> EdgeAssist::LiveWire(const QPointF& a, const QPointF& b)
 {
-  QVector<QPoint> out;
+  QVector<QPointF> out;
   if (!EnsureField())
   {
     out << a << b;
     return out;
   }
   const auto path = edgefit::SimplifyDouglasPeucker(
-      edgefit::LiveWirePath(field_, ToPoint2D(a), ToPoint2D(b), LiveWireParams()),
+      edgefit::LiveWirePath(field_, ImageToSample(a), ImageToSample(b), LiveWireParams()),
       static_cast<float>(settings_.simplify_tolerance));
-  for (const auto& p : path) out << ToQPoint(p);
+  for (const auto& p : path)
+    out << SampleToImageF(p);
+  // The endpoints are the exact inputs (edgefit keeps them; undo the shift without rounding).
+  // Two different points that clamp to the same sample (outside the grid) still give a segment.
+  if (out.size() == 1 && a != b)
+    out << b;
+  if (!out.isEmpty())
+  {
+    out.front() = a;
+    if (out.size() > 1)
+      out.back() = b;
+  }
   return out;
 }
 
@@ -706,7 +744,22 @@ std::vector<segcore::Point2D> EdgeAssist::FitPolygon(const std::vector<segcore::
   fp.max_offset = FitMaxOffset();
   fp.snap_vertices = snap_vertices;
   fp.snap.radius = SnapRadius();
-  return edgefit::FitPolygonToEdges(field_, polygon, fp);
+  std::vector<segcore::Point2D> samples;
+  samples.reserve(polygon.size());
+  for (const auto& p : polygon)
+    samples.push_back(ImageToSample(p));
+  const std::vector<segcore::Point2D> fitted = edgefit::FitPolygonToEdges(field_, samples, fp);
+  // Vertices that edgefit kept are restored to their exact input value; everything else is a
+  // whole sample and moves to the pixel centre.
+  std::vector<segcore::Point2D> out;
+  out.reserve(fitted.size());
+  for (const auto& q : fitted)
+  {
+    const auto it = std::find(samples.begin(), samples.end(), q);
+    out.push_back(it != samples.end() ? polygon[static_cast<size_t>(it - samples.begin())]
+                                      : SampleToImage(q));
+  }
+  return out;
 }
 
 EdgeAssistStoragePlan PlanEdgeAssistStorage(const EdgeAssistSettings& original,

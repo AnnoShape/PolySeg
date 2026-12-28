@@ -59,12 +59,16 @@ class PolygonCanvas : public QLabel
   void ClearCurrentPolygon();
   void SetDrawingMode(int class_id);
 
-  // Plugin integration
-  void AddPolygonFromPlugin(const QVector<QPoint>& points, int class_id, const QColor& color);
+  // Plugin integration: adds a plugin polygon given in normalized coordinates (0..1) as one
+  // undoable step, scaled to the current image and kept sub-pixel (pixel-edge convention),
+  // clamped to it, non-finite points dropped (see plugin_points::NormalizedToImagePolygon).
+  // Returns false (nothing added) if no image is loaded, fewer than 3 valid points remain or
+  // the clamped polygon has no area.
+  bool AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id);
   QPixmap GetPixmap() const { return pixmap(); }
 
   // Selection & Editing
-  void SelectPolygon(const QPoint& pos);
+  void SelectPolygon(const QPointF& pos);  // image coordinates
   void DeselectAll();
   void DeleteSelectedPolygon();
   int GetSelectedPolygonIndex() const;
@@ -106,10 +110,10 @@ class PolygonCanvas : public QLabel
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
   // Previewed livewire path from the last vertex to the cursor (the next click)
-  const QVector<QPoint>& LiveWirePreview() const { return livewire_preview_; }
+  const QVector<QPointF>& LiveWirePreview() const { return livewire_preview_; }
   // With >= 3 points, the livewire path from the last vertex to the first one: the closing
   // edge Enter or a right click commits
-  const QVector<QPoint>& LiveWireClosingPreview() const { return livewire_closing_preview_; }
+  const QVector<QPointF>& LiveWireClosingPreview() const { return livewire_closing_preview_; }
   // Tests only: fires the running livewire preview throttle timer at once, so tests do not
   // depend on wall time or the event loop
   void FlushLiveWirePreviewForTest();
@@ -149,8 +153,14 @@ class PolygonCanvas : public QLabel
   void focusOutEvent(QFocusEvent* ev) override;
 
  private:
-  QPoint WidgetToImage(const QPoint& widget_pos) const;
-  QPointF ToView(const QPoint& image_point) const { return view_.ImageToView(image_point); }
+  // Continuous image position of a widget position (sub-pixel when zoomed in), clamped to the
+  // image area [0, w] x [0, h]. The last screen pixel column/row maps to the right/bottom edge.
+  QPointF WidgetToImage(const QPointF& widget_pos) const;
+  QPointF ToView(const QPointF& image_point) const { return view_.ImageToView(image_point); }
+  // Image position for a dragged vertex at `widget_pos`. Mouse positions are whole screen pixels;
+  // a vertex released on the screen pixel where it is drawn keeps its exact position so that
+  // dragging it back to its start does not drift it at non-integer zoom.
+  QPointF DragImagePosition(const QPointF& widget_pos) const;
   float PickTolerance() const;
   void UpdateCanvasSize();
   QAbstractScrollArea* FindScrollArea() const;
@@ -158,22 +168,22 @@ class PolygonCanvas : public QLabel
   void UpdatePanCursor();
   void DeselectIfHidden();
 
-  bool IsPointNearPosition(const QPoint& point, const QPoint& position, float tolerance) const;
+  bool IsPointNearPosition(const QPointF& point, const QPointF& position, float tolerance) const;
   void DrawImage(QPainter& painter);
   void DrawEdgeOverlay(QPainter& painter);
   void DrawCompletedSegments(QPainter& painter);
   void DrawInProgressSegment(QPainter& painter);
   QPointF VertexView(const segcore::Segment& seg, int index) const;
   QPointF DisplayPoint(const segcore::Segment& seg, int index) const;
-  QPoint DragTarget(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+  QPointF DragTarget(const QPointF& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
-  QPoint ApplySnap(const QPoint& pos) const;
+  QPointF ApplySnap(const QPointF& pos) const;
   // Rings for Ctrl+Shift (vertex to move) or Ctrl (vertex to delete, edge to insert on) at
   // the cursor; all cleared for other modifiers.
   void UpdateVertexHighlights(Qt::KeyboardModifiers modifiers);
   void UpdateSnapHighlight();
   void UpdateCtrlHighlight();
-  int FindNearestPointIndex(const segcore::Segment& seg, const QPoint& pos) const;
+  int FindNearestPointIndex(const segcore::Segment& seg, const QPointF& pos) const;
   // Polygon a vertex gesture edits: the one being drawn, else the selected one (or nullptr)
   const segcore::Segment* ResolveEditTarget() const;
 
@@ -184,12 +194,12 @@ class PolygonCanvas : public QLabel
   bool GradientSnapActive(Qt::KeyboardModifiers modifiers) const;
   // Final position of a placed or dragged vertex. The thermal edge snap, when active, takes
   // precedence over the Canny edge snap; the preview cross uses the same function.
-  QPoint ResolveSnap(const QPoint& raw_pos, std::optional<QPointF> normal,
-                     Qt::KeyboardModifiers modifiers);
+  QPointF ResolveSnap(const QPointF& raw_pos, std::optional<QPointF> normal,
+                      Qt::KeyboardModifiers modifiers);
   // Normal of the segment from the last in-progress point to raw_pos, if any
-  std::optional<QPointF> DrawingNormal(const QPoint& raw_pos) const;
+  std::optional<QPointF> DrawingNormal(const QPointF& raw_pos) const;
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
-  void AddDrawingPoint(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+  void AddDrawingPoint(const QPointF& pos, Qt::KeyboardModifiers modifiers);
   // Commits the polygon being drawn (traced closing edge included in livewire
   // mode) as one undo step and selects it. Returns false if it has < 3 points.
   bool CommitInProgress();
@@ -198,7 +208,7 @@ class PolygonCanvas : public QLabel
   std::vector<segcore::Point2D> ClosedLiveWirePoints(const segcore::Segment& ip);
   // Appends the livewire path from pts.back() to `to` (without its first point, which is
   // pts.back(); `to` itself only if include_end).
-  void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPoint& to, bool include_end);
+  void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPointF& to, bool include_end);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   // Sets snap_preview_ and livewire_target_ for the cursor and modifiers
   void UpdatePreviewTargets(Qt::KeyboardModifiers modifiers);
@@ -240,11 +250,11 @@ class PolygonCanvas : public QLabel
   // The left press was fully handled (Ctrl+Shift vertex move); its release does nothing
   bool press_consumed_ = false;
   QPoint drag_press_pos_;  // widget coordinates of the press
-  QPoint drag_target_;     // image coordinates where the dragged vertex will land (after snaps)
+  QPointF drag_target_;    // image coordinates where the dragged vertex will land (after snaps)
   QVector<QColor> class_colors_;
   int drawing_class_id_ = -1;
 
-  QPoint cursor_pos_;
+  QPointF cursor_pos_;  // image coordinates
   ViewTransform view_;
 
   // Panning with space + left drag or middle drag (scrolls the enclosing scroll area)
@@ -284,12 +294,12 @@ class PolygonCanvas : public QLabel
   bool readout_shown_ = false;
   bool gradient_snap_enabled_ = false;
   bool livewire_enabled_ = false;
-  QVector<QPoint> livewire_preview_;
-  QVector<QPoint> livewire_closing_preview_;
-  std::optional<QPoint> livewire_target_;  // where the previewed path ends (placed point)
+  QVector<QPointF> livewire_preview_;
+  QVector<QPointF> livewire_closing_preview_;
+  std::optional<QPointF> livewire_target_;  // where the previewed path ends (placed point)
   QTimer livewire_timer_;                  // throttles the livewire preview
   bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
-  std::optional<QPoint> snap_preview_;
+  std::optional<QPointF> snap_preview_;
 };
 
 #endif  // POLYGONCANVAS_H

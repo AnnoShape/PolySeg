@@ -168,7 +168,8 @@ class EdgeAssist
   bool UsesTemperatureFile() const { return uses_temperature_file_; }
   QString TemperatureFilePath() const { return temperature_path_; }
   QString FieldSourceDescription() const;
-  std::optional<float> TemperatureAt(const QPoint& p);
+  // Temperature of the pixel containing image position p (pixel-edge convention), if inside.
+  std::optional<float> TemperatureAt(const QPointF& p);
 
   // Isotherm overlay rendered for the given display scale (cached).
   const QImage& IsothermOverlay(float scale);
@@ -194,9 +195,14 @@ class EdgeAssist
   static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
   edgefit::RingParams StatsRing() const;
 
-  QPoint Snap(const QPoint& p, std::optional<QPointF> normal);
-  // Livewire path from a to b, simplified; includes both endpoints.
-  QVector<QPoint> LiveWire(const QPoint& a, const QPoint& b);
+  // Snap, LiveWire and FitPolygon take and return image coordinates in the pixel-edge convention
+  // (see segcore::Point2D). The edge field holds one sample per pixel at the pixel centre, so
+  // positions are shifted by half a pixel on the way to and from edgefit: found edges lie on
+  // pixel centres (i + 0.5), while positions that edgefit returns unchanged keep their exact
+  // input value.
+  QPointF Snap(const QPointF& p, std::optional<QPointF> normal);
+  // Livewire path from a to b, simplified; includes both endpoints (exactly a and b).
+  QVector<QPointF> LiveWire(const QPointF& a, const QPointF& b);
   std::vector<segcore::Point2D> FitPolygon(const std::vector<segcore::Point2D>& polygon,
                                            bool snap_vertices);
 
