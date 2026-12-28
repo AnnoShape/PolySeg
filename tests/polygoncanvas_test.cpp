@@ -507,6 +507,16 @@ QByteArray ReadAll(const QString& path)
   return f.readAll();
 }
 
+// Delivers a mouse move even if the cursor is already there (QTest::mouseMove drops such a
+// move, which makes a test depend on where the previous test left the cursor)
+void SendMove(QWidget* widget, const QPointF& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+              Qt::MouseButtons buttons = Qt::NoButton)
+{
+  QMouseEvent ev(QEvent::MouseMove, pos, widget->mapToGlobal(pos), Qt::NoButton, buttons,
+                 modifiers);
+  QApplication::sendEvent(widget, &ev);
+}
+
 }  // namespace
 
 TEST_F(PolygonCanvasTest, ExportWithoutAnnotationSetFails)
@@ -603,7 +613,7 @@ TEST_F(PolygonCanvasIsothermTest, ReadoutGoesToItsOwnSignalOncePerPixel)
   canvas_->SetIsothermsVisible(true);
   const qsizetype messages_after_toggle = messages.count();
 
-  QTest::mouseMove(canvas_, QPoint(3, 4));
+  SendMove(canvas_, QPointF(3, 4));
   ASSERT_GE(readout.count(), 1);
   const QString text = readout.last().at(0).toString();
   EXPECT_TRUE(text.startsWith("(3, 4)")) << text.toStdString();
@@ -612,16 +622,15 @@ TEST_F(PolygonCanvasIsothermTest, ReadoutGoesToItsOwnSignalOncePerPixel)
   EXPECT_TRUE(text.contains("grey estimate")) << text.toStdString();
 
   const qsizetype count = readout.count();
-  QTest::mouseMove(canvas_, QPoint(3, 4));
+  SendMove(canvas_, QPointF(3, 4));
   EXPECT_EQ(readout.count(), count);
   EXPECT_EQ(messages.count(), messages_after_toggle);
 }
 
 TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
 {
-  // Qt drops a move to the cursor's current position, so use a point other tests do not use
   canvas_->SetIsothermsVisible(true);
-  QTest::mouseMove(canvas_, QPoint(7, 8));
+  SendMove(canvas_, QPointF(7, 8));
   QSignalSpy readout(canvas_, &PolygonCanvas::CursorTemperatureChanged);
   canvas_->SetIsothermsVisible(false);
   ASSERT_EQ(readout.count(), 1);
@@ -776,7 +785,7 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewireClosingPreviewMatchesCommit)
   ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
 
   // The first move is computed at once; only later moves are throttled
-  QTest::mouseMove(canvas_, QPoint(12, 16));
+  SendMove(canvas_, QPointF(12, 16));
   const QVector<QPointF>& preview = canvas_->LiveWirePreview();
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 15));
@@ -809,7 +818,7 @@ TEST_F(PolygonCanvasGradientSnapTest, LivewirePreviewWithTwoPointsEndsAtCursor)
   ip.points = {{5, 5}, {35, 5}};
   ON_CALL(mock_, GetInProgress()).WillByDefault(testing::Return(&ip));
 
-  QTest::mouseMove(canvas_, QPoint(13, 17));
+  SendMove(canvas_, QPointF(13, 17));
   const QVector<QPointF>& preview = canvas_->LiveWirePreview();
   ASSERT_GE(preview.size(), 2);
   EXPECT_EQ(preview.front(), QPoint(35, 5));
@@ -2053,4 +2062,598 @@ TEST(PolygonCanvasEdgeAssistTest, FitRightAfterImageLoadWaitsForField)
   EXPECT_FALSE(proposal.IsEmpty());
   ASSERT_EQ(proposal.after.size(), 1u);
   canvas.SetAnnotationSet(nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// Interactions on a real annotation set: drawing, selection, editing, display modes (PS-028)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+constexpr QRgb kGray = 0xffa0a0a4;  // Qt::gray, the background of GrayPixmap
+
+void SendButton(QWidget* widget, QEvent::Type type, const QPointF& pos, Qt::MouseButton button,
+                Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+{
+  const Qt::MouseButtons buttons = type == QEvent::MouseButtonPress ? button : Qt::NoButton;
+  QMouseEvent ev(type, pos, widget->mapToGlobal(pos), button, buttons, modifiers);
+  QApplication::sendEvent(widget, &ev);
+}
+
+void Click(QWidget* widget, const QPointF& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+           Qt::MouseButton button = Qt::LeftButton)
+{
+  SendButton(widget, QEvent::MouseButtonPress, pos, button, modifiers);
+  SendButton(widget, QEvent::MouseButtonRelease, pos, button, modifiers);
+}
+
+void SendKey(QWidget* widget, int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+{
+  QKeyEvent press(QEvent::KeyPress, key, modifiers);
+  QApplication::sendEvent(widget, &press);
+  QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+  QApplication::sendEvent(widget, &release);
+}
+
+QImage Render(QWidget* widget)
+{
+  return widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+}
+
+int CountPixels(const QImage& image, QRgb color)
+{
+  int count = 0;
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      if (image.pixel(x, y) == color)
+        ++count;
+  return count;
+}
+
+}  // namespace
+
+class PolygonCanvasInteractionTest : public testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    canvas_.setPixmap(GrayPixmap(200, 200));
+    canvas_.SetAnnotationSet(&set_);
+    canvas_.SetClassColors({Qt::blue, Qt::magenta});
+    canvas_.show();
+  }
+
+  void TearDown() override { canvas_.SetAnnotationSet(nullptr); }
+
+  segcore::SegmentId AddTriangle(int class_id = 0)
+  {
+    return set_.AddSegment(class_id, triangle_);
+  }
+
+  segcore::SegmentId Selected() const { return set_.GetSelectedSegmentId(); }
+
+  PolygonCanvas canvas_;
+  segcore::AnnotationSet set_;
+  const std::vector<segcore::Point2D> triangle_{{10, 10}, {100, 10}, {100, 100}};
+};
+
+TEST_F(PolygonCanvasInteractionTest, ClicksAndEnterCommitAndSelectPolygon)
+{
+  QSignalSpy class_changed(&canvas_, &PolygonCanvas::CurrentClassChanged);
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  canvas_.SetDrawingMode(1);
+  for (const auto& p : triangle_)
+    Click(&canvas_, QPointF(p.x, p.y));
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points, triangle_);
+  EXPECT_EQ(set_.GetInProgress()->class_id, 1);
+
+  SendKey(&canvas_, Qt::Key_Return);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(set_.GetSegments()[0].points, triangle_);
+  EXPECT_EQ(Selected(), set_.GetSegments()[0].id);
+  ASSERT_EQ(class_changed.count(), 1);
+  EXPECT_EQ(class_changed.last().at(0).toInt(), -1);
+  EXPECT_EQ(changed.count(), 1);
+
+  // Drawing mode ended with the commit: the next click selects instead of drawing
+  Click(&canvas_, QPointF(150, 180));
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+}
+
+TEST_F(PolygonCanvasInteractionTest, EnterWithTwoPointsKeepsDrawing)
+{
+  canvas_.SetDrawingMode(0);
+  Click(&canvas_, QPointF(10, 10));
+  Click(&canvas_, QPointF(100, 10));
+  SendKey(&canvas_, Qt::Key_Enter);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 2u);
+  EXPECT_TRUE(set_.GetSegments().empty());
+}
+
+TEST_F(PolygonCanvasInteractionTest, EscapeCancelsPolygonBeingDrawn)
+{
+  QSignalSpy class_changed(&canvas_, &PolygonCanvas::CurrentClassChanged);
+  canvas_.SetDrawingMode(0);
+  Click(&canvas_, QPointF(10, 10));
+  Click(&canvas_, QPointF(100, 10));
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+
+  SendKey(&canvas_, Qt::Key_Escape);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  EXPECT_TRUE(set_.GetSegments().empty());
+  ASSERT_EQ(class_changed.count(), 1);
+  EXPECT_EQ(class_changed.last().at(0).toInt(), -1);
+
+  // Drawing mode is off: a click does not start a new polygon
+  Click(&canvas_, QPointF(50, 50));
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+}
+
+TEST_F(PolygonCanvasInteractionTest, EscapeWithoutPolygonBeingDrawnDeselects)
+{
+  set_.SelectSegment(AddTriangle());
+  QSignalSpy class_changed(&canvas_, &PolygonCanvas::CurrentClassChanged);
+  SendKey(&canvas_, Qt::Key_Escape);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  EXPECT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(class_changed.count(), 0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, ClickSelectsAndClickOutsideDeselects)
+{
+  const segcore::SegmentId id = AddTriangle();
+  Click(&canvas_, QPointF(80, 30));
+  EXPECT_EQ(Selected(), id);
+  EXPECT_EQ(canvas_.GetSelectedPolygonIndex(), 0);
+  Click(&canvas_, QPointF(20, 80));  // below the diagonal: outside the triangle
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  EXPECT_EQ(canvas_.GetSelectedPolygonIndex(), -1);
+}
+
+TEST_F(PolygonCanvasInteractionTest, OverlappingPolygonsSelectExactlyOne)
+{
+  const segcore::SegmentId a = set_.AddSegment(0, {{10, 10}, {100, 10}, {100, 100}, {10, 100}});
+  const segcore::SegmentId b = set_.AddSegment(1, {{50, 50}, {150, 50}, {150, 150}, {50, 150}});
+
+  Click(&canvas_, QPointF(75, 75));  // inside both
+  EXPECT_TRUE(Selected() == a || Selected() == b);
+  int selected = 0;
+  for (const auto& seg : set_.GetSegments())
+    selected += seg.selected ? 1 : 0;
+  EXPECT_EQ(selected, 1);
+
+  Click(&canvas_, QPointF(130, 130));  // inside b only
+  EXPECT_EQ(Selected(), b);
+  Click(&canvas_, QPointF(20, 20));  // inside a only
+  EXPECT_EQ(Selected(), a);
+}
+
+TEST_F(PolygonCanvasInteractionTest, ClickSelectsAtSeveralZoomLevels)
+{
+  const segcore::SegmentId id = AddTriangle();
+  for (double zoom : {0.5, 1.25, 2.0, 4.0})
+  {
+    canvas_.SetZoom(zoom);
+    const QPointF inside = canvas_.GetViewTransform().ImageToView(QPointF(90, 12));
+    const QPointF outside = canvas_.GetViewTransform().ImageToView(QPointF(90, 8));
+    Click(&canvas_, inside);
+    EXPECT_EQ(Selected(), id) << "zoom " << zoom;
+    Click(&canvas_, outside);
+    EXPECT_EQ(Selected(), segcore::kInvalidSegmentId) << "zoom " << zoom;
+  }
+}
+
+TEST_F(PolygonCanvasInteractionTest, CurrentClassOnlyIgnoresOtherClassesWhenSelecting)
+{
+  AddTriangle(0);
+  canvas_.StartNewPolygon(1, Qt::magenta);
+  canvas_.SetDrawingMode(-1);  // choose the class without drawing
+  canvas_.SetCurrentClassOnly(true);
+  Click(&canvas_, QPointF(80, 30));
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+  canvas_.SetCurrentClassOnly(false);
+  Click(&canvas_, QPointF(80, 30));
+  EXPECT_NE(Selected(), segcore::kInvalidSegmentId);
+}
+
+TEST_F(PolygonCanvasInteractionTest, CtrlClickOnEdgeInsertsAndCtrlClickOnVertexDeletes)
+{
+  const segcore::SegmentId id = set_.AddSegment(0, {{10, 10}, {100, 10}, {100, 100}, {10, 100}});
+  set_.SelectSegment(id);
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+
+  Click(&canvas_, QPointF(55, 12), Qt::ControlModifier);
+  const std::vector<segcore::Point2D> inserted{
+      {10, 10}, {55, 12}, {100, 10}, {100, 100}, {10, 100}};
+  EXPECT_EQ(set_.GetSegment(id)->points, inserted);
+  EXPECT_EQ(changed.count(), 1);
+
+  Click(&canvas_, QPointF(101, 99), Qt::ControlModifier);
+  const std::vector<segcore::Point2D> deleted{{10, 10}, {55, 12}, {100, 10}, {10, 100}};
+  EXPECT_EQ(set_.GetSegment(id)->points, deleted);
+  EXPECT_EQ(changed.count(), 2);
+
+  canvas_.Undo();
+  EXPECT_EQ(set_.GetSegment(id)->points, inserted);
+}
+
+TEST_F(PolygonCanvasInteractionTest, DeleteKeyRemovesSelectedPolygonAndUndoRestoresIt)
+{
+  const segcore::SegmentId id = AddTriangle();
+  set_.SelectSegment(id);
+  SendKey(&canvas_, Qt::Key_Delete);
+  EXPECT_TRUE(set_.GetSegments().empty());
+  EXPECT_FALSE(canvas_.HasAnnotations());
+
+  SendKey(&canvas_, Qt::Key_Z, Qt::ControlModifier);
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_TRUE(canvas_.HasAnnotations());
+  EXPECT_TRUE(canvas_.CanRedo());
+
+  canvas_.Redo();
+  EXPECT_TRUE(set_.GetSegments().empty());
+  EXPECT_FALSE(canvas_.CanRedo());
+}
+
+TEST_F(PolygonCanvasInteractionTest, CopyPasteKeysDuplicateAndSelectPolygon)
+{
+  const segcore::SegmentId id = AddTriangle();
+  EXPECT_FALSE(canvas_.HasClipboard());
+  SendKey(&canvas_, Qt::Key_C, Qt::ControlModifier);
+  EXPECT_FALSE(canvas_.HasClipboard());  // nothing selected: nothing copied
+
+  set_.SelectSegment(id);
+  SendKey(&canvas_, Qt::Key_C, Qt::ControlModifier);
+  EXPECT_TRUE(canvas_.HasClipboard());
+  SendKey(&canvas_, Qt::Key_V, Qt::ControlModifier);
+  ASSERT_EQ(canvas_.GetAnnotationCount(), 2);
+  EXPECT_NE(Selected(), id);
+  EXPECT_EQ(set_.GetSegment(Selected())->points.size(), triangle_.size());
+}
+
+TEST_F(PolygonCanvasInteractionTest, UnhandledKeyChangesNothing)
+{
+  set_.SelectSegment(AddTriangle());
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  SendKey(&canvas_, Qt::Key_A);
+  EXPECT_EQ(changed.count(), 0);
+  EXPECT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_NE(Selected(), segcore::kInvalidSegmentId);
+}
+
+TEST_F(PolygonCanvasInteractionTest, ClearAllPolygonsEndsDrawingAndEmitsChange)
+{
+  AddTriangle();
+  canvas_.SetDrawingMode(0);
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  canvas_.ClearAllPolygons();
+  EXPECT_EQ(canvas_.GetAnnotationCount(), 0);
+  EXPECT_EQ(changed.count(), 1);
+  Click(&canvas_, QPointF(50, 50));
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+}
+
+TEST_F(PolygonCanvasInteractionTest, QueriesWithoutAnnotationSet)
+{
+  canvas_.SetAnnotationSet(nullptr);
+  EXPECT_FALSE(canvas_.HasAnnotations());
+  EXPECT_EQ(canvas_.GetAnnotationCount(), 0);
+  EXPECT_EQ(canvas_.GetSelectedPolygonIndex(), -1);
+  EXPECT_FALSE(canvas_.HasClipboard());
+  EXPECT_FALSE(canvas_.CanUndo());
+  EXPECT_FALSE(canvas_.CanRedo());
+  EXPECT_FALSE(canvas_.AddPolygonFromNormalized(
+      {QPointF(0.1, 0.1), QPointF(0.9, 0.1), QPointF(0.5, 0.9)}, 0));
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  canvas_.ClearCurrentPolygon();
+  canvas_.DeselectAll();
+  canvas_.CopySelectedPolygon();
+  canvas_.PastePolygon();
+  canvas_.DeleteSelectedPolygon();
+  canvas_.Undo();
+  canvas_.Redo();
+  EXPECT_EQ(changed.count(), 0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, LoadAnnotationsFromMissingFileKeepsPolygons)
+{
+  AddTriangle();
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  canvas_.LoadAnnotations(dir.filePath("missing.txt"), {});
+  EXPECT_EQ(canvas_.GetAnnotationCount(), 1);
+}
+
+// --- Painting per display mode ---
+
+TEST_F(PolygonCanvasInteractionTest, FillModeTintsPolygonInterior)
+{
+  AddTriangle();
+  const QPoint inside(80, 30);
+  EXPECT_EQ(Render(&canvas_).pixel(inside), kGray);
+
+  canvas_.SetFillPolygons(true);
+  canvas_.SetFillOpacity(0.5);
+  const QColor tinted = QColor(Render(&canvas_).pixel(inside));
+  EXPECT_GT(tinted.blue(), tinted.red());
+  EXPECT_EQ(Render(&canvas_).pixel(QPoint(20, 80)), kGray);  // outside stays untouched
+
+  // Opacity is clamped: above 1 paints the class colour itself
+  canvas_.SetFillOpacity(5.0);
+  EXPECT_DOUBLE_EQ(canvas_.GetFillOpacity(), 1.0);
+  EXPECT_EQ(Render(&canvas_).pixel(inside), QColor(Qt::blue).rgb());
+  canvas_.SetFillOpacity(-1.0);
+  EXPECT_DOUBLE_EQ(canvas_.GetFillOpacity(), 0.0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, OutlinesOnlyHidesVertexMarkersExceptOnSelected)
+{
+  const segcore::SegmentId id = AddTriangle();
+  // (8, 12) is inside the 5x5 marker of vertex (10, 10) and on none of the edges
+  const QPoint marker(8, 12);
+  EXPECT_NE(Render(&canvas_).pixel(marker), kGray);
+
+  canvas_.SetOutlinesOnly(true);
+  EXPECT_EQ(Render(&canvas_).pixel(marker), kGray);
+  EXPECT_NE(Render(&canvas_).pixel(QPoint(55, 10)), kGray);  // the outline is still drawn
+
+  set_.SelectSegment(id);
+  EXPECT_NE(Render(&canvas_).pixel(marker), kGray);
+}
+
+TEST_F(PolygonCanvasInteractionTest, SelectedPolygonIsDrawnWiderAndLighter)
+{
+  const segcore::SegmentId id = AddTriangle();
+  const QImage normal = Render(&canvas_);
+  set_.SelectSegment(id);
+  const QImage selected = Render(&canvas_);
+  // The top edge (y = 10) is two pixels wide when selected
+  int normal_rows = 0;
+  int selected_rows = 0;
+  for (int y = 7; y <= 13; ++y)
+  {
+    normal_rows += normal.pixel(55, y) != kGray ? 1 : 0;
+    selected_rows += selected.pixel(55, y) != kGray ? 1 : 0;
+  }
+  EXPECT_EQ(normal_rows, 1);
+  EXPECT_EQ(selected_rows, 2);
+  EXPECT_NE(normal.pixel(55, 10), selected.pixel(55, 10));
+}
+
+TEST_F(PolygonCanvasInteractionTest, HiddenPolygonsAreNotPaintedButPolygonBeingDrawnIs)
+{
+  AddTriangle();
+  canvas_.SetPolygonsHidden(true);
+  canvas_.SetDrawingMode(0);
+  Click(&canvas_, QPointF(150, 150));
+  Click(&canvas_, QPointF(190, 150));
+  const QImage image = Render(&canvas_);
+  EXPECT_EQ(image.pixel(55, 10), kGray);
+  EXPECT_NE(image.pixel(170, 150), kGray);
+}
+
+TEST_F(PolygonCanvasInteractionTest, DraggedVertexIsPaintedAtCursor)
+{
+  set_.SelectSegment(AddTriangle());
+  SendButton(&canvas_, QEvent::MouseButtonPress, QPointF(10, 10), Qt::LeftButton);
+  SendMove(&canvas_, QPointF(40, 70), Qt::NoModifier, Qt::LeftButton);
+
+  // Before the release the annotation is unchanged but the contour follows the cursor
+  EXPECT_EQ(set_.GetSegments()[0].points, triangle_);
+  const QImage image = Render(&canvas_);
+  EXPECT_NE(image.pixel(40, 70), kGray);
+  EXPECT_EQ(image.pixel(8, 12), kGray);
+
+  SendButton(&canvas_, QEvent::MouseButtonRelease, QPointF(40, 70), Qt::LeftButton);
+  EXPECT_EQ(set_.GetSegments()[0].points[0], (segcore::Point2D{40, 70}));
+}
+
+TEST_F(PolygonCanvasInteractionTest, EdgeMapOnlyShowsEdgesOnBlack)
+{
+  canvas_.setPixmap(StepPixmap());
+  canvas_.SetEdgeMapOnly(true);
+  const QImage image = Render(&canvas_);
+  EXPECT_EQ(image.pixel(50, 20), qRgb(0, 0, 0));  // white image area is blanked
+  EXPECT_GT(CountPixels(image, qRgb(255, 255, 255)), 0);
+  for (int x = 0; x < image.width(); ++x)
+    if (image.pixel(x, 20) == qRgb(255, 255, 255))
+      EXPECT_NEAR(x, 32, 2);
+
+  // Without edge map only, the snap overlay is drawn over the image
+  canvas_.SetEdgeMapOnly(false);
+  EXPECT_EQ(Render(&canvas_).pixel(50, 20), qRgb(255, 255, 255));
+  canvas_.SetSnapToEdges(true);
+  const QImage overlay = Render(&canvas_);
+  EXPECT_EQ(overlay.pixel(5, 20), qRgb(0, 0, 0));
+  EXPECT_EQ(overlay.pixel(50, 20), qRgb(255, 255, 255));
+}
+
+TEST_F(PolygonCanvasInteractionTest, EdgeComputationWithoutImageIsSkipped)
+{
+  PolygonCanvas empty;
+  empty.SetEdgeMapOnly(true);
+  empty.SetSnapToEdges(true);
+  empty.ComputeEdges();
+  EXPECT_FALSE(empty.grab().isNull());
+}
+
+// --- Vertex rings for modifier gestures ---
+
+TEST_F(PolygonCanvasInteractionTest, CtrlShowsDeleteRingOnVertexAndInsertRingsOnEdge)
+{
+  set_.SelectSegment(set_.AddSegment(0, {{20, 20}, {120, 20}, {120, 120}, {20, 120}}));
+  const QRgb kRed = qRgb(255, 0, 0);
+  const QRgb kGreen = qRgb(0, 200, 0);
+
+  SendMove(&canvas_, QPointF(121, 119), Qt::ControlModifier);
+  QImage image = Render(&canvas_);
+  EXPECT_GT(CountPixels(image, kRed), 0);
+  EXPECT_EQ(CountPixels(image, kGreen), 0);
+
+  SendMove(&canvas_, QPointF(70, 22), Qt::ControlModifier);
+  image = Render(&canvas_);
+  EXPECT_EQ(CountPixels(image, kRed), 0);
+  // Rings around both ends of the top edge
+  bool left = false;
+  bool right = false;
+  for (int y = 0; y < 40; ++y)
+    for (int x = 0; x < image.width(); ++x)
+      if (image.pixel(x, y) == kGreen)
+        (x < 70 ? left : right) = true;
+  EXPECT_TRUE(left);
+  EXPECT_TRUE(right);
+
+  // Releasing Ctrl (a move without it) clears the rings
+  SendMove(&canvas_, QPointF(70, 23));
+  image = Render(&canvas_);
+  EXPECT_EQ(CountPixels(image, kGreen), 0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, CtrlShowsNoDeleteRingOnMinimalPolygon)
+{
+  set_.SelectSegment(AddTriangle());
+  SendMove(&canvas_, QPointF(100, 100), Qt::ControlModifier);
+  const QImage image = Render(&canvas_);
+  EXPECT_EQ(CountPixels(image, qRgb(255, 0, 0)), 0);
+  EXPECT_EQ(CountPixels(image, qRgb(0, 200, 0)), 0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, CtrlShiftRingMarksNearestVertex)
+{
+  const QRgb kYellow = qRgb(255, 255, 0);
+  // No polygon to edit: no ring
+  SendMove(&canvas_, QPointF(95, 95), Qt::ControlModifier | Qt::ShiftModifier);
+  EXPECT_EQ(CountPixels(Render(&canvas_), kYellow), 0);
+
+  set_.SelectSegment(AddTriangle());
+  SendMove(&canvas_, QPointF(96, 95), Qt::ControlModifier | Qt::ShiftModifier);
+  QImage image = Render(&canvas_);
+  ASSERT_GT(CountPixels(image, kYellow), 0);
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      if (image.pixel(x, y) == kYellow)
+        EXPECT_LE(std::hypot(x - 100, y - 100), 10.0) << x << "," << y;
+
+  // Same for the polygon being drawn, which takes precedence over the selection
+  canvas_.SetDrawingMode(0);
+  Click(&canvas_, QPointF(150, 150));
+  Click(&canvas_, QPointF(190, 150));
+  SendMove(&canvas_, QPointF(188, 152), Qt::ControlModifier | Qt::ShiftModifier);
+  image = Render(&canvas_);
+  ASSERT_GT(CountPixels(image, kYellow), 0);
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      if (image.pixel(x, y) == kYellow)
+        EXPECT_LE(std::hypot(x - 190, y - 150), 10.0) << x << "," << y;
+}
+
+TEST_F(PolygonCanvasInteractionTest, LeavingCanvasClearsRings)
+{
+  set_.SelectSegment(set_.AddSegment(0, {{20, 20}, {120, 20}, {120, 120}, {20, 120}}));
+  SendMove(&canvas_, QPointF(121, 119), Qt::ControlModifier);
+  ASSERT_GT(CountPixels(Render(&canvas_), qRgb(255, 0, 0)), 0);
+  QEvent leave(QEvent::Leave);
+  QApplication::sendEvent(&canvas_, &leave);
+  EXPECT_EQ(CountPixels(Render(&canvas_), qRgb(255, 0, 0)), 0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, CtrlShiftReleasedWithoutKeysOnlyMovesVertex)
+{
+  // Polygon being drawn, nothing selected: a release handled as a plain click would add a point
+  // (drawing mode) or select the polygon under the cursor
+  canvas_.SetDrawingMode(0);
+  for (const auto& p : triangle_)
+    Click(&canvas_, QPointF(p.x, p.y));
+  ASSERT_EQ(Selected(), segcore::kInvalidSegmentId);
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+
+  // Pressed with Ctrl+Shift, released after both keys went up
+  SendButton(&canvas_, QEvent::MouseButtonPress, QPointF(97, 97), Qt::LeftButton,
+             Qt::ControlModifier | Qt::ShiftModifier);
+  SendButton(&canvas_, QEvent::MouseButtonRelease, QPointF(97, 97), Qt::LeftButton);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  const std::vector<segcore::Point2D> moved{{10, 10}, {100, 10}, {97, 97}};
+  EXPECT_EQ(set_.GetInProgress()->points, moved);
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_EQ(Selected(), segcore::kInvalidSegmentId);
+}
+
+TEST_F(PolygonCanvasInteractionTest, CtrlShiftClickTooFarReportsInsteadOfMoving)
+{
+  set_.SelectSegment(AddTriangle());
+  QSignalSpy messages(&canvas_, &PolygonCanvas::EdgeAssistMessage);
+  Click(&canvas_, QPointF(60, 180), Qt::ControlModifier | Qt::ShiftModifier);
+  EXPECT_EQ(set_.GetSegments()[0].points, triangle_);
+  ASSERT_EQ(messages.count(), 1);
+  EXPECT_TRUE(messages.last().at(0).toString().contains("no vertex close enough"));
+}
+
+// --- Zoom without a scroll area, artifacts ---
+
+TEST(PolygonCanvasZoomTest, FitToWindowUsesParentOrOwnSize)
+{
+  QWidget parent;
+  parent.resize(100, 50);
+  auto* child = new PolygonCanvas(&parent);
+  child->setPixmap(GrayPixmap(400, 400));
+  child->FitToWindow();
+  EXPECT_DOUBLE_EQ(child->GetZoom(), ViewTransform::FitScale(QSize(400, 400), QSize(100, 50)));
+
+  PolygonCanvas alone;
+  alone.FitToWindow();  // no image: nothing to fit
+  EXPECT_DOUBLE_EQ(alone.GetZoom(), 1.0);
+  alone.setPixmap(GrayPixmap(50, 50));
+  alone.SetZoom(4.0);
+  alone.FitToWindow();  // the canvas itself is 200x200 now
+  EXPECT_DOUBLE_EQ(alone.GetZoom(), ViewTransform::FitScale(QSize(50, 50), QSize(200, 200)));
+}
+
+TEST(PolygonCanvasZoomTest, WheelZoomOutAndWithoutImage)
+{
+  PolygonCanvas canvas;
+  SendWheel(&canvas, QPoint(5, 5), 120, Qt::ControlModifier);
+  EXPECT_DOUBLE_EQ(canvas.GetZoom(), 1.0);  // no image: ignored
+  canvas.setPixmap(GrayPixmap(100, 100));
+  SendWheel(&canvas, QPoint(50, 50), -120, Qt::ControlModifier);
+  EXPECT_DOUBLE_EQ(canvas.GetZoom(), 0.8);
+  SendWheel(&canvas, QPoint(50, 50), 0, Qt::ControlModifier);
+  EXPECT_DOUBLE_EQ(canvas.GetZoom(), 0.8);
+}
+
+TEST(PolygonCanvasArtifactTest, LoadArtifactShowsImageAndResetsDrag)
+{
+  PolygonCanvas canvas;
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  canvas.SetZoom(2.0);
+  segcore::Artifact artifact;
+  segcore::ImageArtifact image;
+  image.pixels = polyseg::Frame<segcore::Rgb24>(30, 20, segcore::Rgb24{10, 200, 30});
+  artifact.payload = image;
+  canvas.LoadArtifact(artifact);
+  EXPECT_EQ(canvas.GetOriginalImageSize(), QSize(30, 20));
+  EXPECT_EQ(canvas.size(), QSize(60, 40));
+  EXPECT_EQ(canvas.GetPixmap().toImage().pixel(5, 5), qRgb(10, 200, 30));
+
+  segcore::FloatArtifact data;
+  data.data = polyseg::Frame<float>(8, 6, 0.5f);
+  artifact.payload = data;
+  canvas.SetSnapToEdges(true);
+  canvas.SetLiveWireEnabled(true);
+  canvas.LoadArtifact(artifact);
+  EXPECT_EQ(canvas.GetOriginalImageSize(), QSize(8, 6));
+  EXPECT_TRUE(canvas.WaitForEdgeField());
+  canvas.SetAnnotationSet(nullptr);
+}
+
+TEST_F(PolygonCanvasLiveWireThrottleTest, PreviewIsPaintedAsGreenDashes)
+{
+  Move(QPoint(12, 16));
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  EXPECT_GT(CountPixels(Render(canvas_), qRgb(0, 255, 0)), 0);
 }
