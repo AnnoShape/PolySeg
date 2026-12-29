@@ -2,6 +2,7 @@
 
 #include <QCheckBox>
 #include <QDir>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -32,6 +33,7 @@ EnvironmentPage::EnvironmentPage(PluginWizard* wizard)
   setSubTitle(tr("Install the Python packages the plugin needs."));
 
   info_label_ = new QLabel(this);
+  info_label_->setObjectName("info_label_");
   info_label_->setWordWrap(true);
   skip_checkbox_ = new QCheckBox(tr("Skip: I will set up the Python environment myself"), this);
   skip_checkbox_->setObjectName("skip_checkbox_");
@@ -91,11 +93,20 @@ EnvironmentPage::EnvironmentPage(PluginWizard* wizard)
 void EnvironmentPage::initializePage()
 {
   const builtinplugins::Spec* spec = PluginSpec();
+  const QString plugin_dir =
+      spec != nullptr
+          ? QFileInfo(
+                QDir(wizard_->GetProjectDir()).filePath(builtinplugins::ProjectScriptPath(*spec)))
+                .absolutePath()
+          : wizard_->GetProjectDir();
   info_label_->setText(
       tr("PolySeg creates a Python virtual environment in %1 and installs %2 with pip. "
-         "This downloads PyTorch and other packages (several GB) and can take a long time.")
+         "This downloads PyTorch and other packages (several GB) and can take a long time.\n"
+         "Set Up copies the plugin script and requirements into %3 right away; they and the "
+         "environment stay in the project if you cancel the wizard afterwards.")
           .arg(QDir::toNativeSeparators(VenvPath()),
-               spec != nullptr ? builtinplugins::ProjectRequirementsPath(*spec) : QString()));
+               spec != nullptr ? builtinplugins::ProjectRequirementsPath(*spec) : QString(),
+               QDir::toNativeSeparators(plugin_dir)));
   ResetResults();
   SetStep(Step::kIdle);
 }
@@ -166,8 +177,7 @@ void EnvironmentPage::CancelSetup()
   status_label_->setText(tr("Cancelled."));
 }
 
-void EnvironmentPage::OnVenvCreated(bool success, const QString& venv_path,
-                                    const QString& error)
+void EnvironmentPage::OnVenvCreated(bool success, const QString& venv_path, const QString& error)
 {
   (void)venv_path;
   if (step_ != Step::kVenv)

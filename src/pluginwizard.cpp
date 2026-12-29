@@ -122,8 +122,8 @@ PluginConfig PluginWizard::BuildPluginConfig() const
   config.architecture = selected_architecture_;
   config.backbone = selected_backbone_;
   config.pretrained_model_id = selected_model_id_;
-  config.use_project_venv = selected_plugin_id_ == "custom" ? custom_plugin_config_.use_project_venv
-                                                             : use_project_venv_;
+  config.use_project_venv =
+      selected_plugin_id_ == "custom" ? custom_plugin_config_.use_project_venv : use_project_venv_;
 
   // Determine model source
   if (selected_model_id_.isEmpty() || selected_model_id_ == "scratch")

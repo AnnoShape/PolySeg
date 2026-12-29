@@ -24,7 +24,6 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
-#include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
@@ -1097,6 +1096,11 @@ TEST(PluginWizardTest, EnvironmentPageInstallsAndVerifiesTheEnvironment)
   {
     EXPECT_FALSE(Child<QCheckBox>(page, name)->isChecked()) << name;
   }
+  // Set Up writes into the project before the wizard is accepted; the page says so.
+  const QString info = Child<QLabel>(page, "info_label_")->text();
+  EXPECT_TRUE(info.contains(QDir::toNativeSeparators(project.filePath("plugin"))))
+      << info.toStdString();
+  EXPECT_TRUE(info.contains("cancel")) << info.toStdString();
 
   Child<QPushButton>(page, "setup_button_")->click();
   EXPECT_FALSE(page->isComplete());
