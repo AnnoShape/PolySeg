@@ -281,7 +281,8 @@ The suites (GoogleTest) cover the label store and parser, dataset export, segcor
 edgefit (temperature files, isotherms, livewire, statistics), the polygon canvas, the plugin
 manager and serve protocol, project configuration, settings tabs and dialogs.
 
-Code style, static analysis, the coverage ratchet and commit conventions are described in
+Code style (`tools/check_format.sh` checks the formatting of changed lines, as CI does), static
+analysis, the coverage ratchet and commit conventions are described in
 [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ### Running as root

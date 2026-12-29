@@ -6,11 +6,16 @@
 Automatically format code according to Google C++ Style Guide:
 
 ```bash
-# Format all C++ files in libs/ and src/
-find libs src -name "*.h" -o -name "*.cpp" | xargs clang-format -i --style=file
+# Check the C/C++ lines changed since the merge base with origin/master (as CI does)
+tools/check_format.sh
+# Reformat only the lines changed since origin/master
+git diff -U0 origin/master -- '*.cpp' '*.h' | clang-format-diff -p1 -i
 ```
 
-Configuration: `.clang-format`
+About half of the existing files predate `.clang-format`, so format changed lines only; do not
+reformat whole files in a feature merge request. New files are formatted in full.
+
+Configuration: `.clang-format`. CI (`format-check`) uses clang-format 18 from Ubuntu 24.04.
 
 ### clang-tidy
 Static analysis for code quality:
@@ -119,13 +124,26 @@ ctest -R segcore_unit_tests --output-on-failure
 ctest -VV
 ```
 
+### CI jobs
+
+`.gitlab-ci.yml` runs on merge requests, on `master` and on branch pushes without an open merge
+request:
+
+| Job | What it checks |
+|-----|----------------|
+| `build-linux` | Debug build with `-DENABLE_COVERAGE=ON`, all tests, lcov report, coverage ratchet |
+| `build-linux-release` | Release build (`-O2`, `NDEBUG`) with all tests |
+| `build-linux-no-tests` | Clone without the googletest submodule: clear configure error with tests on, application builds with `-DPOLYSEG_BUILD_TESTS=OFF` |
+| `format-check` | `tools/check_format.sh`: clang-format on the C/C++ lines changed since the merge request base (or the merge base with `master`); skipped when no C/C++ file changed |
+
 ### Coverage ratchet
 
-CI (`build-linux`) builds with `-DENABLE_COVERAGE=ON`, runs the `coverage` target and then
+`ENABLE_COVERAGE=ON` instruments every first-party library listed in `POLYSEG_COVERAGE_TARGETS`
+(CMakeLists.txt); a new library target is added to that list. CI (`build-linux`) builds with `-DENABLE_COVERAGE=ON`, runs the `coverage` target and then
 `tools/check_coverage.py`, which reads `build/coverage_project.info` and fails the job when line
 coverage is below a minimum in `tools/coverage-thresholds.txt`. The file holds one
 `<scope> <percent>` pair per line: `total` for all of `src/` and `libs/`, or a path prefix such
-as `libs/segcore/`. The failure message lists the actual and the required value of each scope.
+as `libs/segcore/` or `src/labelstore.` (the library's `.cpp` and `.h`). The failure message lists the actual and the required value of each scope.
 
 Check locally (requires lcov):
 
