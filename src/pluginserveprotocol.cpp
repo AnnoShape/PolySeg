@@ -26,8 +26,15 @@ void ParseReady(const QJsonObject& object, Message* message)
   else if (number == kNotInteger)
   {
     // A string "1" or a fraction: say why it is refused
-    const QString sent =
-        protocol.isString() ? "\"" + protocol.toString() + "\"" : protocol.toVariant().toString();
+    QString sent = protocol.toVariant().toString();
+    if (protocol.isString())
+    {
+      sent = "\"" + protocol.toString() + "\"";
+    }
+    else if (protocol.isNull())
+    {
+      sent = "null";
+    }
     message->protocol_text = sent + " (not an integer)";
   }
   else

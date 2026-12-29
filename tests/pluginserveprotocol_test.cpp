@@ -105,6 +105,51 @@ TEST(ServeProtocolTest, EncodesRequestsAsSingleLines)
   EXPECT_EQ(QJsonDocument::fromJson(shutdown).object().value("type").toString(), "shutdown");
 }
 
+TEST(ServeProtocolTest, EscapesSpecialCharactersInRequest)
+{
+  const QString id = "a\nb\"c\\d";
+  const QString image = "/data/line\nbreak \"quoted\" back\\slash.png";
+  const QByteArray detect = serveprotocol::DetectRequest(id, image, 1, 2);
+
+  ASSERT_TRUE(detect.endsWith('\n'));
+  EXPECT_EQ(detect.count('\n'), 1);
+  const QJsonObject object = QJsonDocument::fromJson(detect).object();
+  EXPECT_EQ(object.value("id").toString(), id);
+  EXPECT_EQ(object.value("image").toString(), image);
+}
+
+TEST(ServeProtocolTest, ReadyWithIntegralFractionOrNullProtocol)
+{
+  const serveprotocol::Message integral = Parse(R"({"type": "ready", "protocol": 1.0})");
+  const serveprotocol::Message null = Parse(R"({"type": "ready", "protocol": null})");
+
+  EXPECT_EQ(integral.protocol, 1);
+  EXPECT_EQ(null.protocol, -1);
+  EXPECT_EQ(null.protocol_text, "null (not an integer)");
+}
+
+TEST(ServeProtocolTest, ReadyIgnoresClassesThatAreNotAnArray)
+{
+  const serveprotocol::Message message =
+      Parse(R"({"type": "ready", "protocol": 1, "classes": "leg"})");
+
+  EXPECT_EQ(message.type, MessageType::kReady);
+  EXPECT_TRUE(message.classes.isEmpty());
+}
+
+TEST(ServeProtocolTest, ResultWithoutIdOrWithDetectionsObject)
+{
+  const serveprotocol::Message no_id =
+      Parse(R"({"type": "result", "status": "success", "detections": []})");
+  const serveprotocol::Message object_detections =
+      Parse(R"({"type": "result", "id": "4", "status": "success", "detections": {}})");
+
+  EXPECT_TRUE(no_id.result.id.isEmpty());
+  EXPECT_TRUE(no_id.result.success);
+  EXPECT_FALSE(object_detections.result.success);
+  EXPECT_EQ(object_detections.result.error, "Plugin result has no detections array");
+}
+
 TEST(LineSplitterTest, JoinsChunksIntoLines)
 {
   LineSplitter lines(100);
