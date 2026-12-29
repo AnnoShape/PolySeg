@@ -79,6 +79,9 @@
     <addaction name="actionOutlinesOnly"/>
     <addaction name="actionCurrentClassOnly"/>
     <addaction name="separator"/>
+    <addaction name="actionNextClass"/>
+    <addaction name="actionPreviousClass"/>
+    <addaction name="separator"/>
     <addaction name="actionSnapToEdges"/>
     <addaction name="actionEdgeMapOnly"/>
     <addaction name="separator"/>

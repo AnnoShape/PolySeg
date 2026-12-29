@@ -87,8 +87,7 @@ QList<Section> FixedSections()
         {"Ctrl+Shift+Click", "Move the nearest vertex here (drawn or selected polygon)"},
         {"Shift+Click / Shift+Drag", "Snap this vertex to the thermal edge (inverts the toggle)"}}},
       {"View (canvas)", {{"Ctrl+Wheel", "Zoom to cursor"}, {"Space+Drag / Middle Drag", "Pan"}}},
-      {"Classes",
-       {{"Tab / Shift+Tab", "Next / previous class"}, {"1-9", "Select class (first 9 classes)"}}},
+      {"Classes", {{"1-9", "Select class (first 9 classes)"}}},
   };
 }
 

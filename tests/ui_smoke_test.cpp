@@ -616,13 +616,10 @@ TEST(MainWindowActionsTest, EveryUiActionIsReachable)
   QSettings("PolySeg", "PolySeg").clear();
   MainWindow window(nullptr, false);
 
-  // Tab and Shift+Tab are handled in MainWindow::keyPressEvent; these two actions only hold
-  // the "Next Class"/"Previous Class" entries of the shortcut map.
-  const QStringList key_handled = {"actionNextClass", "actionPreviousClass"};
   int checked = 0;
   for (const QAction* action : window.findChildren<QAction*>())
   {
-    if (!action->objectName().startsWith("action") || key_handled.contains(action->objectName()))
+    if (!action->objectName().startsWith("action"))
       continue;
     ++checked;
     EXPECT_FALSE(action->associatedObjects().isEmpty())

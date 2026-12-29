@@ -915,8 +915,8 @@ nc: 3
 | SMP (`examples/plugins/smp_plugin.py`) | MIT | Segmentation Models PyTorch | Flexible experiments, in-app training |
 | Thermal M1/M2 (`examples/plugins/thermal/`) | external | Classical C++ thermogram segmentation | Lower limb on medical thermograms |
 
-The Plugin Wizard has built-in setups for SMP and Detectron2; fixes to the configuration it
-produces are under review. The manual configurations below work independently of the wizard.
+The Plugin Wizard has built-in setups for SMP and Detectron2. The manual configurations below
+work independently of the wizard.
 
 ### Detectron2
 
@@ -1085,7 +1085,7 @@ summary.
 | | `O` | Outlines only |
 | | `C` | Current class only |
 | | `Ctrl+E` / `Ctrl+Shift+E` | Snap to image edges / show edge map only |
-| Classes | `Tab` / `Shift+Tab` | Next / previous class |
+| Classes | `Tab` / `Shift+Tab` | Next / previous class (canvas focused) |
 | | `1`-`9` | Select class |
 | | `F2` | Class guideline |
 | AI | `Ctrl+D` | Auto-detect current image |
