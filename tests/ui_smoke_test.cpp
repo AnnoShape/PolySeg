@@ -35,18 +35,22 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QTest>
 #include <QTextEdit>
 
 #include <ostream>
 #include <stdexcept>
 
 #include "aimodelsettingstab.h"
+#include "aipluginmanager.h"
 #include "edgeassistdialogs.h"
 #include "importexportsettingstab.h"
 #include "mainwindow.h"
 #include "metadataimportsettingsdialog.h"
 #include "modelcomparisondialog.h"
 #include "modelregistrationdialog.h"
+#include "plugincommand.h"
+#include "pluginrunner.h"
 #include "pluginwizard.h"
 #include "projectconfig.h"
 #include "projectsettingstab.h"
@@ -840,6 +844,59 @@ TEST(PluginWizardTest, CustomPluginPath)
   EXPECT_EQ(config.model_source, "scratch");
 }
 
+namespace
+{
+
+bool IsAvailableInProject(const PluginConfig& plugin, const QString& project_dir)
+{
+  ProjectConfig project;
+  project.SetPluginConfig(plugin);
+  AIPluginManager manager;
+  manager.SetProjectConfig(&project);
+  manager.SetProjectDirectory(project_dir);
+  return manager.IsPluginAvailable();
+}
+
+}  // namespace
+
+TEST(PluginWizardTest, CustomPluginScriptMakesAnAvailablePlugin)
+{
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  QFile script(project.filePath("my_plugin.py"));
+  ASSERT_TRUE(script.open(QIODevice::WriteOnly));
+  script.close();
+
+  PluginWizard wizard(nullptr, project.path());
+  StartAfterWelcome(wizard);
+  Child<QRadioButton>(wizard.currentPage(), "custom_radio_")->click();
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_CustomPlugin);
+  Child<QLineEdit>(wizard.currentPage(), "command_edit_")->setText("python3");
+  Child<QLineEdit>(wizard.currentPage(), "script_edit_")->setText(" my_plugin.py ");
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_CustomConfiguration);
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Summary);
+
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_EQ(config.script_path, "my_plugin.py");
+  EXPECT_TRUE(IsAvailableInProject(config, project.path()));
+}
+
+TEST(PluginWizardTest, CustomPluginWithoutScriptIsAvailable)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetSelectedPluginId("custom");
+  CustomPluginConfig custom;
+  custom.command = "docker run --rm detector";
+  wizard.SetCustomPluginConfig(custom);
+
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_TRUE(config.script_path.isEmpty());
+  EXPECT_TRUE(IsAvailableInProject(config, "/tmp/project"));
+}
+
 TEST(PluginWizardTest, SmpPathNeedsNoDownload)
 {
   PluginWizard wizard(nullptr, "/tmp/project");
@@ -980,6 +1037,7 @@ TEST(DownloadPageTest, IncompleteUntilInitializedWithoutDownload)
 TEST(CustomConfigurationPageTest, RestoresSettingsFromWizard)
 {
   PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetSelectedPluginId("custom");
   wizard.SetDetectArgs("detect");
   wizard.SetTrainArgs("train");
   wizard.SetCustomSettings({{"alpha", "1"}});
@@ -999,6 +1057,64 @@ TEST(CustomConfigurationPageTest, RestoresSettingsFromWizard)
   // Without a command the test button reports an error instead of running.
   Child<QPushButton>(page, "test_button_")->click();
   EXPECT_TRUE(Child<QPlainTextEdit>(page, "test_output_")->toPlainText().contains("Error"));
+}
+
+namespace
+{
+
+class RecordingPluginRunner : public IPluginRunner
+{
+ public:
+  // Called on the page's worker thread; read only after the test finished.
+  PluginRunResult Run(const PluginRunRequest& request) override
+  {
+    requests.append(request);
+    PluginRunResult result;
+    result.started = true;
+    result.output = "usage: plugin [--help]";
+    return result;
+  }
+
+  QList<PluginRunRequest> requests;
+};
+
+}  // namespace
+
+TEST(CustomConfigurationPageTest, TestButtonRunsTheDetectInvocationWithHelp)
+{
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  PluginWizard wizard(nullptr, project.path());
+  wizard.SetSelectedPluginId("custom");
+  CustomPluginConfig custom;
+  custom.command = "python3 -u";
+  custom.interpreter = "envs/bin/python";
+  custom.script_path = "my plugin.py";
+  wizard.SetCustomPluginConfig(custom);
+
+  auto* page = qobject_cast<CustomConfigurationPage*>(wizard.page(Page_CustomConfiguration));
+  ASSERT_NE(page, nullptr);
+  auto runner = std::make_shared<RecordingPluginRunner>();
+  page->SetPluginRunner(runner);
+  page->initializePage();
+
+  auto* button = Child<QPushButton>(page, "test_button_");
+  button->click();
+  EXPECT_FALSE(button->isEnabled());  // runs in the background
+  ASSERT_TRUE(QTest::qWaitFor([button]() { return button->isEnabled(); }, 5000));
+
+  const plugincommand::Invocation expected = plugincommand::Build(
+      wizard.BuildPluginConfig(), QStringLiteral("--help"), {}, project.path());
+  ASSERT_TRUE(expected.IsValid());
+  ASSERT_EQ(runner->requests.size(), 1);
+  EXPECT_EQ(runner->requests.first().program, expected.program);
+  EXPECT_EQ(runner->requests.first().arguments, expected.arguments);
+  EXPECT_EQ(runner->requests.first().arguments.last(), "--help");
+  EXPECT_EQ(runner->requests.first().working_directory, project.path());
+
+  const QString output = Child<QPlainTextEdit>(page, "test_output_")->toPlainText();
+  EXPECT_TRUE(output.contains("usage: plugin"));
+  EXPECT_TRUE(output.contains("completed successfully"));
 }
 
 TEST(SummaryPageTest, ListsSelectedPlugin)

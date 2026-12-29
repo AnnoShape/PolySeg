@@ -66,6 +66,7 @@ struct CustomPluginConfig
   QString command;
   QString requirements_file;
   QString interpreter;  // Optional, e.g. /path/to/venv/bin/python (see plugincommand.h)
+  QString script_path;  // Optional; empty when the command runs the plugin itself
   QString name;
   bool use_project_venv = false;
 };
