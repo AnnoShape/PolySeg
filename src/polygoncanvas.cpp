@@ -1435,8 +1435,8 @@ void PolygonCanvas::ReportEdgeFieldSource()
     {
       colour_image_warned_ = true;
       emit EdgeAssistMessage(
-          "Edge assist off: colour image without a temperature file (grey levels of a palette "
-          "image are not temperatures)");
+          "Edge assist off: colour image without a temperature file (its grey levels are not "
+          "temperatures; put the matrix next to the image or in thermal/)");
     }
     return;
   }
