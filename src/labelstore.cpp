@@ -204,31 +204,48 @@ LabelStore::PromoteResult LabelStore::PromoteMetaToApproved(const QString& image
   if (!atomicfile::WriteFile(label_path, content, atomicfile::Mode::kBinary, error))
     return PromoteResult::kFailed;
 
-  RemoveMetaFiles(image);
+  RemoveMeta(image);
   return PromoteResult::kPromoted;
 }
 
-bool LabelStore::RemoveMetaFiles(const QString& image) const
+bool LabelStore::RemoveMeta(const QString& image, bool* removed, QString* error) const
 {
+  // The legacy path is looked up first: it is only used while it is unambiguous.
   const QString legacy_path = LegacyMetaPath(image);
-  const QString path = MetaPath(image);
-  bool existed = false;
-  if (QFile::exists(path))
-  {
-    QFile::remove(path);
-    existed = true;
-  }
+  QStringList paths{MetaPath(image)};
   if (!legacy_path.isEmpty())
+    paths.append(legacy_path);
+
+  bool any_removed = false;
+  QStringList failures;
+  for (const QString& path : paths)
   {
-    QFile::remove(legacy_path);
-    existed = true;
+    QFile file(path);
+    if (!file.exists())
+      continue;
+    if (file.remove())
+    {
+      any_removed = true;
+    }
+    else
+    {
+      failures.append(QString("Cannot remove %1: %2").arg(path, file.errorString()));
+    }
   }
-  return existed;
+  if (removed != nullptr)
+    *removed = any_removed;
+  if (failures.isEmpty())
+    return true;
+  if (error != nullptr)
+    *error = failures.join('\n');
+  return false;
 }
 
 bool LabelStore::DeleteMeta(const QString& image) const
 {
-  return RemoveMetaFiles(image);
+  const bool existed = QFile::exists(MetaPath(image)) || !LegacyMetaPath(image).isEmpty();
+  RemoveMeta(image);
+  return existed;
 }
 
 int LabelStore::FindNextUnreviewed(const QStringList& images, int current_index) const

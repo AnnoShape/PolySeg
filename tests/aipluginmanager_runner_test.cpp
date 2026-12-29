@@ -794,8 +794,8 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectFailuresKeepPreviousMeta)
       {"plugin error", Finished(R"({"success": false, "error": "CUDA out of memory"})")},
       {"plugin error without message", Finished(R"({"success": false})")},
       {"no detections array", Finished(R"({"success": true})")},
-      // Current behaviour: an empty result keeps the previous .meta.
-      {"no detections", Finished(kNoDetections)},
+      {"empty result with non-zero exit", Finished(kNoDetections, 2)},
+      {"empty result after crash", Finished(kNoDetections, 0, QProcess::CrashExit)},
   };
   for (const auto& c : cases)
   {
@@ -806,6 +806,79 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectFailuresKeepPreviousMeta)
   }
   EXPECT_EQ(runner_->requests.size(), static_cast<int>(std::size(cases)));
   EXPECT_TRUE(config_.GetClasses().isEmpty());
+}
+
+// A successful run that finds nothing replaces the detections of an older run.
+TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultRemovesPreviousMeta)
+{
+  const struct
+  {
+    const char* name;
+    const char* output;
+  } cases[] = {
+      {"no detections", kNoDetections},
+      {"no valid detections",
+       R"({"success": true, "detections": [{"class": "leg", "points": [[0.1, 0.2]]}]})"},
+  };
+  for (const auto& c : cases)
+  {
+    SCOPED_TRACE(c.name);
+    WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
+    runner_->result = Finished(c.output);
+    manager_.BatchDetectOnImage(image_path_);
+    EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+  }
+  EXPECT_TRUE(config_.GetClasses().isEmpty());
+}
+
+// A stale .meta that cannot be removed fails the image instead of counting as done.
+// Runs as root too: a directory in place of the .meta cannot be removed as a file.
+TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultFailsWhenMetaCannotBeRemoved)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  one_shot_->EmitResult(QJsonArray());
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_TRUE(QFileInfo(project_ + "/labels/img.meta").isDir());
+  QStringList messages;
+  for (const QList<QVariant>& args : status)
+    messages.append(args.first().toString());
+  EXPECT_TRUE(messages.join('\n').contains("Failed to remove stale AI detections"))
+      << messages.join('\n').toStdString();
+  EXPECT_TRUE(messages.join('\n').contains("img.meta")) << messages.join('\n').toStdString();
+  const QString report = WaitForBatchReport();
+  EXPECT_TRUE(report.contains("Failed: 1 images")) << report.toStdString();
+  EXPECT_TRUE(report.contains("Detections found: 0 images")) << report.toStdString();
+}
+
+// The empty result touches neither a missing .meta nor the approved label.
+TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultWithoutMetaIsFine)
+{
+  const QByteArray label = "0 0.1 0.1 0.5 0.1 0.5 0.5\n";
+  WriteFile("labels/img.txt", label);
+  runner_->result = Finished(kNoDetections);
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+  EXPECT_EQ(ReadFile("labels/img.txt"), label);
+}
+
+TEST_F(AIPluginManagerRunnerTest, BatchDetectResultReplacesPreviousMeta)
+{
+  WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
+  runner_->result = Finished(kOneDetection);
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(ReadFile("labels/img.meta"),
+            QByteArray("0 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n"));
 }
 
 TEST_F(AIPluginManagerRunnerTest, BatchDetectWritesFlatAndPairDetectionsAfterLogLines)
@@ -890,6 +963,30 @@ TEST_F(AIPluginManagerRunnerTest, RunBatchDetectProcessesUnapprovedImages)
   EXPECT_TRUE(report.contains("Detections found: 1 images"));
   EXPECT_TRUE(report.contains("Failed: 0 images"));
   EXPECT_TRUE(report.contains("Skipped (approved): 1 images"));
+}
+
+// Over the project the same rule applies: an image the plugin now finds empty
+// loses its old .meta, a failed image keeps it.
+TEST_F(AIPluginManagerRunnerTest, RunBatchDetectEmptyResultRemovesMetaAndErrorKeepsIt)
+{
+  const QByteArray previous = "1 0.5 0.5 0.6 0.6 0.7 0.5\n";
+  WriteFile("labels/img.meta", previous);
+  WriteFile("labels/img2.meta", previous);
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
+  const QStringList images{"img.png", "img2.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  one_shot_->EmitResult(QJsonArray());
+  one_shot_->EmitError("cannot read image");
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+  EXPECT_EQ(ReadFile("labels/img2.meta"), previous);
+  const QString report = WaitForBatchReport();
+  EXPECT_TRUE(report.contains("Detections found: 0 images")) << report.toStdString();
+  EXPECT_TRUE(report.contains("Failed: 1 images")) << report.toStdString();
 }
 
 // The one-shot session builds the same command as single image batch detection.

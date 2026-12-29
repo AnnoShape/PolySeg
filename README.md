@@ -728,7 +728,8 @@ AI detection -> .meta (pending review) -> .txt (approved)
 1. Configure the plugin once (**AI Tools > Plugin Wizard** or the AI / Model tab).
 2. **AI Tools > Batch Detect All** (`Ctrl+Shift+D`). Every image without an approved label is
    processed in the background; a non-modal progress window shows the current image and has a
-   Cancel button. Results are written to `.meta` files. Images are assigned to splits if splits
+   Cancel button. Results are written to `.meta` files; an image where the plugin now finds
+   nothing loses its old `.meta` (a failed run keeps it). Images are assigned to splits if splits
    are enabled.
 3. **AI Tools > Next Unreviewed** (`Ctrl+U`) opens the next image with pending detections.
 4. Check and edit the polygons, then decide:

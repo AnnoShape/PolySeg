@@ -516,6 +516,51 @@ TEST_F(LabelStoreTest, DeleteMetaReportsWhetherFileExisted)
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray("keep\n"));
 }
 
+TEST_F(LabelStoreTest, RemoveMetaReportsWhatWasRemoved)
+{
+  bool removed = true;
+  QString error;
+  EXPECT_TRUE(store_.RemoveMeta("img.png", &removed, &error));
+  EXPECT_FALSE(removed);
+
+  WriteFile("labels/img.meta", kLabelText);
+  EXPECT_TRUE(store_.RemoveMeta("img.png", &removed, &error));
+  EXPECT_TRUE(removed);
+  EXPECT_FALSE(Exists("labels/img.meta"));
+  EXPECT_TRUE(error.isEmpty());
+}
+
+TEST_F(LabelStoreTest, RemoveMetaFailureInReadOnlyDirectoryIsReported)
+{
+  WriteFile("labels/img.meta", kLabelText);
+  if (!MakeLabelsDirectoryReadOnly())
+    GTEST_SKIP() << "directory permissions not enforced";
+
+  bool removed = true;
+  QString error;
+  const bool ok = store_.RemoveMeta("img.png", &removed, &error);
+  const bool existed = store_.DeleteMeta("img.png");  // same outcome, old contract
+  RestoreLabelsDirectory();
+
+  EXPECT_FALSE(ok);
+  EXPECT_FALSE(removed);
+  EXPECT_TRUE(error.contains("img.meta")) << error.toStdString();
+  EXPECT_TRUE(existed);
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray(kLabelText));
+}
+
+// Runs as root too: a directory is never removed as a .meta file.
+TEST_F(LabelStoreTest, RemoveMetaFailureOnDirectoryIsReported)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
+  bool removed = true;
+  QString error;
+  EXPECT_FALSE(store_.RemoveMeta("img.png", &removed, &error));
+  EXPECT_FALSE(removed);
+  EXPECT_TRUE(error.contains("img.meta")) << error.toStdString();
+  EXPECT_TRUE(QFileInfo(project_ + "/labels/img.meta").isDir());
+}
+
 TEST_F(LabelStoreTest, FindNextUnreviewedSkipsApproved)
 {
   const QStringList images = {"a.png", "b.png", "c.png"};
