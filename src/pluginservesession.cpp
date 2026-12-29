@@ -71,9 +71,18 @@ void QProcessPluginServeSession::Start(const PluginServeStart& start)
   connect(process_, &QProcess::errorOccurred, this,
           [this](QProcess::ProcessError error)
           {
-            if (error == QProcess::FailedToStart && process_ != nullptr)
+            if (process_ == nullptr)
+            {
+              return;
+            }
+            if (error == QProcess::FailedToStart)
             {
               FailLater(process_, "Failed to start plugin: " + process_->errorString());
+            }
+            else if (error == QProcess::WriteError)
+            {
+              // E.g. the plugin closed its stdin: the request never arrives
+              FailLater(process_, "Failed to send request to plugin: " + process_->errorString());
             }
           });
 
@@ -96,7 +105,14 @@ QString QProcessPluginServeSession::Detect(const QString& image_path, int width,
     return QString();
   }
   const QString id = QString::number(next_id_++);
-  process_->write(serveprotocol::DetectRequest(id, image_path, width, height));
+  const QByteArray request = serveprotocol::DetectRequest(id, image_path, width, height);
+  if (process_->write(request) != request.size())
+  {
+    // Nothing usable was sent: refuse the request, the failure follows from the event loop
+    FailLater(process_, "Failed to send request to plugin: " + process_->errorString());
+    state_ = State::kStopped;
+    return QString();
+  }
   pending_id_ = id;
   state_ = State::kBusy;
   timeout_ms_ = timeout_ms;

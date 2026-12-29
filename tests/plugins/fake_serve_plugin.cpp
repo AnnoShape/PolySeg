@@ -18,6 +18,7 @@
 //   exit_after_result  on the first request waits until "<state_file>.go" exists, then answers
 //                      it and exits with code 0
 //   ignore_shutdown    records "shutdown" but keeps running until end of stdin
+//   close_stdin        closes its stdin after ready and never answers
 // The optional state file gets one line per event: "pid <pid>", "detect <image> <w>x<h>",
 // "shutdown" or "eof".
 
@@ -112,6 +113,11 @@ int main(int argc, char** argv)
                    {"protocol", mode == "bad_protocol" ? 2 : 1},
                    {"name", "fake"},
                    {"classes", QJsonArray{"leg"}}});
+  if (mode == "close_stdin")
+  {
+    close(STDIN_FILENO);
+    SleepForever();
+  }
 
   bool first_request = true;
   std::string line;

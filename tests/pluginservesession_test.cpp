@@ -307,6 +307,20 @@ TEST_F(PluginServeSessionTest, StopKillsPlugin)
   EXPECT_TRUE(probe_->failures.isEmpty());
 }
 
+// The request cannot be written (the plugin closed its stdin): a failure at once instead of waiting
+// for the request timeout.
+TEST_F(PluginServeSessionTest, FailsWhenRequestCannotBeSent)
+{
+  ASSERT_TRUE(StartAndWaitReady("close_stdin"));
+  session_->Detect("a.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_TRUE(probe_->failures[0].startsWith("Failed to send request to plugin"))
+      << probe_->failures[0].toStdString();
+  EXPECT_TRUE(probe_->results.isEmpty());
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
+}
+
 TEST_F(PluginServeSessionTest, StartsAgainAfterFailure)
 {
   session_->Start(FakeStart("bad_protocol"));

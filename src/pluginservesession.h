@@ -62,7 +62,8 @@ class IPluginServeSession : public QObject
   // Failed, never emitted from within Start itself.
   virtual void Start(const PluginServeStart& start) = 0;
   // Sends one detect request when the session is ready; returns its id, or an
-  // empty string (nothing sent) in any other state. Ends in Result (also for a
+  // empty string (nothing sent) in any other state or when writing the
+  // request fails (then Failed follows from the event loop). Ends in Result (also for a
   // per-image error reported by the plugin) or Failed (no result within
   // `timeout_ms`, process died, protocol error), never emitted from within
   // Detect itself.
