@@ -218,6 +218,27 @@ class MainWindowNavigationTest : public ::testing::Test
     set->AddPoint(id, {10, 8});
   }
 
+  // Runs `action`, confirms every message box it opens and returns "<title>: <text>" of each.
+  template <typename Action>
+  QStringList RecordMessageBoxes(Action action)
+  {
+    QStringList boxes;
+    QTimer driver;
+    driver.setInterval(10);
+    QObject::connect(&driver, &QTimer::timeout,
+                     [&]()
+                     {
+                       auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                       if (box == nullptr) return;
+                       boxes << box->windowTitle() + ": " + box->text();
+                       box->done(QMessageBox::Ok);
+                     });
+    driver.start();
+    action();
+    driver.stop();
+    return boxes;
+  }
+
   QTemporaryDir root_;
   QString dir_;
   std::unique_ptr<MainWindow> window_;
@@ -809,4 +830,62 @@ TEST_F(MainWindowNavigationTest, DefaultImportPathsAddSameNamedFilesFromTwoFolde
   EXPECT_EQ(ReadFile(dir_ + "/thermal/" + full_t2 + ".txt"), ReadFile(t2));
   const QString again = ImportData({t1, t2}, false);
   EXPECT_TRUE(again.contains("Skipped: 2")) << again.toStdString();
+}
+
+// Images that differ only in extension or case would share labels/<stem>.txt (PS-905): Add
+// Images refuses them and says why, also within one batch.
+TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)
+{
+  const QString png = ImportImage("x.png");
+  const QString jpg = ImportImage("x.jpg");
+  const QString upper = ImportImage("A.png");
+  ASSERT_FALSE(png.isEmpty() || jpg.isEmpty() || upper.isEmpty());
+
+  const QStringList boxes =
+      RecordMessageBoxes([&]() { window_->AddImageFiles({png, jpg, upper}); });
+  ASSERT_EQ(boxes.size(), 1);
+  EXPECT_TRUE(boxes[0].startsWith("Add Images Complete: Images added: 1"))
+      << boxes[0].toStdString();
+  EXPECT_TRUE(boxes[0].contains("x.jpg (label file of x.png)")) << boxes[0].toStdString();
+  EXPECT_TRUE(boxes[0].contains("A.png (label file of a.png)")) << boxes[0].toStdString();
+  EXPECT_EQ(window_->ImageList(), (QStringList{"a.png", "b.png", "c.png", "x.png"}));
+  EXPECT_FALSE(QFile::exists(dir_ + "/images/x.jpg"));
+  EXPECT_FALSE(QFile::exists(dir_ + "/images/A.png"));
+}
+
+// A project that already holds such images warns on open, once per change, and never writes
+// the shared label file (PS-905).
+TEST_F(MainWindowNavigationTest, ExistingSharedLabelFileWarnsAndBlocksSave)
+{
+  QImage image(20, 10, QImage::Format_RGB32);
+  image.fill(Qt::gray);
+  ASSERT_TRUE(image.save(dir_ + "/images/a.jpg", "JPG"));
+
+  const QStringList open_boxes = RecordMessageBoxes([&]() { OpenWindow(dir_ + "/Nav.polyseg"); });
+  ASSERT_EQ(open_boxes.size(), 1);
+  EXPECT_TRUE(open_boxes[0].startsWith("Images Share Label Files:")) << open_boxes[0].toStdString();
+  EXPECT_TRUE(open_boxes[0].contains("a.jpg, a.png")) << open_boxes[0].toStdString();
+  ASSERT_EQ(window_->ImageList(), (QStringList{"a.jpg", "a.png", "b.png", "c.png"}));
+
+  // A rescan with the same groups does not warn again
+  EXPECT_EQ(RecordMessageBoxes([&]() { window_->AddImageFiles({}); }).size(), 1);
+
+  ASSERT_EQ(Current(), "a.jpg");
+  const QStringList save_boxes = RecordMessageBoxes([&]() { window_->Save(); });
+  ASSERT_EQ(save_boxes.size(), 1);
+  EXPECT_TRUE(save_boxes[0].startsWith("Save Failed:")) << save_boxes[0].toStdString();
+  EXPECT_TRUE(save_boxes[0].contains("a.jpg shares the label file labels/a.txt with a.png"))
+      << save_boxes[0].toStdString();
+  EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
+  Press(Qt::Key_Right);
+  ASSERT_EQ(Current(), "a.png");
+  EXPECT_EQ(RecordMessageBoxes([&]() { window_->Save(); }).size(), 1);
+  EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
+
+  // Removing one image of the group lifts the block
+  ASSERT_TRUE(QFile::remove(dir_ + "/images/a.jpg"));
+  EXPECT_EQ(RecordMessageBoxes([&]() { window_->AddImageFiles({}); }).size(), 1);
+  const QStringList saved = RecordMessageBoxes([&]() { window_->Save(); });
+  ASSERT_EQ(saved.size(), 1);
+  EXPECT_TRUE(saved[0].startsWith("Success:")) << saved[0].toStdString();
 }

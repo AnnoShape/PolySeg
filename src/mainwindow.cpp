@@ -622,6 +622,10 @@ void MainWindow::AddImageFiles(const QStringList& files)
   int copied = 0;
   int skipped = 0;
   QStringList failed;
+  // Images that would share a label file with another project image (PS-905)
+  QStringList stem_conflicts;
+  QStringList project_images =
+      imageextensions::ListImageFiles(images_dir, project_config_.GetImageExtensions());
 
   for (const QString& source_path : files)
   {
@@ -689,6 +693,13 @@ void MainWindow::AddImageFiles(const QStringList& files)
       continue;
     }
 
+    const QString stem_owner = LabelStore::FindLabelStemOwner(prefixed_filename, project_images);
+    if (!stem_owner.isEmpty())
+    {
+      stem_conflicts.append(QString("%1 (label file of %2)").arg(prefixed_filename, stem_owner));
+      continue;
+    }
+
     // Copy file
     if (QFile::copy(source_path, dest_path))
     {
@@ -720,6 +731,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
       }
 
       copied++;
+      project_images.append(prefixed_filename);
     }
     else
     {
@@ -740,6 +752,12 @@ void MainWindow::AddImageFiles(const QStringList& files)
   if (skipped > 0)
   {
     message += QString("Skipped (already exist): %1\n").arg(skipped);
+  }
+  if (!stem_conflicts.isEmpty())
+  {
+    message += QString("\nSkipped, the label file name is already used by another image "
+                       "(same name, other extension or case):\n%1\n")
+                   .arg(stem_conflicts.join("\n"));
   }
   if (!failed.isEmpty())
   {
@@ -1033,6 +1051,13 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   if (label_reload_pending_)
   {
     last_save_error_ = "The label file is being reloaded from disk.";
+    return false;
+  }
+  if (label_stem_collision_images_.contains(QFileInfo(current_image_path_).fileName()))
+  {
+    // Writing would overwrite the labels of the other image with this image's polygons
+    last_save_error_ = LabelStemCollisionSaveError(current_image_path_);
+    statusBar()->showMessage("Annotations not saved: " + last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
 
@@ -1755,6 +1780,7 @@ void MainWindow::ScanProjectImages()
     current_image_index_ = image_list_.indexOf(QFileInfo(current_image_path_).fileName());
   }
   project_config_.SetTotalImages(image_list_.size());
+  UpdateLabelStemCollisions();
 
   // Count labeled images and build list
   const QStringList labeled_images = Labels().LabeledImages(image_list_);
@@ -1784,6 +1810,36 @@ void MainWindow::ScanProjectImages()
 
   image_list_model_->SetImages(image_list_);
   image_list_dock_->SetCurrentImage(current_image_index_);
+}
+
+void MainWindow::UpdateLabelStemCollisions()
+{
+  const QList<QStringList> groups = LabelStore::FindLabelStemCollisions(image_list_);
+  label_stem_collision_images_.clear();
+  for (const QStringList& group : groups)
+  {
+    for (const QString& image : group) label_stem_collision_images_.insert(image);
+  }
+  // Warn once per change, not on every rescan of the same project state
+  if (groups == warned_label_stem_collisions_) return;
+  warned_label_stem_collisions_ = groups;
+  if (groups.isEmpty()) return;
+
+  QStringList lines;
+  for (const QStringList& group : groups) lines << group.join(", ");
+  spdlog::warn("Images sharing a label file: {}", lines.join("; ").toStdString());
+  QMessageBox::warning(this, "Images Share Label Files",
+                       "These images differ only in extension or case and would share one label "
+                       "file:\n\n" + lines.join("\n") +
+                           "\n\nLabels of these images are not saved. Rename or remove all "
+                           "but one image of each group in images/ and rescan the project.");
+}
+
+QString MainWindow::LabelStemCollisionSaveError(const QString& image) const
+{
+  const QString owner = LabelStore::FindLabelStemOwner(image, image_list_);
+  return QString("%1 shares the label file %2 with %3. Rename or remove one of the images.")
+      .arg(QFileInfo(image).fileName(), Labels().RelativeLabelPath(image), owner);
 }
 
 void MainWindow::ReplaceImageMissingFromList()

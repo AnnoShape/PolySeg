@@ -786,3 +786,37 @@ TEST_F(LabelStoreTest, ExistingLabelFilesOfUntouchedImageIsEmpty)
   WriteFile("labels/other.txt", kLabelText);
   EXPECT_TRUE(store_.ExistingLabelFiles(store_.ImagePath("img.png")).isEmpty());
 }
+
+TEST(LabelStoreStemTest, KeyIgnoresExtensionAndCase)
+{
+  EXPECT_EQ(LabelStore::LabelStemKey("x.png"), LabelStore::LabelStemKey("x.jpg"));
+  EXPECT_EQ(LabelStore::LabelStemKey("X.PNG"), LabelStore::LabelStemKey("x.png"));
+  EXPECT_EQ(LabelStore::LabelStemKey("a.b.png"), "a.b");
+  EXPECT_NE(LabelStore::LabelStemKey("a.b.png"), LabelStore::LabelStemKey("a.png"));
+}
+
+TEST(LabelStoreStemTest, FindsCollisionsByExtensionAndCase)
+{
+  const QStringList images{"a.png", "x.jpg", "b.png", "X.PNG", "x.png", "a.b.png", "B.bmp"};
+  const QList<QStringList> groups = LabelStore::FindLabelStemCollisions(images);
+  ASSERT_EQ(groups.size(), 2);
+  EXPECT_EQ(groups[0], (QStringList{"x.jpg", "X.PNG", "x.png"}));
+  EXPECT_EQ(groups[1], (QStringList{"b.png", "B.bmp"}));
+}
+
+TEST(LabelStoreStemTest, NoCollisionsForDistinctStems)
+{
+  EXPECT_TRUE(LabelStore::FindLabelStemCollisions({"a.png", "a.b.png", "b.jpg"}).isEmpty());
+  EXPECT_TRUE(LabelStore::FindLabelStemCollisions({}).isEmpty());
+}
+
+TEST(LabelStoreStemTest, OwnerIsAnotherImageWithTheSameStem)
+{
+  const QStringList images{"a.png", "x.png"};
+  EXPECT_EQ(LabelStore::FindLabelStemOwner("x.jpg", images), "x.png");
+  EXPECT_EQ(LabelStore::FindLabelStemOwner("X.JPG", images), "x.png");
+  // The image itself and full paths: only the file name counts
+  EXPECT_TRUE(LabelStore::FindLabelStemOwner("x.png", images).isEmpty());
+  EXPECT_TRUE(LabelStore::FindLabelStemOwner("/p/images/x.png", images).isEmpty());
+  EXPECT_TRUE(LabelStore::FindLabelStemOwner("b.png", images).isEmpty());
+}

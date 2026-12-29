@@ -6,6 +6,7 @@
 #include <segcore/project.h>
 
 #include <QMainWindow>
+#include <QSet>
 
 #include <optional>
 
@@ -236,6 +237,11 @@ class MainWindow : public QMainWindow
   void FlushTemperatureStatsCsv();
   void UpdateWindowTitle();
   void ScanProjectImages();
+  // Recomputes label_stem_collision_images_ from image_list_; a warning box lists the groups
+  // whenever they differ from the last warning (also on project open).
+  void UpdateLabelStemCollisions();
+  // Reason shown when the labels of `image` are not saved because of a stem collision.
+  QString LabelStemCollisionSaveError(const QString& image) const;
   // After a rescan that dropped the shown image from image_list_ (a changed extension list):
   // shows the first image of the list, or clears the canvas when the list is empty, so an
   // image is never on screen without a valid current_image_index_.
@@ -326,6 +332,10 @@ class MainWindow : public QMainWindow
   // Save errors stay visible longer than the usual 3 s status messages.
   static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;
+  // Images of image_list_ that share a label file with another image (PS-905); their labels are
+  // never saved. Filled by ScanProjectImages, which warns when the groups change.
+  QSet<QString> label_stem_collision_images_;
+  QList<QStringList> warned_label_stem_collisions_;
   int current_image_index_;
   ProjectConfig project_config_;
   int current_class_id_;
