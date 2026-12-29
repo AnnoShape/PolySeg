@@ -366,7 +366,6 @@ void AIPluginManager::ApplyDetections(const QJsonArray& detections, bool modal)
     QJsonObject det = det_val.toObject();
 
     QString class_name = det["class"].toString();
-    int external_class_id = det["class_id"].toInt(-1);
     double confidence = det["confidence"].toDouble(0.0);
     // Normalized points as reported by the plugin (flat array or array of pairs), validated
     // before a class is looked up or created, so a dropped detection leaves no new class behind
@@ -381,68 +380,25 @@ void AIPluginManager::ApplyDetections(const QJsonArray& detections, bool modal)
       continue;
     }
 
-    // Find or create class
-    int class_id = -1;
-    QString resolved_class_name;
-
-    // First try to match by class name
-    if (!class_name.isEmpty())
+    const DetectionClass resolved =
+        ResolveDetectionClass(*project_config_, class_name, det["class_id"].toInt(-1));
+    if (resolved.created)
     {
-      for (const auto& cls : project_config_->GetClasses())
-      {
-        if (cls.name == class_name)
-        {
-          class_id = cls.id;
-          resolved_class_name = cls.name;
-          break;
-        }
-      }
-    }
-
-    // No match by name: class_id is a project class id, as in label files and exported
-    // datasets (not a list position); an unknown id is auto-created below
-    if (class_id == -1 && external_class_id >= 0)
-    {
-      if (const ProjectClass* cls =
-              FindClassById(project_config_->GetClasses(), external_class_id))
-      {
-        class_id = cls->id;
-        resolved_class_name = cls->name;
-        spdlog::info("Mapped external class_id {} to project class: {}", external_class_id,
-                     cls->name.toStdString());
-      }
-    }
-
-    if (class_id == -1)
-    {
-      // Auto-create class with random color
-      QString new_class_name =
-          class_name.isEmpty()
-              ? QString("Class_%1")
-                    .arg(external_class_id >= 0 ? external_class_id
-                                                : project_config_->GetClasses().size())
-              : class_name;
-
-      QColor color =
-          QColor::fromHsv((project_config_->GetClasses().size() * 137) % 360, 200, 200);
-      project_config_->AddClass(new_class_name, color);
-      class_id = project_config_->GetClasses().last().id;
-      resolved_class_name = new_class_name;
       emit ClassesUpdated();
-      spdlog::info("Auto-created class: {}", new_class_name.toStdString());
+      spdlog::info("Auto-created class: {}", resolved.name.toStdString());
     }
 
     // The canvas scales the points to the image without rounding, clamps them to [0, 1] and
     // drops non-finite ones
-    if (canvas_->AddPolygonFromNormalized(polygon_points, class_id))
+    if (canvas_->AddPolygonFromNormalized(polygon_points, resolved.id))
     {
       added++;
 
       // Collect detection info for summary (points added, without the dropped non-finite ones)
       QString detail = QString("  #%1: class=\"%2\" (id=%3), confidence=%4%, points=%5")
                            .arg(added)
-                           .arg(resolved_class_name)
-                           .arg(external_class_id)
+                           .arg(resolved.name)
+                           .arg(resolved.id)
                            .arg(confidence * 100.0, 0, 'f', 1)
                            .arg(valid_points);
       detection_details.append(detail);
@@ -1102,29 +1058,15 @@ bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJson
       continue;
     }
 
-    // Find or create class
-    int class_id = -1;
-    for (const auto& cls : project_config_->GetClasses())
+    const DetectionClass resolved =
+        ResolveDetectionClass(*project_config_, class_name, det["class_id"].toInt(-1));
+    if (resolved.created)
     {
-      if (cls.name == class_name)
-      {
-        class_id = cls.id;
-        break;
-      }
-    }
-
-    if (class_id == -1)
-    {
-      // Auto-create class
-      QColor color =
-          QColor::fromHsv((project_config_->GetClasses().size() * 137) % 360, 200, 200);
-      project_config_->AddClass(class_name, color);
-      class_id = project_config_->GetClasses().last().id;
       emit ClassesUpdated();
     }
 
     segcore::Segment segment;
-    segment.class_id = class_id;
+    segment.class_id = resolved.id;
     segment.points = points;
     segments.push_back(std::move(segment));
   }

@@ -51,3 +51,37 @@ QString ClassPositionText(const QVector<ProjectClass>& classes, int class_id)
     return QString();
   return QString("%1 [%2/%3]").arg(classes[position].name).arg(position + 1).arg(classes.size());
 }
+
+namespace
+{
+
+const ProjectClass* FindClassByName(const QVector<ProjectClass>& classes, const QString& name)
+{
+  for (const ProjectClass& cls : classes)
+  {
+    if (cls.name == name)
+      return &cls;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+DetectionClass ResolveDetectionClass(ProjectConfig& config, const QString& name, int class_id)
+{
+  const QVector<ProjectClass>& classes = config.GetClasses();
+  if (name.isEmpty() && class_id >= 0)
+  {
+    if (const ProjectClass* cls = FindClassById(classes, class_id))
+      return {cls->id, cls->name, false};
+  }
+  const QString class_name = !name.isEmpty()  ? name
+                             : class_id >= 0 ? QString("Class_%1").arg(class_id)
+                                             : QString("Unnamed");
+  if (const ProjectClass* cls = FindClassByName(classes, class_name))
+    return {cls->id, cls->name, false};
+
+  const QColor color = QColor::fromHsv((classes.size() * 137) % 360, 200, 200);
+  config.AddClass(class_name, color);
+  return {config.GetClasses().last().id, class_name, true};
+}

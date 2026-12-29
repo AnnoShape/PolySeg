@@ -30,4 +30,20 @@ QStringList ClassNamesById(const QVector<ProjectClass>& classes);
 // "<name> [k/n]" with the 1-based list position k, or empty if no class has `class_id`.
 QString ClassPositionText(const QVector<ProjectClass>& classes, int class_id);
 
+// Project class of one plugin detection (auto-detect and batch detect).
+struct DetectionClass
+{
+  int id = -1;
+  QString name;
+  bool created = false;  // the class was added to the project
+};
+
+// The single rule both detection paths use:
+// - a non-empty `name` is the class: the project class with exactly that name, created if
+//   missing; `class_id` is then ignored, so a named detection is never relabelled;
+// - without a name, `class_id` (when >= 0) is a project class id (ProjectClass::id);
+// - without a name and with an unknown or missing id, the class is named "Class_<id>", or
+//   "Unnamed" without an id, and is found by that name or created.
+DetectionClass ResolveDetectionClass(ProjectConfig& config, const QString& name, int class_id);
+
 #endif  // CLASSLOOKUP_H
