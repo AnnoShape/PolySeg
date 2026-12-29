@@ -60,6 +60,7 @@
     <addaction name="separator"/>
     <addaction name="actionAddImages"/>
     <addaction name="actionImportDataAsImage"/>
+    <addaction name="actionRemoveImage"/>
     <addaction name="separator"/>
     <addaction name="actionSave"/>
     <addaction name="actionExportDataset"/>
@@ -183,6 +184,14 @@
    </property>
    <property name="toolTip">
     <string>Import numerical data file as grayscale image</string>
+   </property>
+  </action>
+  <action name="actionRemoveImage">
+   <property name="text">
+    <string>Remove Image from Project...</string>
+   </property>
+   <property name="toolTip">
+    <string>Move the current image and its annotation files to the project trash folder</string>
    </property>
   </action>
   <action name="actionSave">

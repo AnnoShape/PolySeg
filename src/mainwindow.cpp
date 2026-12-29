@@ -59,6 +59,7 @@
 #include "imageextensions.h"
 #include "imagenavigator.h"
 #include "importedimagename.h"
+#include "imageremoval.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
@@ -175,6 +176,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionImportDataAsImage, &QAction::triggered, this, &MainWindow::ImportDataAsImage);
   connect(ui->actionSave, &QAction::triggered, this, &MainWindow::Save);
   connect(ui->actionExportDataset, &QAction::triggered, this, &MainWindow::ExportDataset);
+  connect(ui->actionRemoveImage, &QAction::triggered, this,
+          &MainWindow::RemoveCurrentImageFromProject);
   connect(ui->actionExit, &QAction::triggered, this, &QMainWindow::close);
 
   connect(ui->actionZoomIn, &QAction::triggered, this, &MainWindow::Increase);
@@ -1618,6 +1621,89 @@ void MainWindow::ClearShownImage()
   current_image_path_.clear();
   current_image_index_ = -1;
   ui->label->update();
+}
+
+void MainWindow::RemoveCurrentImageFromProject()
+{
+  if (project_directory_.isEmpty() || current_image_index_ < 0 ||
+      current_image_index_ >= image_list_.size())
+  {
+    QMessageBox::warning(this, "No Image", "Please open an image of a project first.");
+    return;
+  }
+  if (ai_plugin_manager_->IsBatchRunning())
+  {
+    QMessageBox::warning(this, "Remove Image from Project",
+                         "Detection is running on the project images. Wait for it to finish or "
+                         "cancel it first.");
+    return;
+  }
+
+  const QString image_file = image_list_[current_image_index_];
+  const LabelStore labels = Labels();
+  const QDir project(project_directory_);
+  QStringList names;
+  for (const QString& path : imageremoval::RelatedFiles(labels, image_file))
+  {
+    names << "    " + project.relativeFilePath(path);
+  }
+  QString question = QString("Remove %1 from the project?\n\nThese files move to a new folder in "
+                             "%2/ of the project; moving them back restores the image:\n%3\n")
+                         .arg(image_file, imageremoval::kTrashDirectory, names.join('\n'));
+  const QString split = project_config_.GetImageSplit(image_file);
+  if (!split.isEmpty()) question += QString("\nIts split assignment (%1) is removed.").arg(split);
+  const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet();
+  if (set != nullptr && set->GetInProgress() != nullptr)
+    question += "\nThe polygon being drawn is discarded.";
+  question += "\nUndo history of this image is discarded.";
+  const QMessageBox::StandardButton answer =
+      QMessageBox::question(this, "Remove Image from Project", question,
+                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  if (answer != QMessageBox::Yes) return;
+
+  // The deferred statistics CSV of the image must not be written once its
+  // files are in the trash; it is kept only if the image stays.
+  const std::optional<PendingStatsCsv> pending_stats_csv = pending_stats_csv_;
+  pending_stats_csv_.reset();
+  const QString removed_path = current_image_path_;
+  const int removed_index = current_image_index_;
+  const imageremoval::RemovalResult result = imageremoval::MoveImageToTrash(
+      labels, image_file, QDateTime::currentDateTime(), &project_config_);
+  if (!result.ok)
+  {
+    pending_stats_csv_ = pending_stats_csv;
+    QMessageBox::critical(this, "Remove Image from Project",
+                          "The image was not removed.\n\n" + result.error);
+    return;
+  }
+  spdlog::info("Removed {} from the project: {} file(s) moved to {}", image_file.toStdString(),
+               result.moved_files.size(), result.trash_directory.toStdString());
+
+  // The rescan drops the image from image_list_ (and the plugin manager's list)
+  // and updates the image counts saved below.
+  ScanProjectImages();
+  const int next_index = imageremoval::IndexAfterRemoval(removed_index, image_list_.size());
+  if (next_index >= 0) LoadImageAtIndex(next_index);
+  // No image left, or the next one failed to load: nothing of the removed
+  // image may stay on screen, where an edit would write its label again.
+  if (current_image_path_ == removed_path) ClearShownImage();
+  UpdateWindowTitle();
+  UpdateStatusBar();
+
+  const QString trash = project.relativeFilePath(result.trash_directory);
+  if (!SaveProjectConfig())
+  {
+    QMessageBox::critical(this, "Save Failed",
+                          QString("The image was moved to %1, but the project file could not be "
+                                  "saved.\n\n%2")
+                              .arg(trash, last_save_error_));
+    return;
+  }
+  statusBar()->showMessage(QString("%1 removed; %2 file(s) moved to %3")
+                               .arg(image_file)
+                               .arg(result.moved_files.size())
+                               .arg(trash),
+                           kSaveErrorTimeoutMs);
 }
 
 // ============================================================================
