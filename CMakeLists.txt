@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
+# Single source of the application version: bump it here to cut a release
+# (README, "Cutting a release"); polyseg_version.h is generated from it.
 project(PolySeg
-    VERSION 1.0
+    VERSION 1.0.0
     DESCRIPTION "Secure offline polygon annotation tool for instance segmentation datasets"
     LANGUAGES CXX
 )
@@ -10,6 +12,7 @@ project(PolySeg
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
 
 option(POLYSEG_BUILD_TESTS "Build the unit tests (needs the external/googletest submodule)" ON)
 
@@ -260,6 +263,45 @@ else()
     FetchContent_MakeAvailable(spdlog)
 endif()
 
+# Version header generated from project(VERSION). The short git hash is
+# appended when the source is a git checkout (.git is a directory, or a
+# file in worktrees); a tarball builds without it, also when unpacked
+# inside another repository.
+set(POLYSEG_GIT_HASH "")
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE POLYSEG_GIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE polyseg_git_result
+    )
+    if(NOT polyseg_git_result EQUAL 0)
+        set(POLYSEG_GIT_HASH "")
+    endif()
+    # Re-run configure when HEAD moves, so the hash does not go stale.
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} rev-parse --absolute-git-dir
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE polyseg_git_dir
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if(polyseg_git_dir AND EXISTS "${polyseg_git_dir}/logs/HEAD")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${polyseg_git_dir}/logs/HEAD")
+    endif()
+endif()
+set(POLYSEG_VERSION_DISPLAY_SUFFIX "")
+if(POLYSEG_GIT_HASH)
+    set(POLYSEG_VERSION_DISPLAY_SUFFIX " (${POLYSEG_GIT_HASH})")
+endif()
+configure_file(src/polyseg_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/polyseg_version.h @ONLY)
+
+add_library(polyseg_version INTERFACE)
+target_include_directories(polyseg_version INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
 # Atomic (QSaveFile based) writes of user data files; QtCore only
 add_library(atomicfile STATIC
     src/atomicfile.cpp
@@ -357,6 +399,7 @@ add_executable(PolySeg
 # Link the library to the executable
 target_link_libraries(PolySeg PRIVATE
     PolySeg_lib
+    polyseg_version
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets

@@ -1,10 +1,12 @@
 #include <QApplication>
+#include <QCommandLineParser>
 #include <QMessageBox>
 #include <QtGlobal>
 
 #include "logger.h"
 #include "mainwindow.h"
 #include "plugintrust.h"
+#include "polyseg_version.h"
 
 #ifdef Q_OS_UNIX
 #include <unistd.h>
@@ -46,6 +48,30 @@ int main(int argc, char* argv[])
 #endif
 
   QApplication a(argc, argv);
+  QApplication::setApplicationName("PolySeg");
+  QApplication::setApplicationVersion(POLYSEG_VERSION_DISPLAY);
+  QApplication::setDesktopFileName("polyseg");
+
+  // --help and --version print and exit here, before the root check, so they
+  // also work in CI containers. Other arguments are ignored, as before.
+  QCommandLineParser parser;
+  parser.setApplicationDescription("Secure offline polygon annotation tool");
+  const QCommandLineOption help_option = parser.addHelpOption();
+  const QCommandLineOption version_option = parser.addVersionOption();
+  const bool arguments_parsed = parser.parse(QApplication::arguments());
+  if (parser.isSet(version_option))
+  {
+    parser.showVersion();
+  }
+  if (parser.isSet(help_option))
+  {
+    parser.showHelp(0);
+  }
+  if (!arguments_parsed)
+  {
+    spdlog::warn("Ignoring command line arguments: {}", parser.errorText().toStdString());
+  }
+  spdlog::info("PolySeg {}", POLYSEG_VERSION_DISPLAY);
 
 #ifdef Q_OS_UNIX
   // Plugins run with the rights of PolySeg; as root, a shared project could

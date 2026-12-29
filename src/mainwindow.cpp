@@ -2337,11 +2337,11 @@ void MainWindow::ShowAboutDialog()
   QMessageBox about;
   about.setWindowTitle("About PolySeg");
   about.setTextFormat(Qt::RichText);
-  
+
   QString text = R"(
 <h2>PolySeg</h2>
 <p><b>AI-Powered Polygon Segmentation Tool</b></p>
-<p>Version 1.0</p>
+<p>Version %1</p>
 <br>
 <p>A secure offline desktop application for creating polygon annotations
 with universal AI plugin support.</p>
@@ -2363,6 +2363,8 @@ with universal AI plugin support.</p>
 <br>
 <p>Visit: <a href='https://gitlab.com/lustachowicz/PolySeg'>gitlab.com/lustachowicz/PolySeg</a></p>
 )";
+  // Set in main.cpp from the generated polyseg_version.h.
+  text = text.arg(QApplication::applicationVersion().toHtmlEscaped());
 
   about.setText(text);
   about.setIcon(QMessageBox::Information);
