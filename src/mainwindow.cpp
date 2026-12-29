@@ -170,6 +170,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionNewProject, &QAction::triggered, this, &MainWindow::CreateNewProject);
   connect(ui->actionOpenProject, &QAction::triggered, this, &MainWindow::OpenProject);
   connect(ui->actionOpenProjectFile, &QAction::triggered, this, &MainWindow::OpenProjectFile);
+  connect(ui->actionRefreshProject, &QAction::triggered, this, &MainWindow::RefreshProject);
   connect(ui->actionAddImages, &QAction::triggered, this, &MainWindow::AddImagesToProject);
   connect(ui->actionImportDataAsImage, &QAction::triggered, this, &MainWindow::ImportDataAsImage);
   connect(ui->actionSave, &QAction::triggered, this, &MainWindow::Save);
@@ -835,16 +836,19 @@ bool MainWindow::SaveProjectConfig()
   if (on_disk.Exists() && !on_disk.SameContentAs(project_file_stamp_) &&
       !ConfirmOverwriteOfChangedProjectFile())
   {
+    project_save_error_ = last_save_error_;
     statusBar()->showMessage("Project file not saved: " + last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
   if (!project_config_.SaveToFile(project_file_path_, &error))
   {
     last_save_error_ = error;
+    project_save_error_ = error;
     statusBar()->showMessage("Project file not saved: " + error, kSaveErrorTimeoutMs);
     return false;
   }
   project_file_stamp_ = FileStamp::Capture(project_file_path_);
+  project_save_error_.clear();
   return true;
 }
 
@@ -856,7 +860,7 @@ bool MainWindow::ConfirmOverwriteOfChangedProjectFile()
                   QString("%1 was changed by another program since PolySeg loaded it.\n\n"
                           "Overwrite: PolySeg writes its settings and keeps the version on disk "
                           "in %2.\n"
-                          "Cancel: nothing is written; reopen the project to load the other "
+                          "Cancel: nothing is written; File > Refresh Project loads the other "
                           "version.")
                       .arg(path, QDir::toNativeSeparators(backup)),
                   QMessageBox::Cancel, this);
@@ -865,7 +869,11 @@ bool MainWindow::ConfirmOverwriteOfChangedProjectFile()
   box.exec();
   if (box.clickedButton() != overwrite)
   {
-    last_save_error_ = QString("%1 was changed by another program; nothing was written.").arg(path);
+    last_save_error_ =
+        QString(
+            "%1 was changed by another program; nothing was written. Use File > Refresh "
+            "Project to load it.")
+            .arg(path);
     return false;
   }
   if (!QFile::copy(project_file_path_, backup))
@@ -911,6 +919,8 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   if (!FileStamp::Capture(labels.LabelPath(current_image_path_)).SameContentAs(label_stamp_) &&
       !KeepMyLabelsOverExternalChange(labels, text))
   {
+    // After Reload from Disk the editor's polygons are in a backup, not lost.
+    label_edits_unsaved_ = !label_reload_pending_;
     statusBar()->showMessage(last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
@@ -922,6 +932,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
     if (backup.isEmpty())
     {
       last_save_error_ = error;
+      label_edits_unsaved_ = true;
       statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
       return false;
     }
@@ -931,6 +942,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
                              kSaveErrorTimeoutMs);
   }
   const bool label_written = labels.WriteLabelText(current_image_path_, text, kind, &error);
+  label_edits_unsaved_ = !label_written;
   if (label_written)
   {
     label_stamp_ = FileStamp::Capture(labels.LabelPath(current_image_path_));
@@ -1106,6 +1118,7 @@ void MainWindow::LoadImageAtIndex(int index)
   }
   unreadable_label_lines_ = static_cast<int>(parse_report.diagnostics.size());
   label_reload_pending_ = false;
+  label_edits_unsaved_ = false;
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
@@ -1430,6 +1443,104 @@ void MainWindow::SaveProject()
     return;
   }
   QMessageBox::information(this, "Success", "Project saved!");
+}
+
+void MainWindow::RefreshProject()
+{
+  if (project_file_path_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please create or open a project first.");
+    return;
+  }
+  if (!SavePendingEditsBeforeRefresh())
+    return;
+
+  // Stamped before reading: a write by another program in between shows up as a change.
+  const FileStamp stamp = FileStamp::Capture(project_file_path_);
+  ProjectConfig config;
+  QString error;
+  if (!config.LoadFromFile(project_file_path_, &error))
+  {
+    QMessageBox::warning(this, "Refresh Project",
+                         "The project file could not be read. Nothing was refreshed.\n\n" + error);
+    return;
+  }
+  if (config.IsNewerMajorVersion() && !ConfirmNewerProjectVersion(project_file_path_, config))
+    return;
+  // Settings changed here whose write failed or was cancelled exist only in memory.
+  if (!project_save_error_.isEmpty() &&
+      !ConfirmDiscardBeforeRefresh("The project settings changed in this session could not be "
+                                   "saved:\n" +
+                                   project_save_error_))
+    return;
+
+  const QStringList old_images = image_list_;
+  config.SetProjectDirectory(project_directory_);
+  project_config_ = config;
+  project_file_stamp_ = stamp;
+  project_save_error_.clear();
+  ApplyProjectEdgeAssistSettings();
+  ai_plugin_manager_->OnPluginConfigChanged();
+
+  // The rescan keeps current_image_index_ on the shown image while it still exists.
+  ScanProjectImages();
+  if (current_image_index_ >= 0)
+    LoadImageAtIndex(current_image_index_);  // its labels as they are on disk now
+  else if (!current_image_path_.isEmpty())
+    ReplaceImageMissingFromList();
+  else if (!image_list_.isEmpty())
+    LoadImageAtIndex(0);
+
+  // As after a settings edit: keep the current class if it still exists.
+  const auto& classes = project_config_.GetClasses();
+  if (!classes.isEmpty() && FindClassById(classes, current_class_id_) == nullptr)
+  {
+    OnClassSelected(0);
+  }
+  ui->label->SetClassColors(BuildClassColorTable());
+  ui->label->update();
+  UpdateWindowTitle();
+  UpdateStatusBar();
+  RefreshClassGuideline();
+
+  int added = 0;
+  for (const QString& image : image_list_)
+    if (!old_images.contains(image))
+      ++added;
+  int removed = 0;
+  for (const QString& image : old_images)
+    if (!image_list_.contains(image))
+      ++removed;
+  statusBar()->showMessage(QString("Project refreshed: %1 images (%2 new, %3 removed), %4 classes")
+                               .arg(image_list_.size())
+                               .arg(added)
+                               .arg(removed)
+                               .arg(classes.size()),
+                           5000);
+}
+
+bool MainWindow::SavePendingEditsBeforeRefresh()
+{
+  // The polygon being drawn is finished and auto-saved, as on navigation. That save asks
+  // first when the label file changed on disk.
+  ui->label->FinishCurrentPolygon();
+  if (!label_edits_unsaved_)
+    return true;
+  // The last save failed: try again, then let the user discard the edits explicitly.
+  if (SaveCurrentImageLabels(LabelStore::SaveKind::kAutoSave) || !label_edits_unsaved_)
+    return true;
+  return ConfirmDiscardBeforeRefresh("The changes to the current image could not be saved:\n" +
+                                     last_save_error_);
+}
+
+bool MainWindow::ConfirmDiscardBeforeRefresh(const QString& reason)
+{
+  QMessageBox box(QMessageBox::Warning, "Refresh Project", reason + "\n\nRefreshing discards them.",
+                  QMessageBox::Cancel, this);
+  QPushButton* discard = box.addButton("Discard Changes", QMessageBox::DestructiveRole);
+  box.setDefaultButton(QMessageBox::Cancel);
+  box.exec();
+  return box.clickedButton() == discard;
 }
 
 void MainWindow::ScanProjectImages()
@@ -2498,6 +2609,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   QMap<QString, QAction*> action_map;
   action_map["New Project"] = ui->actionNewProject;
   action_map["Open Project"] = ui->actionOpenProject;
+  action_map["Refresh Project"] = ui->actionRefreshProject;
   action_map["Save"] = ui->actionSave;
   action_map["Undo"] = ui->actionUndo;
   action_map["Redo"] = ui->actionRedo;
@@ -2705,6 +2817,7 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   project_directory_ = project_dir;
   project_file_path_ = project_file;
   project_file_stamp_ = FileStamp::Capture(project_file);
+  project_save_error_.clear();
   ApplyProjectEdgeAssistSettings();
 
   // Select first class if available

@@ -54,6 +54,7 @@
     <addaction name="actionNewProject"/>
     <addaction name="actionOpenProject"/>
     <addaction name="actionOpenProjectFile"/>
+    <addaction name="actionRefreshProject"/>
     <addaction name="separator"/>
     <addaction name="actionProjectSettings"/>
     <addaction name="separator"/>
@@ -357,6 +358,14 @@
   <action name="actionOpenProjectFile">
    <property name="text">
     <string>Open Project File...</string>
+   </property>
+  </action>
+  <action name="actionRefreshProject">
+   <property name="text">
+    <string>Refresh Project</string>
+   </property>
+   <property name="toolTip">
+    <string>Save pending edits, then reload the project file, the image list and the labels of the current image from disk</string>
    </property>
   </action>
   <action name="actionNextImage">

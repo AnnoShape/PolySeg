@@ -5,13 +5,17 @@
 // main() lives in mainwindow_test.cpp.
 
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
+#include <QKeySequence>
 #include <QMessageBox>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -25,6 +29,7 @@
 
 #include "mainwindow.h"
 #include "polygoncanvas.h"
+#include "projectconfig.h"
 
 namespace
 {
@@ -287,4 +292,243 @@ TEST_F(MainWindowExternalChangeTest, RemovedProjectFileIsWrittenWithoutAsking)
     EXPECT_NE(title, "Project File Changed");
   EXPECT_TRUE(QFile::exists(ProjectFile()));
   EXPECT_FALSE(QFile::exists(ProjectFile() + ".bak"));
+}
+
+// ---------------------------------------------------------------------------
+// File > Refresh Project
+
+class MainWindowRefreshTest : public MainWindowExternalChangeTest
+{
+ protected:
+  void Refresh(const QString& answer = {})
+  {
+    Run([this]() { window_->RefreshProject(); }, answer);
+  }
+
+  void AddImage(const QString& name)
+  {
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(Qt::darkGray);
+    ASSERT_TRUE(image.save(dir_ + "/images/" + name));
+  }
+
+  // Starts a triangle on the shown image without finishing it.
+  void BeginTriangle()
+  {
+    auto* set = dynamic_cast<segcore::AnnotationSet*>(canvas_->GetAnnotationSet());
+    ASSERT_NE(set, nullptr);
+    const segcore::SegmentId id = set->BeginSegment(0);
+    set->AddPoint(id, {2, 2});
+    set->AddPoint(id, {10, 2});
+    set->AddPoint(id, {10, 8});
+  }
+
+  QString CurrentName() const { return QFileInfo(window_->CurrentImagePath()).fileName(); }
+};
+
+TEST_F(MainWindowRefreshTest, PicksUpNewImageAndKeepsCurrentImage)
+{
+  OpenWindow();
+  AddImage("0.png");  // sorts before a.png
+
+  Refresh();
+
+  EXPECT_TRUE(boxes_.empty());
+  EXPECT_EQ(window_->ImageList(), QStringList({"0.png", "a.png"}));
+  EXPECT_EQ(CurrentName(), "a.png");
+  EXPECT_EQ(window_->CurrentImageIndex(), 1);
+}
+
+TEST_F(MainWindowRefreshTest, DropsImageRemovedOnDisk)
+{
+  AddImage("b.png");
+  OpenWindow();
+  ASSERT_EQ(window_->ImageList().size(), 2);
+  ASSERT_TRUE(QFile::remove(dir_ + "/images/b.png"));
+
+  Refresh();
+
+  EXPECT_EQ(window_->ImageList(), QStringList{"a.png"});
+  EXPECT_EQ(CurrentName(), "a.png");
+}
+
+TEST_F(MainWindowRefreshTest, CurrentImageRemovedOnDiskIsReplaced)
+{
+  AddImage("b.png");
+  OpenWindow();
+  ASSERT_EQ(CurrentName(), "a.png");
+  ASSERT_TRUE(QFile::remove(dir_ + "/images/a.png"));
+
+  Refresh();
+
+  EXPECT_EQ(window_->ImageList(), QStringList{"b.png"});
+  EXPECT_EQ(CurrentName(), "b.png");
+  EXPECT_EQ(window_->CurrentImageIndex(), 0);
+
+  ASSERT_TRUE(QFile::remove(dir_ + "/images/b.png"));
+  Refresh();
+  EXPECT_TRUE(window_->ImageList().isEmpty());
+  EXPECT_TRUE(window_->CurrentImagePath().isEmpty());
+  EXPECT_EQ(window_->CurrentImageIndex(), -1);
+}
+
+TEST_F(MainWindowRefreshTest, PicksUpNewClassAndProjectFileBecomesBaseline)
+{
+  OpenWindow();
+  ProjectConfig external;
+  ASSERT_TRUE(external.LoadFromFile(ProjectFile()));
+  external.AddClass("arm", QColor(200, 100, 50));
+  ASSERT_TRUE(external.SaveToFile(ProjectFile()));
+
+  Refresh();
+
+  ASSERT_EQ(window_->Config().GetClasses().size(), 2);
+  EXPECT_EQ(window_->Config().GetClasses().at(1).name, "arm");
+  // The refreshed file is what this window loaded: saving does not ask.
+  Run([this]() { window_->SaveProject(); }, "Overwrite");
+  for (const std::string& title : boxes_)
+    EXPECT_NE(title, "Project File Changed");
+}
+
+TEST_F(MainWindowRefreshTest, UnsavedProjectSettingsAreDiscardedOnlyExplicitly)
+{
+  OpenWindow();
+  const QByteArray external = ReadFile(ProjectFile()).replace("\"Ext\"", "\"Renamed\"");
+  ASSERT_TRUE(WriteFile(ProjectFile(), external));
+  // The project file changed on disk: the window's own settings are not written.
+  Run([this]() { window_->SaveProject(); }, "Cancel");
+  ASSERT_EQ(ReadFile(ProjectFile()), external);
+
+  boxes_.clear();
+  Refresh("Cancel");
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(window_->Config().GetProjectName(), "Ext");
+
+  boxes_.clear();
+  Refresh("Discard Changes");
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(window_->Config().GetProjectName(), "Renamed");
+
+  // Nothing is only in memory any more.
+  boxes_.clear();
+  Refresh();
+  EXPECT_TRUE(boxes_.empty());
+}
+
+TEST_F(MainWindowRefreshTest, ReloadsLabelsChangedOnDiskWithoutEdits)
+{
+  ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
+  OpenWindow();
+  ASSERT_TRUE(WriteFile(LabelPath(), kLabel + kOtherLabel));
+
+  Refresh();
+
+  EXPECT_TRUE(boxes_.empty());
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 2);
+  EXPECT_EQ(ReadFile(LabelPath()), kLabel + kOtherLabel);
+  EXPECT_FALSE(QFile::exists(BackupPath()));
+}
+
+TEST_F(MainWindowRefreshTest, PolygonInProgressIsSaved)
+{
+  ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
+  OpenWindow();
+  BeginTriangle();
+
+  Refresh();
+
+  EXPECT_TRUE(boxes_.empty());
+  EXPECT_EQ(LineCount(ReadFile(LabelPath())), 2);
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 2);
+}
+
+TEST_F(MainWindowRefreshTest, PolygonInProgressOverExternalChangeIsBackedUp)
+{
+  ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
+  OpenWindow();
+  BeginTriangle();
+  ASSERT_TRUE(WriteFile(LabelPath(), kOtherLabel));
+
+  Refresh("Reload from Disk");
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Label File Changed"});
+  EXPECT_EQ(ReadFile(LabelPath()), kOtherLabel);
+  EXPECT_EQ(LineCount(ReadFile(BackupPath())), 2);
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
+}
+
+class MainWindowRefreshUnsavedTest : public MainWindowRefreshTest
+{
+ protected:
+  // Labels cannot be written while "labels" is a file: the next save fails.
+  void BlockLabelWrites()
+  {
+    ASSERT_TRUE(QDir(dir_ + "/labels").removeRecursively());
+    ASSERT_TRUE(WriteFile(dir_ + "/labels", "not a directory"));
+  }
+};
+
+TEST_F(MainWindowRefreshUnsavedTest, CancelKeepsEditsAndProject)
+{
+  OpenWindow();
+  BlockLabelWrites();
+  AddPolygon();
+  ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
+  AddImage("b.png");
+
+  Refresh("Cancel");
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
+  EXPECT_EQ(window_->ImageList(), QStringList{"a.png"});
+}
+
+TEST_F(MainWindowRefreshUnsavedTest, DiscardIsExplicit)
+{
+  OpenWindow();
+  BlockLabelWrites();
+  AddPolygon();
+  AddImage("b.png");
+
+  Refresh("Discard Changes");
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 0);
+  EXPECT_EQ(window_->ImageList(), QStringList({"a.png", "b.png"}));
+  EXPECT_EQ(CurrentName(), "a.png");
+}
+
+TEST_F(MainWindowRefreshUnsavedTest, SaveThatWorksAgainNeedsNoQuestion)
+{
+  OpenWindow();
+  BlockLabelWrites();
+  AddPolygon();
+  ASSERT_TRUE(QFile::remove(dir_ + "/labels"));
+
+  Refresh();
+
+  EXPECT_TRUE(boxes_.empty());
+  EXPECT_EQ(LineCount(ReadFile(LabelPath())), 1);
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
+}
+
+TEST_F(MainWindowRefreshTest, UnreadableProjectFileRefreshesNothing)
+{
+  OpenWindow();
+  AddImage("b.png");
+  ASSERT_TRUE(WriteFile(ProjectFile(), "{ not json"));
+
+  Refresh();
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(window_->ImageList(), QStringList{"a.png"});
+  EXPECT_EQ(window_->Config().GetClasses().size(), 1);
+}
+
+TEST_F(MainWindowRefreshTest, ActionHasConfigurableF5Shortcut)
+{
+  OpenWindow();
+  auto* action = window_->findChild<QAction*>("actionRefreshProject");
+  ASSERT_NE(action, nullptr);
+  EXPECT_EQ(action->shortcut(), QKeySequence(Qt::Key_F5));
 }
