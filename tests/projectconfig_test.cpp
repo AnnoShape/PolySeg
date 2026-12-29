@@ -2008,7 +2008,8 @@ TEST(ProjectPathsTest, CopiedProjectFolderDoesNotPointIntoOriginal)
     config.SetSplitConfig(split);
     config.SetImageSplit("a.png", "train");
     QString error;
-    ASSERT_TRUE(config.GenerateSplitFiles(original, &error)) << error.toStdString();
+    ASSERT_TRUE(config.GenerateSplitFiles(original, {"a.png"}, nullptr, &error))
+        << error.toStdString();
     ASSERT_TRUE(config.SaveToFile(original + "/Original.polyseg", &error)) << error.toStdString();
   }
 
@@ -2033,7 +2034,7 @@ TEST(ProjectPathsTest, CopiedProjectFolderDoesNotPointIntoOriginal)
   // The split files copied from the original still list its images; training
   // writes them again for the copy (AIPluginManager::RunTrainModel).
   QString error;
-  ASSERT_TRUE(opened.GenerateSplitFiles(copy, &error)) << error.toStdString();
+  ASSERT_TRUE(opened.GenerateSplitFiles(copy, {"a.png"}, nullptr, &error)) << error.toStdString();
   QFile train(copy + "/splits/train.txt");
   ASSERT_TRUE(train.open(QIODevice::ReadOnly));
   const QByteArray train_list = train.readAll();
