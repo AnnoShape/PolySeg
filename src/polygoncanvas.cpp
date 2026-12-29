@@ -886,7 +886,8 @@ void PolygonCanvas::ClearAllPolygons()
 
 void PolygonCanvas::DeleteAllPolygons()
 {
-  if (annotation_set_ == nullptr) return;
+  if (annotation_set_ == nullptr || read_only_)
+    return;
   ResetDrag();
   annotation_set_->DeleteAllSegments();
   drawing_class_id_ = -1;
