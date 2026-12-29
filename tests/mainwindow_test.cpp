@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QHelpEvent>
 #include <QImage>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -168,7 +169,9 @@ class MainWindowProjectStateTest : public ::testing::Test
     window_.reset();
   }
 
-  // Confirms message boxes (recording their titles) and fills in or cancels
+  // Confirms message boxes (recording their titles and texts; the button named
+  // `press_button_` when the box has one), picks `pick_item_` in an item
+  // dialog (cancels it when empty) and fills in or cancels
   // the New Project dialog while `run` executes. After 5 s any modal widget is
   // closed and the test fails, so a wrong dialog never hangs the run.
   void DriveDialogs(const std::function<void()>& run, const QString& name = {},
@@ -202,7 +205,29 @@ class MainWindowProjectStateTest : public ::testing::Test
                        if (auto* box = qobject_cast<QMessageBox*>(modal))
                        {
                          message_boxes_ << box->windowTitle();
+                         message_texts_ << box->text();
+                         for (QAbstractButton* button : box->buttons())
+                         {
+                           if (!press_button_.isEmpty() && button->text() == press_button_)
+                           {
+                             button->click();
+                             return;
+                           }
+                         }
                          box->done(QMessageBox::Ok);
+                         return;
+                       }
+                       if (auto* input = qobject_cast<QInputDialog*>(modal))
+                       {
+                         item_dialogs_ << input->labelText();
+                         item_choices_ = input->comboBoxItems();
+                         if (pick_item_.isEmpty())
+                         {
+                           input->reject();
+                           return;
+                         }
+                         input->setTextValue(pick_item_);
+                         input->accept();
                          return;
                        }
                        auto* dialog = qobject_cast<QDialog*>(modal);
@@ -250,6 +275,11 @@ class MainWindowProjectStateTest : public ::testing::Test
   QByteArray label_a_bytes_;
   std::unique_ptr<MainWindow> window_;
   QStringList message_boxes_;
+  QStringList message_texts_;
+  QString press_button_;
+  QString pick_item_;
+  QStringList item_dialogs_;
+  QStringList item_choices_;
   QStringList dialog_errors_;  // inline errors of a New Project dialog that stayed open
 };
 
@@ -403,6 +433,129 @@ TEST_F(MainWindowProjectStateTest, OpenRecentWindowHoldsOnlyThatProject)
   EXPECT_EQ(state.plugin_directory, b.directory.toStdString());
   EXPECT_TRUE(others.first()->AutoSaveCurrentImage());
   EXPECT_TRUE(QDir(b.directory + "/labels").isEmpty());
+}
+
+// PS-907: Open Project accepts a folder whose project file has another name
+// (renamed or copied project folder) and the project file itself.
+TEST_F(MainWindowProjectStateTest, OpenProjectFolderWithRenamedProjectFile)
+{
+  const projectcreator::NewProject b =
+      projectcreator::CreateProject(root_.path(), "ProjectB", ProjectConfig());
+  ASSERT_EQ(b.status, projectcreator::Status::kOk) << b.error.toStdString();
+  const QString renamed = root_.path() + "/ProjectB_v2";
+  ASSERT_TRUE(QDir().rename(b.directory, renamed));
+  const State before = StateOf(*window_);
+
+  DriveDialogs([&]() { window_->OpenProjectPath(renamed); });
+
+  EXPECT_EQ(message_boxes_, QStringList{"Project Opened"});
+  EXPECT_EQ(StateOf(*window_), before);
+  const QList<MainWindow*> others = OtherWindows(window_.get());
+  ASSERT_EQ(others.size(), 1);
+  const State state = StateOf(*others.first());
+  EXPECT_EQ(state.project_file, (renamed + "/ProjectB.polyseg").toStdString());
+  EXPECT_EQ(state.project_directory, renamed.toStdString());
+  EXPECT_EQ(state.project_name, "ProjectB");
+
+  // The project file chosen directly raises the same window.
+  message_boxes_.clear();
+  DriveDialogs([&]() { window_->OpenProjectPath(renamed + "/ProjectB.polyseg"); });
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  EXPECT_EQ(OtherWindows(window_.get()).size(), 1);
+}
+
+TEST_F(MainWindowProjectStateTest, OpenProjectFolderWithSeveralFilesLetsUserPick)
+{
+  const QString dir = root_.path() + "/Several";
+  ASSERT_TRUE(QDir().mkpath(dir + "/images"));
+  ProjectConfig first;
+  first.SetProjectName("First");
+  ASSERT_TRUE(first.SaveToFile(dir + "/first.polyseg"));
+  ProjectConfig second;
+  second.SetProjectName("Second");
+  ASSERT_TRUE(second.SaveToFile(dir + "/second.polyseg"));
+
+  // Cancel: nothing opens.
+  DriveDialogs([&]() { window_->OpenProjectPath(dir); });
+  EXPECT_EQ(item_dialogs_.size(), 1);
+  EXPECT_EQ(item_choices_, (QStringList{"first.polyseg", "second.polyseg"}));
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
+
+  pick_item_ = "second.polyseg";
+  DriveDialogs([&]() { window_->OpenProjectPath(dir); });
+  const QList<MainWindow*> others = OtherWindows(window_.get());
+  ASSERT_EQ(others.size(), 1);
+  EXPECT_EQ(others.first()->ProjectFilePath(), dir + "/second.polyseg");
+  EXPECT_EQ(others.first()->Config().GetProjectName(), "Second");
+}
+
+TEST_F(MainWindowProjectStateTest, OpenProjectShowsWhyItFailed)
+{
+  const QString empty_dir = root_.path() + "/NoProject";
+  ASSERT_TRUE(QDir().mkpath(empty_dir));
+  DriveDialogs([&]() { window_->OpenProjectPath(empty_dir); });
+  ASSERT_EQ(message_texts_.size(), 1);
+  EXPECT_TRUE(message_texts_.first().contains("No project file (*.polyseg) found"))
+      << message_texts_.first().toStdString();
+
+  const QString broken_dir = root_.path() + "/Broken";
+  ASSERT_TRUE(QDir().mkpath(broken_dir));
+  ASSERT_TRUE(WriteAll(broken_dir + "/Broken.polyseg", "{\n  \"name\": \"Broken\",\n"));
+  message_boxes_.clear();
+  message_texts_.clear();
+  DriveDialogs([&]() { window_->OpenProjectPath(broken_dir); });
+  EXPECT_EQ(message_boxes_, QStringList{"Error"});
+  ASSERT_EQ(message_texts_.size(), 1);
+  EXPECT_TRUE(message_texts_.first().contains("Invalid JSON in " +
+                                              QDir::toNativeSeparators(broken_dir) +
+                                              "/Broken.polyseg at line 3"))
+      << message_texts_.first().toStdString();
+  EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
+}
+
+// A project of a newer major version opens only after the warning, and keeps
+// its version and unknown keys when saved.
+TEST_F(MainWindowProjectStateTest, NewerProjectVersionNeedsConfirmation)
+{
+  const QString dir = root_.path() + "/Future";
+  ASSERT_TRUE(QDir().mkpath(dir + "/images"));
+  const QString file = dir + "/Future.polyseg";
+  ASSERT_TRUE(WriteAll(file, R"({"version": "2.0", "name": "Future", "layers": [1]})"));
+
+  DriveDialogs([&]() { window_->OpenProjectPath(dir); });
+  EXPECT_EQ(message_boxes_, QStringList{"Newer Project Version"});
+  EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
+
+  message_boxes_.clear();
+  press_button_ = "Open Anyway";
+  DriveDialogs([&]() { window_->OpenProjectPath(dir); });
+  EXPECT_EQ(message_boxes_, (QStringList{"Newer Project Version", "Project Opened"}));
+  const QList<MainWindow*> others = OtherWindows(window_.get());
+  ASSERT_EQ(others.size(), 1);
+  EXPECT_EQ(others.first()->Config().GetVersion(), "2.0");
+  DriveDialogs([&]() { others.first()->SaveProject(); });
+  const QJsonObject saved = QJsonDocument::fromJson(ReadAll(file)).object();
+  EXPECT_EQ(saved["version"].toString(), "2.0");
+  EXPECT_EQ(saved["layers"].toArray(), QJsonArray{1});
+}
+
+// At startup no dialog asks: a newer last project is not opened.
+TEST_F(MainWindowProjectStateTest, NewerLastProjectIsNotLoadedAtStartup)
+{
+  const QString dir = root_.path() + "/Future";
+  ASSERT_TRUE(QDir().mkpath(dir));
+  const QString file = dir + "/Future.polyseg";
+  ASSERT_TRUE(WriteAll(file, R"({"version": "3.1", "name": "Future"})"));
+  QSettings settings("PolySeg", "PolySeg");
+  settings.setValue("lastProject", file);
+  settings.sync();
+
+  MainWindow window;
+  EXPECT_TRUE(window.ProjectFilePath().isEmpty());
+  EXPECT_TRUE(window.statusBar()->currentMessage().contains("newer PolySeg (project version 3.1)"))
+      << window.statusBar()->currentMessage().toStdString();
+  EXPECT_EQ(ReadAll(file), QByteArray(R"({"version": "3.1", "name": "Future"})"));
 }
 
 // ---------------------------------------------------------------------------

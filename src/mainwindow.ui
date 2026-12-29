@@ -53,6 +53,7 @@
     </property>
     <addaction name="actionNewProject"/>
     <addaction name="actionOpenProject"/>
+    <addaction name="actionOpenProjectFile"/>
     <addaction name="separator"/>
     <addaction name="actionProjectSettings"/>
     <addaction name="separator"/>
@@ -351,6 +352,11 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+O</string>
+   </property>
+  </action>
+  <action name="actionOpenProjectFile">
+   <property name="text">
+    <string>Open Project File...</string>
    </property>
   </action>
   <action name="actionNextImage">

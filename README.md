@@ -403,6 +403,16 @@ MyProject/
 `thermal/` (or `temperature/`) and `guidelines/` exist only if you use them. Images with the same
 base name (`a.png` and `a.jpg`) share one label file; avoid such names.
 
+**File > Open Project** takes the project folder; its project file may have any name, so a
+renamed or copied folder (`MyProject_v2/MyProject.polyseg`) still opens. When a folder holds
+several `*.polyseg` files, PolySeg asks which one to open. **File > Open Project File** opens a
+`.polyseg` file directly. If a project cannot be loaded, the message names the file and the reason
+(for invalid JSON: line, column and offset).
+
+Keys of the project file that this version does not know (written by a newer PolySeg or another
+tool) are kept when the project is saved. A project whose `version` has a newer major number
+opens only after a warning, and its version is written back unchanged.
+
 ---
 
 ## Usage Guide
