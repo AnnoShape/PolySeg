@@ -29,10 +29,10 @@ try:
     from detectron2.data import DatasetCatalog, MetadataCatalog
     from detectron2.structures import BoxMode
 except ImportError as e:
-    print(json.dumps({
-        "success": False,
-        "error": f"Missing dependencies: {str(e)}. Run: pip install --no-build-isolation 'git+https://github.com/facebookresearch/detectron2.git'"
-    }))
+    message = f"Missing dependencies: {str(e)}. Run: pip install --no-build-isolation 'git+https://github.com/facebookresearch/detectron2.git'"
+    # stderr too: in serve mode stdout carries protocol lines only
+    print(message, file=sys.stderr)
+    print(json.dumps({"success": False, "error": message}))
     sys.exit(1)
 
 
@@ -147,8 +147,8 @@ def register_yolo_dataset(name, images_dir, labels_dir, class_names=None):
     MetadataCatalog.get(name).set(thing_classes=class_names)
 
 
-def detect(image_path, config_file, model_weights, confidence=0.5, num_classes=None):
-    """Run Detectron2 detection on image"""
+def load_predictor(config_file, model_weights, confidence=0.5, num_classes=None):
+    """Create a predictor with the model loaded"""
 
     # Setup config
     cfg = get_cfg()
@@ -161,11 +161,34 @@ def detect(image_path, config_file, model_weights, confidence=0.5, num_classes=N
     if num_classes is not None:
         cfg.MODEL.ROI_HEADS.NUM_CLASSES = num_classes
 
-    # Create predictor
-    predictor = DefaultPredictor(cfg)
+    return DefaultPredictor(cfg)
+
+
+def detect(image_path, config_file, model_weights, confidence=0.5, num_classes=None):
+    """Run Detectron2 detection on image"""
+    predictor = load_predictor(config_file, model_weights, confidence, num_classes)
+    return run_predictor(predictor, image_path)
+
+
+def read_image(image_path):
+    """cv2.imread that also reads paths cv2 cannot open itself (non-ASCII on Windows).
+
+    Returns None when the file cannot be read or decoded.
+    """
+    try:
+        data = np.fromfile(image_path, dtype=np.uint8)
+    except (OSError, ValueError):
+        return None
+    if data.size == 0:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_COLOR)
+
+
+def run_predictor(predictor, image_path):
+    """Run a loaded predictor on one image"""
 
     # Load and process image
-    im = cv2.imread(image_path)
+    im = read_image(image_path)
     if im is None:
         return {"success": False, "error": f"Could not load image: {image_path}"}
 
@@ -289,6 +312,65 @@ def train(images_dir, labels_dir, output_dir,
     }
 
 
+def serve(config_file, model_weights, confidence, num_classes):
+    """Serve mode, PolySeg protocol v1 (README "Serve mode").
+
+    Loads the model once, then answers JSON-line requests on stdin with
+    JSON lines on stdout. Logs go to stderr. Exits on "shutdown" or EOF.
+    """
+    # Requests and answers are UTF-8 whatever the locale (image paths may be non-ASCII)
+    sys.stdin.reconfigure(encoding="utf-8")
+    # The protocol gets its own copy of stdout; fd 1 then points to stderr, so stray output of
+    # libraries (Python prints and native writes alike) cannot reach the protocol channel
+    sys.stdout.flush()
+    protocol_out = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+
+    def send(message):
+        protocol_out.write(json.dumps(message) + "\n")
+        protocol_out.flush()
+
+    try:
+        predictor = load_predictor(config_file, model_weights, confidence, num_classes)
+    except Exception as e:
+        print(f"detectron2 plugin: cannot load model: {e}", file=sys.stderr)
+        return 1
+    send({"type": "ready", "protocol": 1, "name": "detectron2"})
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except ValueError:
+            print(f"detectron2 plugin: ignored request that is not JSON: {line[:200]}",
+                  file=sys.stderr)
+            continue
+        if not isinstance(request, dict):
+            print(f"detectron2 plugin: ignored request that is not a JSON object: {line[:200]}",
+                  file=sys.stderr)
+            continue
+        if request.get("type") == "shutdown":
+            break
+        if request.get("type") != "detect":
+            print(f"detectron2 plugin: ignored request type {request.get('type')!r}",
+                  file=sys.stderr)
+            continue
+        try:
+            result = run_predictor(predictor, request.get("image", ""))
+        except Exception as e:  # one bad image must not end the session
+            result = {"success": False, "error": str(e)}
+        if result.get("success"):
+            send({"type": "result", "id": request.get("id"), "status": "success",
+                  "detections": result["detections"]})
+        else:
+            send({"type": "result", "id": request.get("id"), "status": "error",
+                  "message": result.get("error", "unknown error")})
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description='Detectron2 Plugin for PolySeg')
     subparsers = parser.add_subparsers(dest='action', help='Action to perform')
@@ -306,6 +388,18 @@ def main():
                                help='Confidence threshold (0-1)')
     detect_parser.add_argument('--num-classes', type=int, default=None,
                                help='Number of classes (required for custom-trained models)')
+
+    # Serve subcommand (persistent process, PolySeg serve protocol v1)
+    serve_parser = subparsers.add_parser('serve', help='Load the model once and serve requests')
+    serve_parser.add_argument('--config',
+                              default='COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml',
+                              help='Detectron2 config file')
+    serve_parser.add_argument('--model',
+                              help='Model weights path (default: pretrained from model zoo)')
+    serve_parser.add_argument('--conf', type=float, default=0.5,
+                              help='Confidence threshold (0-1)')
+    serve_parser.add_argument('--num-classes', type=int, default=None,
+                              help='Number of classes (required for custom-trained models)')
 
     # Train subcommand
     train_parser = subparsers.add_parser('train', help='Train model with YOLO format dataset')
@@ -349,6 +443,12 @@ def main():
             model_weights = model_zoo.get_checkpoint_url(args.config)
         result = detect(args.image, args.config, model_weights, args.conf, args.num_classes)
         print(json.dumps(result, indent=2))
+
+    elif args.action == 'serve':
+        model_weights = args.model
+        if model_weights is None:
+            model_weights = model_zoo.get_checkpoint_url(args.config)
+        sys.exit(serve(args.config, model_weights, args.conf, args.num_classes))
 
     elif args.action == 'train':
         result = train(

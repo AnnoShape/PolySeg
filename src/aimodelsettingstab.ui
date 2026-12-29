@@ -145,6 +145,75 @@
             <item row="5" column="1">
              <widget class="QLineEdit" name="plugin_train_args_edit_"/>
             </item>
+            <item row="6" column="0">
+             <widget class="QLabel" name="plugin_serve_label">
+              <property name="text">
+               <string>Serve Args:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="6" column="1">
+             <widget class="QLineEdit" name="plugin_serve_args_edit_">
+              <property name="placeholderText">
+               <string>Empty: no serve mode (one process per image)</string>
+              </property>
+              <property name="toolTip">
+               <string>Arguments that start the plugin once in serve mode (see README "Serve mode"), e.g. serve --model {model}</string>
+              </property>
+             </widget>
+            </item>
+            <item row="7" column="0">
+             <widget class="QLabel" name="plugin_startup_timeout_label">
+              <property name="text">
+               <string>Startup Timeout:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="7" column="1">
+             <widget class="QSpinBox" name="plugin_startup_timeout_spin_">
+              <property name="toolTip">
+               <string>Serve mode: time to load the model until the plugin is ready</string>
+              </property>
+              <property name="suffix">
+               <string> s</string>
+              </property>
+              <property name="minimum">
+               <number>1</number>
+              </property>
+              <property name="maximum">
+               <number>3600</number>
+              </property>
+              <property name="value">
+               <number>120</number>
+              </property>
+             </widget>
+            </item>
+            <item row="8" column="0">
+             <widget class="QLabel" name="plugin_image_timeout_label">
+              <property name="text">
+               <string>Image Timeout:</string>
+              </property>
+             </widget>
+            </item>
+            <item row="8" column="1">
+             <widget class="QSpinBox" name="plugin_image_timeout_spin_">
+              <property name="toolTip">
+               <string>Time for one image until its result (serve mode and batch detection)</string>
+              </property>
+              <property name="suffix">
+               <string> s</string>
+              </property>
+              <property name="minimum">
+               <number>1</number>
+              </property>
+              <property name="maximum">
+               <number>3600</number>
+              </property>
+              <property name="value">
+               <number>30</number>
+              </property>
+             </widget>
+            </item>
            </layout>
           </item>
           <item>

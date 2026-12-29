@@ -25,6 +25,9 @@ release/
 *.swo
 *~
 
+# Python
+__pycache__/
+
 # Executables
 PolySeg
 

@@ -33,6 +33,9 @@ namespace
 
 constexpr int kPluginTimeoutMs = 30000;
 
+constexpr char kImageChangedMessage[] =
+    "Auto-detect: the image changed before the plugin answered; its detections were dropped";
+
 // Serve mode is used when Serve Args holds more than whitespace.
 bool UsesServeMode(const PluginConfig& plugin)
 {
@@ -64,12 +67,20 @@ AIPluginManager::AIPluginManager(QObject* parent)
 {
   SetServeSession(nullptr);
   SetOneShotSession(nullptr);
-  connect(batch_, &BatchDetectController::Progress, this, &AIPluginManager::BatchProgress);
-  connect(batch_, &BatchDetectController::ImageFailed, this,
-          [](const QString& image_path, const QString& reason)
+  connect(batch_, &BatchDetectController::Progress, this,
+          [this](int done, int total, const QString& image_path)
           {
-            spdlog::warn("Batch detection failed for {}: {}", image_path.toStdString(),
+            if (!auto_detect_)
+            {
+              emit BatchProgress(done, total, image_path);
+            }
+          });
+  connect(batch_, &BatchDetectController::ImageFailed, this,
+          [this](const QString& image_path, const QString& reason)
+          {
+            spdlog::warn("Detection failed for {}: {}", image_path.toStdString(),
                          reason.toStdString());
+            last_failure_ = reason;
           });
   connect(batch_, &BatchDetectController::Finished, this, &AIPluginManager::OnBatchFinished);
 }
@@ -112,6 +123,11 @@ void AIPluginManager::SetProjectDirectory(const QString& dir)
 void AIPluginManager::SetImageList(const QStringList* list)
 {
   image_list_ = list;
+}
+
+void AIPluginManager::SetCurrentImageSource(std::function<QString()> source)
+{
+  current_image_source_ = std::move(source);
 }
 
 void AIPluginManager::SetPluginRunner(std::unique_ptr<IPluginRunner> runner)
@@ -288,8 +304,19 @@ void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invo
   ParseDetectionResults(output);
 }
 
-void AIPluginManager::ParseDetectionResults(const QString& json_output)
+void AIPluginManager::ParseDetectionResults(const QString& json_output, bool modal)
 {
+  const auto warn = [this, modal](const QString& title, const QString& text)
+  {
+    if (modal)
+    {
+      QMessageBox::warning(nullptr, title, text);
+    }
+    else
+    {
+      ShowNonModalWarning(title, text);
+    }
+  };
   // Try to parse the output directly first
   QJsonDocument doc = QJsonDocument::fromJson(json_output.toUtf8());
 
@@ -306,7 +333,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
   if (doc.isNull() || !doc.isObject())
   {
-    QMessageBox::warning(nullptr, "Parse Error", "Plugin did not return valid JSON output.");
+    warn("Parse Error", "Plugin did not return valid JSON output.");
     return;
   }
 
@@ -314,7 +341,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
   if (!root.contains("detections") || !root["detections"].isArray())
   {
-    QMessageBox::warning(nullptr, "Parse Error", "Plugin output missing 'detections' array.");
+    warn("Parse Error", "Plugin output missing 'detections' array.");
     return;
   }
 
@@ -325,7 +352,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
   QPixmap pixmap = canvas_->GetPixmap();
   if (pixmap.isNull())
   {
-    QMessageBox::warning(nullptr, "No Image", "No image loaded.");
+    warn("No Image", "No image loaded.");
     return;
   }
 
@@ -438,7 +465,10 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
         "The plugin ran but no valid polygons were found.";
   }
 
-  QMessageBox::information(nullptr, "Detection Complete", summary);
+  if (modal)
+  {
+    QMessageBox::information(nullptr, "Detection Complete", summary);
+  }
 
   emit StatusMessage(QString("Plugin detected %1 objects").arg(added), 5000);
   emit DetectionComplete(added);
@@ -459,12 +489,26 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     QMessageBox::warning(nullptr, "No Image", "Please load an image first.");
     return;
   }
+  if (IsBatchRunning())
+  {
+    emit StatusMessage(auto_detect_ ? QString("Auto-detect is already running")
+                                    : QString("Batch detection is running; try Auto-Detect again "
+                                              "when it has finished"),
+                       5000);
+    return;
+  }
   if (!ApprovePlugin())
   {
     return;
   }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
+  AnnounceIgnoredEnvSetup();
+  if (UsesServeMode(plugin))
+  {
+    RunServeAutoDetect(current_image_path);
+    return;
+  }
 
   // Build variable substitutions
   QMap<QString, QString> vars;
@@ -477,8 +521,85 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     vars[it.key()] = it.value();
   }
 
-  AnnounceIgnoredEnvSetup();
   ExecutePluginCommand(BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), vars));
+}
+
+BatchDetectController::Hooks AIPluginManager::SessionHooks(bool serve)
+{
+  BatchDetectController::Hooks hooks;
+  hooks.approve = [this]() { return ApprovePlugin(); };
+  hooks.start_spec = [this, serve](PluginServeStart* start, QString* error)
+  { return SessionStart(serve, start, error); };
+  hooks.image_timeout_ms = [this]()
+  { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
+  return hooks;
+}
+
+void AIPluginManager::RunServeAutoDetect(const QString& image_path)
+{
+  // The detections belong to the image shown now; if another one is shown when they
+  // are applied, they are dropped (OnServeAutoDetectFinished)
+  auto_detect_image_ = image_path;
+  auto_detect_ = true;
+  emit AutoDetectRunning(true);
+  auto_detect_detections_ = QJsonArray();
+  last_failure_.clear();
+  BatchDetectController::Hooks hooks = SessionHooks(true);
+  hooks.handle_result = [this](const QString&, const QJsonArray& detections, QString*)
+  {
+    auto_detect_detections_ = detections;
+    return true;
+  };
+  emit StatusMessage("Auto-detect running (serve mode)...");
+  batch_->Start(serve_session_.get(), {image_path}, std::move(hooks));
+}
+
+void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summary)
+{
+  auto_detect_ = false;
+  emit AutoDetectRunning(false);
+  // The result arrives while the user may be drawing: nothing below is modal or takes the focus
+  if (summary.cancelled)
+  {
+    emit StatusMessage("Auto-detect cancelled", 5000);
+    return;
+  }
+  if (summary.stop_reason == BatchDetectController::kNotApproved)
+  {
+    return;
+  }
+  if (summary.succeeded == 0)
+  {
+    const QString reason = summary.stop_reason.isEmpty() ? last_failure_ : summary.stop_reason;
+    // Shown once the plugin's signal handling has returned
+    QTimer::singleShot(0, this, [this, reason]() { ShowNonModalWarning("Plugin Error", reason); });
+    return;
+  }
+  const QJsonDocument output(QJsonObject{{"detections", auto_detect_detections_}});
+  const QString image = auto_detect_image_;
+  QTimer::singleShot(0, this,
+                     [this, output, image]()
+                     {
+                       // The path, not the pixmap: a reload of the same image (display mode)
+                       // keeps the detections
+                       if (current_image_source_ && current_image_source_() != image)
+                       {
+                         emit StatusMessage(kImageChangedMessage, 10000);
+                         return;
+                       }
+                       ParseDetectionResults(QString::fromUtf8(output.toJson()), false);
+                     });
+}
+
+void AIPluginManager::ShowNonModalWarning(const QString& title, const QString& text)
+{
+  QWidget* parent = canvas_ != nullptr ? canvas_->window() : nullptr;
+  auto* box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Close, parent);
+  box->setAttribute(Qt::WA_DeleteOnClose);
+  box->setAttribute(Qt::WA_ShowWithoutActivating);
+  box->setWindowModality(Qt::NonModal);
+  box->show();
+  emit StatusMessage(title + ": " + text.section('\n', 0, 0), 10000);
 }
 
 bool AIPluginManager::WriteDataYaml(QString* error) const
@@ -741,7 +862,10 @@ void AIPluginManager::RunBatchDetect()
 {
   if (IsBatchRunning())
   {
-    emit StatusMessage("Batch detection is already running", 5000);
+    emit StatusMessage(auto_detect_ ? QString("Auto-detect is running; try Batch Detect again "
+                                              "when it has finished")
+                                    : QString("Batch detection is already running"),
+                       5000);
     return;
   }
   if (!IsPluginAvailable())
@@ -817,12 +941,7 @@ void AIPluginManager::RunBatchDetect()
   emit StatusMessage("Batch detection in progress...");
   AnnounceIgnoredEnvSetup();
 
-  BatchDetectController::Hooks hooks;
-  hooks.approve = [this]() { return ApprovePlugin(); };
-  hooks.start_spec = [this, serve](PluginServeStart* start, QString* error)
-  { return SessionStart(serve, start, error); };
-  hooks.image_timeout_ms = [this]()
-  { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
+  BatchDetectController::Hooks hooks = SessionHooks(serve);
   hooks.handle_result =
       [this](const QString& image_path, const QJsonArray& detections, QString* error)
   {
@@ -847,6 +966,11 @@ void AIPluginManager::OnBatchFinished(const BatchDetectSummary& summary)
   if (plugin_config_changed_)
   {
     OnPluginConfigChanged();
+  }
+  if (auto_detect_)
+  {
+    OnServeAutoDetectFinished(summary);
+    return;
   }
   const int processed = summary.succeeded + summary.failed;
   const int skipped = batch_skipped_ + summary.skipped;

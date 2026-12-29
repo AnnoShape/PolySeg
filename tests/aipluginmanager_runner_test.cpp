@@ -225,6 +225,29 @@ class AIPluginManagerRunnerTest : public ::testing::Test
     canvas_.SetAnnotationSet(&annotations_);
     canvas_.setPixmap(QPixmap::fromImage(QImage(image_path_)));
     manager_.SetCanvas(&canvas_);
+    shown_image_ = image_path_;
+    manager_.SetCurrentImageSource([this]() { return shown_image_; });
+  }
+
+  // Shows another image on the canvas, as navigating to it does.
+  void ShowOtherImage()
+  {
+    QImage other(16, 16, QImage::Format_RGB32);
+    other.fill(Qt::white);
+    canvas_.setPixmap(QPixmap::fromImage(other));
+    shown_image_ = project_ + "/images/other.png";
+  }
+
+  // The visible non-modal message box titled `title`, if any.
+  static QMessageBox* NonModalBox(const QString& title)
+  {
+    for (QWidget* widget : QApplication::topLevelWidgets())
+    {
+      auto* box = qobject_cast<QMessageBox*>(widget);
+      if (box != nullptr && box->isVisible() && box->windowTitle() == title)
+        return box;
+    }
+    return nullptr;
   }
 
   // Runs single image detection with `output` as the plugin's answer.
@@ -247,6 +270,7 @@ class AIPluginManagerRunnerTest : public ::testing::Test
   QTemporaryDir dir_;
   QString project_;
   QString image_path_;
+  QString shown_image_;  // What the current image source reports.
   ProjectConfig config_;
   segcore::AnnotationSet annotations_;
   PolygonCanvas canvas_{nullptr};
@@ -1105,6 +1129,147 @@ TEST_F(AIPluginManagerRunnerTest, StopPluginsCancelsBatchAndStopsSessions)
   EXPECT_FALSE(manager_.IsBatchRunning());
   EXPECT_GE(one_shot_->stop_count, 1);
   EXPECT_EQ(serve_->stop_count, 1);
+}
+
+// --- Auto-detect in serve mode ------------------------------------------------
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectUsesServeSessionInBackground)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  QSignalSpy progress(&manager_, &AIPluginManager::BatchProgress);
+  QSignalSpy finished(&manager_, &AIPluginManager::BatchFinished);
+  QSignalSpy running(&manager_, &AIPluginManager::AutoDetectRunning);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_TRUE(manager_.IsBatchRunning());
+  EXPECT_TRUE(manager_.IsAutoDetectRunning());
+  ASSERT_EQ(running.count(), 1);
+  EXPECT_TRUE(running.first().first().toBool());
+  ASSERT_EQ(serve_->requests.size(), 1);
+  EXPECT_EQ(serve_->requests.first().image_path, image_path_);
+  serve_->EmitResult(Detections(kOneDetection));
+  EXPECT_FALSE(manager_.IsAutoDetectRunning());
+  ASSERT_EQ(running.count(), 2);
+  EXPECT_FALSE(running.last().first().toBool());
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return done.count() == 1; }, 60000));
+
+  EXPECT_TRUE(runner_->requests.isEmpty());
+  EXPECT_EQ(annotations_.GetSegments().size(), 1u);
+  // The result arrives while the user may be drawing: a status message, no modal box
+  EXPECT_TRUE(modals_.titles.isEmpty());
+  EXPECT_EQ(status.last().first().toString(), "Plugin detected 1 objects");
+  EXPECT_EQ(progress.count(), 0);
+  EXPECT_EQ(finished.count(), 0);
+  // The model stays loaded: the next auto-detect needs no start
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_EQ(serve_->starts.size(), 1);
+  EXPECT_EQ(serve_->requests.size(), 2);
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeDropsResultForChangedImage)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  ShowOtherImage();
+  serve_->EmitResult(Detections(kOneDetection));
+  ASSERT_TRUE(QTest::qWaitFor(
+      [&]() { return status.last().first().toString().contains("image changed"); }, 60000));
+
+  // A status message, no modal box
+  EXPECT_TRUE(annotations_.GetSegments().empty());
+}
+
+// The image also changes after the result arrived but before the detections are applied.
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeDropsResultWhenImageChangesBeforeApplying)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  serve_->EmitResult(Detections(kOneDetection));
+  ShowOtherImage();
+  ASSERT_TRUE(QTest::qWaitFor(
+      [&]() { return status.last().first().toString().contains("image changed"); }, 60000));
+
+  EXPECT_TRUE(annotations_.GetSegments().empty());
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeStartFailureShowsReason)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  serve_->auto_ready = false;
+
+  manager_.RunAutoDetect(image_path_);
+  serve_->EmitFailed("Plugin was not ready within 120 s");
+  ASSERT_TRUE(QTest::qWaitFor([]() { return NonModalBox("Plugin Error") != nullptr; }, 60000));
+
+  // Neither modal nor taking the focus: the next click or Enter still reaches the canvas
+  QMessageBox* box = NonModalBox("Plugin Error");
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_FALSE(box->isModal());
+  EXPECT_TRUE(box->testAttribute(Qt::WA_ShowWithoutActivating));
+  EXPECT_EQ(box->text(), "Plugin failed to start: Plugin was not ready within 120 s");
+  EXPECT_TRUE(modals_.titles.isEmpty());
+  box->close();
+}
+
+// Reloading the same image (e.g. another display mode) gives a new pixmap but keeps the result.
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeKeepsResultWhenSameImageIsReloaded)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+
+  manager_.RunAutoDetect(image_path_);
+  canvas_.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  serve_->EmitResult(Detections(kOneDetection));
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return done.count() == 1; }, 60000));
+
+  EXPECT_EQ(annotations_.GetSegments().size(), 1u);
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeCancelSaysSoAndEndsIndicator)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy running(&manager_, &AIPluginManager::AutoDetectRunning);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  manager_.CancelBatch();
+
+  EXPECT_FALSE(manager_.IsAutoDetectRunning());
+  ASSERT_EQ(running.count(), 2);
+  EXPECT_FALSE(running.last().first().toBool());
+  EXPECT_EQ(status.last().first().toString(), "Auto-detect cancelled");
+}
+
+// While a serve auto-detect runs, neither another auto-detect nor a batch starts; the message says
+// which one is running.
+TEST_F(AIPluginManagerRunnerTest, DetectionWhileAutoDetectRunsIsRefused)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_EQ(status.last().first().toString(), "Auto-detect is already running");
+  manager_.RunBatchDetect();
+  EXPECT_TRUE(status.last().first().toString().startsWith("Auto-detect is running"));
+
+  EXPECT_EQ(serve_->requests.size(), 1);
 }
 
 TEST_F(AIPluginManagerRunnerTest, ProjectChangeStopsServePlugin)

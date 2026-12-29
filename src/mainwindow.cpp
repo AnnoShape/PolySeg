@@ -36,6 +36,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
@@ -113,6 +114,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
             ui->label->update();
             UpdateStatusBar();
           });
+  connect(ai_plugin_manager_, &AIPluginManager::BatchProgress, this,
+          &MainWindow::ShowBatchProgress);
+  connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, this, &MainWindow::ShowBatchReport);
+  ai_plugin_manager_->SetCurrentImageSource([this]() { return current_image_path_; });
 
   // Setup status bar
   status_left_ = new QLabel(this);
@@ -122,6 +127,29 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   statusBar()->addWidget(status_left_, 1);
   statusBar()->addWidget(status_center_, 2);
   statusBar()->addWidget(status_right_, 1);
+
+  // Lasting indicator of a serve auto-detect, which runs in the background; its button cancels
+  // it without taking the keyboard focus from the canvas
+  auto_detect_indicator_ = new QWidget(this);
+  auto* indicator_layout = new QHBoxLayout(auto_detect_indicator_);
+  indicator_layout->setContentsMargins(0, 0, 0, 0);
+  indicator_layout->addWidget(new QLabel("Auto-detect running...", auto_detect_indicator_));
+  auto* auto_detect_cancel = new QPushButton("Cancel", auto_detect_indicator_);
+  auto_detect_cancel->setObjectName("autoDetectCancelButton");
+  auto_detect_cancel->setFocusPolicy(Qt::NoFocus);
+  indicator_layout->addWidget(auto_detect_cancel);
+  statusBar()->addPermanentWidget(auto_detect_indicator_);
+  auto_detect_indicator_->hide();
+  connect(auto_detect_cancel, &QPushButton::clicked, this,
+          [this]()
+          {
+            if (ai_plugin_manager_->IsAutoDetectRunning())
+            {
+              ai_plugin_manager_->CancelBatch();
+            }
+          });
+  connect(ai_plugin_manager_, &AIPluginManager::AutoDetectRunning, auto_detect_indicator_,
+          &QWidget::setVisible);
 
   status_left_->setText("Ready");
   status_center_->setText("No project loaded");
@@ -1289,8 +1317,8 @@ void MainWindow::RunTrainModel()
 
 void MainWindow::RunBatchDetect()
 {
-  // The batch rewrites .meta files and may reload the current image; do not
-  // start it while the current annotations are only in memory.
+  // The batch skips approved images; save the current annotations first so
+  // that an image approved by them is skipped too.
   if (!AutoSaveCurrentImage())
   {
     QMessageBox::critical(this, "Batch Detection Not Started",
@@ -1298,6 +1326,63 @@ void MainWindow::RunBatchDetect()
     return;
   }
   ai_plugin_manager_->RunBatchDetect();
+}
+
+void MainWindow::ShowBatchProgress(int done, int total, const QString& image_path)
+{
+  if (batch_progress_ == nullptr)
+  {
+    batch_progress_ = new QProgressDialog(this);
+    batch_progress_->setWindowTitle("Batch Detection");
+    batch_progress_->setWindowModality(Qt::NonModal);
+    batch_progress_->setAutoClose(false);
+    batch_progress_->setAutoReset(false);
+    batch_progress_->setMinimumDuration(0);
+    // Shown without taking the focus from the canvas, where Esc cancels a polygon
+    batch_progress_->setAttribute(Qt::WA_ShowWithoutActivating);
+    // Only the button stops the batch; Esc and closing the window just hide it. After the
+    // report it reads Close, and an auto-detect started since is not this window's to cancel.
+    auto* cancel_button = new QPushButton("Cancel", batch_progress_);
+    batch_progress_->setCancelButton(cancel_button);
+    connect(cancel_button, &QPushButton::clicked, this,
+            [this]()
+            {
+              const AIPluginManager* manager = ai_plugin_manager_;
+              if (manager->IsBatchRunning() && !manager->IsAutoDetectRunning())
+              {
+                ai_plugin_manager_->CancelBatch();
+              }
+            });
+  }
+  batch_progress_->setCancelButtonText("Cancel");
+  batch_progress_->setMaximum(std::max(total, 1));
+  batch_progress_->setValue(done);
+  batch_progress_->setLabelText(image_path.isEmpty()
+                                    ? QString("Processed %1 of %2 images").arg(done).arg(total)
+                                    : QString("Image %1 of %2: %3")
+                                          .arg(done + 1)
+                                          .arg(total)
+                                          .arg(QFileInfo(image_path).fileName()));
+  batch_progress_->show();
+}
+
+void MainWindow::ShowBatchReport(const BatchDetectSummary& summary, const QString& report)
+{
+  if (batch_progress_ == nullptr)
+  {
+    return;
+  }
+  if (report.isEmpty())
+  {
+    batch_progress_->hide();
+    return;
+  }
+  // The report stays in the progress window, which never blocks the main window
+  batch_progress_->setMaximum(std::max(summary.total, 1));
+  batch_progress_->setValue(batch_progress_->maximum());
+  batch_progress_->setLabelText(report);
+  batch_progress_->setCancelButtonText("Close");
+  batch_progress_->show();
 }
 
 void MainWindow::ShowPluginWizard()
@@ -1330,6 +1415,7 @@ void MainWindow::ShowPluginWizard()
 
     // Update AI plugin manager
     ai_plugin_manager_->SetProjectConfig(&project_config_);
+    ai_plugin_manager_->OnPluginConfigChanged();
 
     if (!saved)
     {
@@ -1471,6 +1557,7 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
   const bool extensions_changed =
       config.GetImageExtensions() != project_config_.GetImageExtensions();
   project_config_ = config;
+  ai_plugin_manager_->OnPluginConfigChanged();
   // The image list depends on the extensions; the rescan also updates the statistics saved below.
   if (extensions_changed)
   {
@@ -1650,6 +1737,12 @@ void MainWindow::UpdateTemperatureStatsCsv(const QString& label_path, bool label
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+  // The window is not deleted on close: no plugin may keep running behind it
+  ai_plugin_manager_->StopPlugins();
+  if (batch_progress_ != nullptr)
+  {
+    batch_progress_->hide();
+  }
   FlushTemperatureStatsCsv();
   QMainWindow::closeEvent(event);
 }
