@@ -310,7 +310,9 @@ target_include_directories(ui_smoke_tests PRIVATE
 # The shortcut test reads MainWindow's action table from the source tree.
 target_compile_definitions(ui_smoke_tests PRIVATE
     POLYSEG_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    FAKE_PYTHON="$<TARGET_FILE:fake_python>"
 )
+add_dependencies(ui_smoke_tests fake_python)
 
 add_test(NAME ui_smoke_tests COMMAND ui_smoke_tests)
 

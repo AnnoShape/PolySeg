@@ -100,32 +100,12 @@
      </property>
      <layout class="QVBoxLayout" name="status_layout">
       <item>
-       <widget class="QCheckBox" name="deps_checkbox_">
-        <property name="enabled">
-         <bool>false</bool>
-        </property>
-        <property name="text">
-         <string>Installing Python dependencies...</string>
-        </property>
-       </widget>
-      </item>
-      <item>
        <widget class="QCheckBox" name="verify_checkbox_">
         <property name="enabled">
          <bool>false</bool>
         </property>
         <property name="text">
          <string>Verifying model checksum...</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="test_checkbox_">
-        <property name="enabled">
-         <bool>false</bool>
-        </property>
-        <property name="text">
-         <string>Testing model loading...</string>
         </property>
        </widget>
       </item>

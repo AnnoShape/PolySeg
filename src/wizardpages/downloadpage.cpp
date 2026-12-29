@@ -55,9 +55,7 @@ void DownloadPage::initializePage()
   ui_->speed_label_->setText(tr("Speed: -- MB/s"));
   ui_->remaining_label_->setText(tr("Remaining: --"));
 
-  ui_->deps_checkbox_->setChecked(false);
   ui_->verify_checkbox_->setChecked(false);
-  ui_->test_checkbox_->setChecked(false);
 
   ui_->cancel_button_->setEnabled(true);
 
@@ -93,9 +91,6 @@ void DownloadPage::StartDownload()
     {
       ui_->progress_label_->setText(tr("No download required"));
     }
-    ui_->deps_checkbox_->setChecked(true);
-    ui_->verify_checkbox_->setChecked(true);
-    ui_->test_checkbox_->setChecked(true);
     ui_->cancel_button_->setEnabled(false);
     emit completeChanged();
     return;
@@ -228,11 +223,6 @@ void DownloadPage::OnDownloadFinished()
                             &error))
   {
     wizard_->SetModelPath(dest_path);
-
-    // Update status
-    ui_->deps_checkbox_->setChecked(true);
-    ui_->verify_checkbox_->setChecked(true);
-    ui_->test_checkbox_->setChecked(true);
 
     download_complete_ = true;
     ui_->cancel_button_->setEnabled(false);

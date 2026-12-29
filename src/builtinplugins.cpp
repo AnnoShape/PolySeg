@@ -32,10 +32,28 @@ const char kZooNumClasses[] = "auto";
 // Folder of the plugin files inside the project (README "Available Plugins").
 const char kProjectPluginDir[] = "plugin";
 
-const Spec kSpecs[] = {
-    {"smp", "Segmentation Models PyTorch", "smp_plugin.py", "smp.txt"},
-    {"detectron2", "Detectron2", "detectron2_plugin.py", "detectron2.txt"},
-};
+// Detectron2 is built from source against the installed torch (README: --no-build-isolation),
+// so torch must be there before pip reads the requirements.
+const QList<Spec>& Specs()
+{
+  static const QList<Spec> specs = {
+      {"smp",
+       "Segmentation Models PyTorch",
+       "smp_plugin.py",
+       "smp.txt",
+       {},
+       {},
+       {"torch", "segmentation_models_pytorch", "cv2", "albumentations", "yaml"}},
+      {"detectron2",
+       "Detectron2",
+       "detectron2_plugin.py",
+       "detectron2.txt",
+       {"torch>=1.13.0", "torchvision>=0.14.0"},
+       {"--no-build-isolation"},
+       {"torch", "detectron2", "cv2"}},
+  };
+  return specs;
+}
 
 // The argument templates of README "Available Plugins"; tests/plugins/example_plugin_args.json
 // lists the options the scripts accept.
@@ -181,7 +199,7 @@ bool CopyResource(const QString& resource, const QString& destination, QStringLi
 
 const Spec* Find(const QString& plugin_id)
 {
-  for (const Spec& spec : kSpecs)
+  for (const Spec& spec : Specs())
   {
     if (spec.id == plugin_id)
     {

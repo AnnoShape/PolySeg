@@ -23,6 +23,10 @@ struct Spec
   QString name;               // PluginConfig::name
   QString script_file;        // File name of the script, e.g. "smp_plugin.py"
   QString requirements_file;  // File name of the pip requirements, e.g. "smp.txt"
+  // Installed before the requirements: packages the build of a requirement imports.
+  QStringList pip_preinstall;
+  QStringList pip_args;        // Extra arguments of `pip install -r`
+  QStringList verify_modules;  // Imported to check the environment
 };
 
 // What the wizard pages selected.
