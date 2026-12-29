@@ -248,3 +248,25 @@ TEST_F(ImageListFilterModelTest, StateChangeUpdatesFilteredRows)
   model_.RefreshImage("cam_a_002.png");
   EXPECT_EQ(filter_.rowCount(), 0);
 }
+
+TEST_F(ImageListFilterModelTest, FilterChangeIsOneLayoutChange)
+{
+  ASSERT_EQ(filter_.rowCount(), 5);
+  int removed = 0;
+  int inserted = 0;
+  int layouts = 0;
+  QObject::connect(&filter_, &QAbstractItemModel::rowsRemoved, [&removed]() { ++removed; });
+  QObject::connect(&filter_, &QAbstractItemModel::rowsInserted, [&inserted]() { ++inserted; });
+  QObject::connect(&filter_, &QAbstractItemModel::layoutChanged, [&layouts]() { ++layouts; });
+
+  // Hides two separate blocks of rows (1 and 3-4) and shows them again: no signal per block.
+  filter_.SetStateFilter(ImageState::kAnnotated);
+  ASSERT_EQ(filter_.rowCount(), 2);
+  filter_.SetStateFilter(std::nullopt);
+  ASSERT_EQ(filter_.rowCount(), 5);
+  filter_.SetNameFilter("001");
+  ASSERT_EQ(filter_.rowCount(), 2);
+  EXPECT_EQ(removed, 0);
+  EXPECT_EQ(inserted, 0);
+  EXPECT_EQ(layouts, 3);
+}

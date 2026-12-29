@@ -135,14 +135,17 @@ void ImageListFilterModel::SetStateFilter(std::optional<ImageState> state)
 {
   if (state == state_filter_) return;
   state_filter_ = state;
-  invalidateFilter();
+  // invalidate(), not invalidateFilter(): the latter signals every hidden or shown block of
+  // rows on its own, and interleaved states make thousands of blocks in a large project
+  // (0.75 s per filter change with 10 000 images); invalidate() is one layout change.
+  invalidate();
 }
 
 void ImageListFilterModel::SetNameFilter(const QString& text)
 {
   if (text == name_filter_) return;
   name_filter_ = text;
-  invalidateFilter();
+  invalidate();  // see SetStateFilter
 }
 
 bool ImageListFilterModel::filterAcceptsRow(int source_row, const QModelIndex& source_parent) const
