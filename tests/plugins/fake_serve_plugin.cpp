@@ -8,6 +8,8 @@
 //   exit_before_ready  writes a reason to stderr and exits with code 1
 //   noisy_exit         writes 30 stderr lines, one of 100 KiB, the reason and an unfinished
 //                      line, then exits with code 1 before ready
+//   blank_stderr_exit  writes the reason and 30 blank CRLF lines to stderr, then exits with code 1
+//                      before ready
 //   bad_protocol       announces protocol 2
 //   hang_on_image      never answers a request
 //   crash_on_image     writes a reason to stderr and exits with code 3 on a request
@@ -96,6 +98,16 @@ int main(int argc, char** argv)
     std::cerr << std::string(100 * 1024, 'x') << '\n'
               << "fake plugin: real cause\n"
               << "fake plugin: unfinished" << std::flush;
+    return 1;
+  }
+  if (mode == "blank_stderr_exit")
+  {
+    std::cerr << "fake plugin: real cause\n";
+    for (int i = 0; i < 30; ++i)
+    {
+      std::cerr << "\r\n";
+    }
+    std::cerr << std::flush;
     return 1;
   }
   if (mode == "slow_start")

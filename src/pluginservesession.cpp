@@ -1,5 +1,6 @@
 #include "pluginservesession.h"
 
+#include <QDeadlineTimer>
 #include <QPointer>
 
 #include "logger.h"
@@ -7,6 +8,9 @@
 namespace
 {
 
+// Lines of plugin stderr kept for failure messages, and their maximum length.
+constexpr int kStderrTailLines = 20;
+constexpr int kStderrTailLineChars = 500;
 // Characters of an ignored stdout line quoted in the warning.
 constexpr int kQuotedLineChars = 200;
 
@@ -28,13 +32,16 @@ QProcessPluginServeSession::~QProcessPluginServeSession()
 {
   if (process_ != nullptr)
   {
-    Release();
+    Release(true);
   }
-  // The current process and any killed by Stop() that have not finished yet
+  // The current process and any still in their grace period after Stop(), sharing one grace
+  // period
+  const QDeadlineTimer deadline(kShutdownGraceMs);
   for (QProcess* process : findChildren<QProcess*>())
   {
     process->disconnect();
-    if (process->state() != QProcess::NotRunning)
+    if (process->state() != QProcess::NotRunning &&
+        !process->waitForFinished(static_cast<int>(deadline.remainingTime())))
     {
       process->kill();
       process->waitForFinished();
@@ -46,16 +53,17 @@ void QProcessPluginServeSession::Start(const PluginServeStart& start)
 {
   if (process_ != nullptr)
   {
-    Release();
+    Release(true);
   }
   stdout_lines_.Clear();
+  stderr_lines_.Clear();
+  stderr_tail_.clear();
   pending_id_.clear();
   result_queued_ = false;
   ++generation_;
 
   process_ = new QProcess(this);
   process_->setProcessChannelMode(QProcess::SeparateChannels);
-  process_->setStandardErrorFile(QProcess::nullDevice());
   if (!start.working_directory.isEmpty())
   {
     process_->setWorkingDirectory(start.working_directory);
@@ -66,6 +74,8 @@ void QProcessPluginServeSession::Start(const PluginServeStart& start)
   }
   connect(process_, &QProcess::readyReadStandardOutput, this,
           &QProcessPluginServeSession::ReadStdout);
+  connect(process_, &QProcess::readyReadStandardError, this,
+          &QProcessPluginServeSession::ReadStderr);
   connect(process_, &QProcess::finished, this, &QProcessPluginServeSession::OnFinished);
   // Possibly emitted from within start(): Failed must not be
   connect(process_, &QProcess::errorOccurred, this,
@@ -124,7 +134,7 @@ void QProcessPluginServeSession::Stop()
 {
   if (process_ != nullptr)
   {
-    Release();
+    Release(true);
   }
   state_ = State::kStopped;
   pending_id_.clear();
@@ -150,6 +160,36 @@ void QProcessPluginServeSession::ReadStdout()
   if (alive && process_ == reading && stdout_lines_.Overflowed())
   {
     Fail("Protocol error: plugin wrote a stdout line longer than 16 MiB");
+  }
+}
+
+void QProcessPluginServeSession::ReadStderr()
+{
+  QProcess* const reading = process_;
+  if (reading == nullptr)
+  {
+    return;
+  }
+  stderr_lines_.Append(reading->readAllStandardError());
+  QByteArray bytes;
+  const QPointer<QProcessPluginServeSession> alive(this);
+  while (alive && process_ == reading)
+  {
+    if (!stderr_lines_.Next(&bytes))
+    {
+      if (!stderr_lines_.Overflowed())
+      {
+        break;
+      }
+      bytes = stderr_lines_.TakeOverlongPart();
+    }
+    const QString line = QString::fromUtf8(bytes).trimmed();
+    if (line.isEmpty())
+    {
+      continue;  // Blank lines (or a lone CR) would push the cause out of the tail
+    }
+    AppendToStderrTail(line);
+    emit LogLine(line);
   }
 }
 
@@ -235,9 +275,13 @@ void QProcessPluginServeSession::OnFinished(int exit_code, QProcess::ExitStatus 
   {
     return;
   }
-  // Lines written just before the exit (a ready, a result)
+  // Lines written just before the exit (a ready, a result, the reason on stderr)
   const QPointer<QProcessPluginServeSession> alive(this);
-  ReadStdout();
+  ReadStderr();
+  if (alive)
+  {
+    ReadStdout();
+  }
   if (!alive || process_ != finished)
   {
     return;
@@ -246,7 +290,7 @@ void QProcessPluginServeSession::OnFinished(int exit_code, QProcess::ExitStatus 
   {
     // It answered the request and then exited: not a failure of that request
     spdlog::warn("Plugin serve session: plugin exited after its last result");
-    Release();
+    Release(false);
     state_ = State::kStopped;
     return;
   }
@@ -281,15 +325,38 @@ void QProcessPluginServeSession::OnTimeout()
 
 void QProcessPluginServeSession::Fail(const QString& reason)
 {
+  // A LogLine slot may stop or restart the session (or delete it): then this failure is void
+  const QPointer<QProcessPluginServeSession> alive(this);
+  const QProcess* const failing = process_;
+  ReadStderr();
+  if (!alive || process_ != failing)
+  {
+    return;
+  }
+  const QString unfinished = QString::fromUtf8(stderr_lines_.TakeRemainder()).trimmed();
+  if (!unfinished.isEmpty())
+  {
+    AppendToStderrTail(unfinished);
+    emit LogLine(unfinished);
+    if (!alive || process_ != failing)
+    {
+      return;
+    }
+  }
+  QString message = reason;
+  if (!stderr_tail_.isEmpty())
+  {
+    message += "\n\nPlugin stderr (last lines):\n" + stderr_tail_.join('\n');
+  }
   if (process_ != nullptr)
   {
-    Release();
+    Release(false);
   }
   state_ = State::kStopped;
   pending_id_.clear();
   result_queued_ = false;
-  spdlog::error("Plugin serve session failed: {}", reason.toStdString());
-  emit Failed(reason);
+  spdlog::error("Plugin serve session failed: {}", message.toStdString());
+  emit Failed(message);
 }
 
 void QProcessPluginServeSession::FailLater(QProcess* process, const QString& reason)
@@ -305,13 +372,22 @@ void QProcessPluginServeSession::FailLater(QProcess* process, const QString& rea
                      });
 }
 
+void QProcessPluginServeSession::AppendToStderrTail(const QString& line)
+{
+  stderr_tail_.append(line.left(kStderrTailLineChars));
+  while (stderr_tail_.size() > kStderrTailLines)
+  {
+    stderr_tail_.removeFirst();
+  }
+}
+
 void QProcessPluginServeSession::Warn(const QString& message)
 {
   spdlog::warn("{}", message.toStdString());
   emit Warning(message);
 }
 
-void QProcessPluginServeSession::Release()
+void QProcessPluginServeSession::Release(bool graceful)
 {
   QProcess* const process = process_;
   process_ = nullptr;
@@ -323,5 +399,12 @@ void QProcessPluginServeSession::Release()
     return;
   }
   connect(process, &QProcess::finished, process, &QObject::deleteLater);
-  process->kill();
+  if (!graceful)
+  {
+    process->kill();
+    return;
+  }
+  process->write(serveprotocol::ShutdownRequest());
+  process->closeWriteChannel();
+  QTimer::singleShot(kShutdownGraceMs, process, [process]() { process->kill(); });
 }
