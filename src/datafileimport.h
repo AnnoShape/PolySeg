@@ -26,7 +26,8 @@ struct Options
   bool replace_existing = false;  // false: an image already in images_dir is skipped
   // Folder-prefix naming of Add Images: the source base becomes FilePrefix(source) + base, for
   // the image and the temperature copy (an image already imported under the plain base keeps
-  // that name). Unset: the plain file name (no project).
+  // that name). Without a base path the plain base is used unless another file holds it, then
+  // FolderPathPrefix(source) + base. Unset: the plain file name (no project).
   std::optional<ImportPathConfig> folder_prefix;
 };
 
@@ -94,6 +95,23 @@ class Batch
   FileResult ImportOne(const QString& source_path);
   // Source base used in the image and temperature copy names (with the folder prefix).
   QString SourceBase(const QString& source_path) const;
+  // Who holds the image and temperature copy names of source base `base` (Import Data without
+  // a base path). `copy_text` caches the expected temperature copy of `source_path`.
+  enum class Occupant
+  {
+    kFree,        // neither the image nor the copy exists
+    kSameSource,  // they hold this source (same copy content, else same image pixels)
+    kOther,       // they hold another file
+    kThisBatch,   // written by another file of this batch
+    kError        // the source could not be read (error set)
+  };
+  Occupant CheckBase(const QString& source_path, const QString& base, const QImage& image,
+                     int width, int height, std::optional<QByteArray>* copy_text, QString* error);
+  // Without a base path: the plain source base unless another file holds it, then the whole
+  // folder path base (FolderPathPrefix). Sets `base` and result->image_path; false (with
+  // result->reason) when both names hold other files and Replace is off.
+  bool ChooseBaseWithoutBasePath(const QImage& image, int width, int height, QString* base,
+                                 FileResult* result);
   // Creates the missing temperature copy of a file whose image was skipped (Replace off).
   void AddMissingCopy(const QString& source_base, FileResult* result);
 

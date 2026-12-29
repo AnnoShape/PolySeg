@@ -144,7 +144,12 @@ For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` and, unless
 [Import Path Prefix](#import-path-prefix), exactly as *Add Images* builds it,
 followed by the file name without its last extension: `frame.0001.txt` and `frame.0002.txt`
 stay separate, and with a base path set so do `cam1/frame.txt` and `cam2/frame.txt`
-(`cam1_frame`, `cam2_frame`; without a base path there is no prefix and the second one fails).
+(`cam1_frame`, `cam2_frame`). Without a base path the plain `frame` is used; if another file
+already holds it, the second one gets the whole folder path (`home_user_cam2_frame`). A name
+holds the same file when its `thermal/` copy has the same content (else: when its image has the
+same pixels; so without a copy, new render settings count as another file); then the image is
+skipped (or replaced). When both names hold other files the import fails for that file, unless
+Replace is on (the folder path name is replaced).
 An image imported before this naming (no prefix, `metadata_frame_<W>x<H>.png`) is treated as
 the image of that file: it is skipped (or replaced) under its old name and its temperature
 copy keeps the old name too, so importing again never creates a second image. Edge Assist and the thermal plugins find the copy there, also
@@ -574,9 +579,12 @@ Builds a filename prefix from the source folder structure, so images from differ
 collide.
 
 - **Base Path to Strip**: root directory removed from the source path. The prefix is used only
-  when it is set: with an empty base path (the default) files keep their own names. (Before,
-  an empty base path put the whole absolute folder path in front of every name; an image
-  added that way is recognised as already in the project and not added again.)
+  when it is set. With an empty base path (the default) a file keeps its own name; when the
+  project already has a *different* file of that name (another content), the file gets the
+  whole folder path as prefix instead (`home_user_cam2_photo.jpg`). A name that already holds
+  the same image means the file is in the project: it is skipped. When both names hold other
+  files, the file is not added and the result message says why. (Images added before with
+  the whole folder path prefix are recognised the same way.)
 - **Folders to Skip**: folder names left out of the prefix
 
 ```

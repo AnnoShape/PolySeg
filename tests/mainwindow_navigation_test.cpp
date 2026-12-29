@@ -767,3 +767,46 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesKeepsALegacyImage)
   EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t));
   EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal/cam1_t.txt"));
 }
+
+// PS-100: without a base path two different files with the same name from two folders are both
+// added (the second with the whole folder path prefix); adding the same file again is skipped.
+TEST_F(MainWindowNavigationTest, DefaultImportPathsAddSameNamedFilesFromTwoFolders)
+{
+  ProjectConfig config = window_->Config();
+  config.SetImportPathConfig(ImportPathConfig());
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(config));
+
+  QStringList sources;
+  for (const QString& folder : {"a", "b"})
+  {
+    QDir().mkpath(root_.path() + "/import/" + folder);
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(folder == QString("a") ? Qt::white : Qt::black);
+    sources << root_.path() + "/import/" + folder + "/same.png";
+    ASSERT_TRUE(image.save(sources.last()));
+  }
+  const QString full_b = ImportPathConfig().FolderPathPrefix(sources[1]) + "same.png";
+  AddImages({sources[0]});
+  AddImages({sources[1]});
+  EXPECT_TRUE(window_->ImageList().contains("same.png"));
+  EXPECT_TRUE(window_->ImageList().contains(full_b));
+  EXPECT_EQ(ReadFile(dir_ + "/images/same.png"), ReadFile(sources[0]));
+  EXPECT_EQ(ReadFile(dir_ + "/images/" + full_b), ReadFile(sources[1]));
+
+  const int images_before = window_->ImageList().size();
+  AddImages(sources);
+  EXPECT_EQ(window_->ImageList().size(), images_before);
+
+  // Import Data as Image follows the same rule
+  const QString t1 = WriteImportFile("cam1/t.txt", "2 2\n30 31\n32 33\n");
+  const QString t2 = WriteImportFile("cam2/t.txt", "2 2\n33 32\n31 30\n");
+  const QString full_t2 = ImportPathConfig().FolderPathPrefix(t2) + "t";
+  ImportData({t1}, false);
+  const QString message = ImportData({t2}, false);
+  EXPECT_TRUE(message.contains("Imported as metadata_" + full_t2 + "_2x2.png"))
+      << message.toStdString();
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t1));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/" + full_t2 + ".txt"), ReadFile(t2));
+  const QString again = ImportData({t1, t2}, false);
+  EXPECT_TRUE(again.contains("Skipped: 2")) << again.toStdString();
+}

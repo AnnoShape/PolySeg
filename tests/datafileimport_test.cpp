@@ -522,6 +522,77 @@ TEST_F(DataFileImportTest, DefaultFolderPrefixKeepsThePlainName)
   EXPECT_EQ(result.temperature_path, Path("project/thermal/frame.txt"));
 }
 
+// PS-100: without a base path a different file with the same name gets the whole folder path
+// name instead of being skipped as "already in the project"; the same file is skipped.
+TEST_F(DataFileImportTest, DefaultFolderPrefixFallsBackToTheFolderPathForAnotherFile)
+{
+  Options options = ProjectOptions();
+  options.folder_prefix = ImportPathConfig();
+  const QString cam1 = WriteSource("src/cam1/frame.txt", kFrame);
+  const QString cam2 = WriteSource("src/cam2/frame.txt", "3 2\n31 31 31\n31 31 31\n");
+  const QString cam3 = WriteSource("src/cam3/frame.txt", "3 2\n32 32 32\n32 32 32\n");
+  const QString full2 = ImportPathConfig().FolderPathPrefix(cam2) + "frame";
+  ASSERT_EQ(Batch(options).Import(cam1).status, Status::kImported);
+
+  Batch batch(options);
+  const auto second = batch.Import(cam2);
+  ASSERT_EQ(second.status, Status::kImported) << second.reason.toStdString();
+  EXPECT_EQ(second.image_path, Path("project/images/" + ImportedImageFileName(full2, 3, 2)));
+  EXPECT_EQ(second.temperature_path, Path("project/thermal/" + full2 + ".txt"));
+  EXPECT_EQ(ReadFile(Path("project/thermal/frame.txt")), kFrame);
+
+  // The same files again: both are already in the project, under their own names
+  Batch again(options);
+  const auto first_again = again.Import(cam1);
+  const auto second_again = again.Import(cam2);
+  EXPECT_EQ(first_again.status, Status::kSkipped) << first_again.reason.toStdString();
+  EXPECT_EQ(first_again.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(second_again.status, Status::kSkipped) << second_again.reason.toStdString();
+  EXPECT_EQ(second_again.image_path, second.image_path);
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files).size(), 2);
+
+  // A third file whose folder path name is taken by another file (cam2's copy moved there)
+  // fails without Replace and replaces that name with it
+  const QString full3 = ImportPathConfig().FolderPathPrefix(cam3) + "frame";
+  ASSERT_TRUE(
+      QFile::copy(second.image_path, Path("project/images/" + ImportedImageFileName(full3, 3, 2))));
+  ASSERT_TRUE(QFile::copy(second.temperature_path, Path("project/thermal/" + full3 + ".txt")));
+  const auto third = Batch(options).Import(cam3);
+  EXPECT_EQ(third.status, Status::kFailed);
+  EXPECT_TRUE(third.reason.contains("already in the project from other files"))
+      << third.reason.toStdString();
+  options.replace_existing = true;
+  const auto replaced = Batch(options).Import(cam3);
+  EXPECT_EQ(replaced.status, Status::kImported) << replaced.reason.toStdString();
+  EXPECT_EQ(replaced.image_path, Path("project/images/" + ImportedImageFileName(full3, 3, 2)));
+  EXPECT_EQ(ReadFile(replaced.temperature_path), ReadFile(cam3));
+  EXPECT_EQ(ReadFile(Path("project/thermal/frame.txt")), kFrame);
+}
+
+// Same rule in one batch and without temperature copies (the image pixels are compared).
+TEST_F(DataFileImportTest, DefaultFolderPrefixWithoutCopiesComparesThePixels)
+{
+  Options options = ProjectOptions();
+  options.thermal_dir.clear();
+  options.folder_prefix = ImportPathConfig();
+  const QString cam1 = WriteSource("src/cam1/frame.txt", kFrame);
+  const QString cam2 = WriteSource("src/cam2/frame.txt", "3 2\n31 31 31\n31 31 31\n");
+  Batch batch(options);
+  const auto first = batch.Import(cam1);
+  const auto second = batch.Import(cam2);
+  ASSERT_EQ(first.status, Status::kImported) << first.reason.toStdString();
+  ASSERT_EQ(second.status, Status::kImported) << second.reason.toStdString();
+  EXPECT_EQ(first.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(second.image_path,
+            Path("project/images/" +
+                 ImportedImageFileName(ImportPathConfig().FolderPathPrefix(cam2) + "frame", 3, 2)));
+
+  Batch again(options);
+  EXPECT_EQ(again.Import(cam1).status, Status::kSkipped);
+  EXPECT_EQ(again.Import(cam2).status, Status::kSkipped);
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files).size(), 2);
+}
+
 // PS-100: an image imported before the folder prefix (plain name) is the image of that file:
 // it is skipped under its old name and gets its missing copy under the old name too.
 TEST_F(DataFileImportTest, LegacyUnprefixedImageIsAlreadyInTheProject)

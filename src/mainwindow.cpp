@@ -4,6 +4,7 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QBrush>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColorDialog>
@@ -77,6 +78,54 @@
 #include "shortcutssettingstab.h"
 #include "ui_mainwindow.h"
 #include "viewfiltersummary.h"
+
+namespace
+{
+
+// What Add Images writes to images/ for `source_path`: the file itself, or with the project
+// crop the cropped image encoded as the copy is saved (QImage::save picks the format from the
+// suffix). Empty when the file cannot be read or the crop does not fit (it is not added then).
+QByteArray AddedImageContent(const QString& source_path, bool crop_enabled, const CropConfig& crop)
+{
+  QFile file(source_path);
+  if (!file.open(QIODevice::ReadOnly))
+  {
+    return QByteArray();
+  }
+  const QByteArray bytes = file.readAll();
+  if (!crop_enabled)
+  {
+    return bytes;
+  }
+  const QImage image = QImage::fromData(bytes);
+  if (image.isNull())
+  {
+    return bytes;  // copied uncropped, like AddImageFiles does
+  }
+  QImage cropped;
+  QString error;
+  if (!datafileimport::ApplyProjectCrop(image, crop, &cropped, &error))
+  {
+    return QByteArray();
+  }
+  QBuffer buffer;
+  buffer.open(QIODevice::WriteOnly);
+  const QByteArray format = QFileInfo(source_path).suffix().toLower().toLatin1();
+  return cropped.save(&buffer, format.constData()) ? buffer.data() : QByteArray();
+}
+
+// True when the file at `path` holds exactly `content` (never for empty content).
+bool FileHasContent(const QString& path, const QByteArray& content)
+{
+  if (content.isEmpty() || QFileInfo(path).size() != content.size())
+  {
+    return false;
+  }
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) && file.readAll() == content;
+}
+
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent, bool load_last_project)
     : QMainWindow(parent),
@@ -581,18 +630,60 @@ void MainWindow::AddImageFiles(const QStringList& files)
 
     // Folder-prefix naming from ImportPathConfig (shared with Import Data as Image)
     const ImportPathConfig& import_paths = project_config_.GetImportPathConfig();
-    const QString prefix = import_paths.FilePrefix(source_path);
-
-    // Create final filename with prefix
-    QString prefixed_filename = prefix + filename;
+    QString prefixed_filename = import_paths.FilePrefix(source_path) + filename;
     QString dest_path = images_dir + "/" + prefixed_filename;
-    // Before PS-100 an image added without a base path got its whole folder path as prefix:
-    // an image with that name is this file, already in the project.
-    const QString legacy_path =
-        images_dir + "/" + import_paths.FolderPathPrefix(source_path) + filename;
-
-    // Check if file already exists
-    if (QFile::exists(dest_path) || QFile::exists(legacy_path))
+    if (import_paths.base_path.isEmpty())
+    {
+      // Without a base path the plain name is used. A different file of that name moves this
+      // one to the whole folder path name (the name Add Images used before PS-100, so images
+      // added that way are recognised too). A name holding the same image means the file is
+      // already in the project.
+      QStringList names{filename};
+      const QString full_name = import_paths.FolderPathPrefix(source_path) + filename;
+      if (full_name != filename)
+      {
+        names << full_name;
+      }
+      std::optional<QByteArray> content;  // what this file becomes in images/, read once
+      QString free_name;
+      bool already_added = false;
+      for (const QString& name : names)
+      {
+        const QString path = images_dir + "/" + name;
+        if (!QFile::exists(path))
+        {
+          if (free_name.isEmpty())
+          {
+            free_name = name;
+          }
+          continue;
+        }
+        if (!content)
+        {
+          content = AddedImageContent(source_path, project_config_.IsCropEnabled(),
+                                      project_config_.GetCropConfig());
+        }
+        if (FileHasContent(path, *content))
+        {
+          already_added = true;
+          break;
+        }
+      }
+      if (already_added)
+      {
+        skipped++;
+        continue;
+      }
+      if (free_name.isEmpty())
+      {
+        failed.append(filename + ": " + names.join(" and ") +
+                      " are already in the project with other content");
+        continue;
+      }
+      prefixed_filename = free_name;
+      dest_path = images_dir + "/" + prefixed_filename;
+    }
+    else if (QFile::exists(dest_path))
     {
       skipped++;
       continue;

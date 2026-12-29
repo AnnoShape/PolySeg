@@ -333,6 +333,92 @@ void Batch::AddMissingCopy(const QString& source_base, FileResult* result)
   result->note = "temperature copy added";
 }
 
+Batch::Occupant Batch::CheckBase(const QString& source_path, const QString& base,
+                                 const QImage& image, int width, int height,
+                                 std::optional<QByteArray>* copy_text, QString* error)
+{
+  const QString image_path =
+      QDir(options_.images_dir).filePath(ImportedImageFileName(base, width, height));
+  const QString copy_path =
+      options_.thermal_dir.isEmpty()
+          ? QString()
+          : QDir(options_.thermal_dir).filePath(ImportedTemperatureFileName(base, source_path));
+  if (written_by_.contains(image_path) || (!copy_path.isEmpty() && written_by_.contains(copy_path)))
+    return Occupant::kThisBatch;
+  // The temperature copy holds the source values, so it identifies the source also after a
+  // change of the render settings; without one the rendered pixels are compared.
+  if (!copy_path.isEmpty() && QFileInfo::exists(copy_path))
+  {
+    if (!copy_text->has_value())
+    {
+      QByteArray source_text;
+      QByteArray cropped_text;
+      if (!ReadAll(source_path, &source_text, error) ||
+          !CropDataText(source_text, options_.settings, &cropped_text, error))
+        return Occupant::kError;
+      *copy_text = cropped_text;
+    }
+    QByteArray existing;
+    if (!ReadAll(copy_path, &existing, error))
+      return Occupant::kError;
+    return existing == **copy_text ? Occupant::kSameSource : Occupant::kOther;
+  }
+  if (!QFileInfo::exists(image_path))
+    return Occupant::kFree;
+  const QImage existing(image_path);
+  return !existing.isNull() && existing.convertToFormat(image.format()) == image
+             ? Occupant::kSameSource
+             : Occupant::kOther;
+}
+
+bool Batch::ChooseBaseWithoutBasePath(const QImage& image, int width, int height, QString* base,
+                                      FileResult* result)
+{
+  const QString& source_path = result->source_path;
+  const QString plain = ImportedSourceBase(source_path);
+  QStringList candidates{plain};
+  const QString full = options_.folder_prefix->FolderPathPrefix(source_path) + plain;
+  if (full != plain)
+    candidates << full;
+
+  std::optional<QByteArray> copy_text;
+  QString chosen;
+  Occupant last = Occupant::kFree;
+  for (const QString& candidate : candidates)
+  {
+    last = CheckBase(source_path, candidate, image, width, height, &copy_text, &result->reason);
+    if (last == Occupant::kError)
+      return false;
+    if (last == Occupant::kSameSource)
+    {
+      chosen = candidate;
+      break;
+    }
+    if (last == Occupant::kFree && chosen.isEmpty())
+      chosen = candidate;
+  }
+  const QDir images_dir(options_.images_dir);
+  if (chosen.isEmpty())
+  {
+    // Every name holds another file. Replace overwrites the last one (the whole folder path
+    // name); a name written by this batch is reported by ImportOne.
+    chosen = candidates.last();
+    if (last == Occupant::kOther && !options_.replace_existing)
+    {
+      QStringList names;
+      for (const QString& candidate : candidates)
+        names << ImportedImageFileName(candidate, width, height);
+      result->image_path = images_dir.filePath(ImportedImageFileName(chosen, width, height));
+      result->reason =
+          QString("%1 already in the project from other files").arg(names.join(" and "));
+      return false;
+    }
+  }
+  *base = chosen;
+  result->image_path = images_dir.filePath(ImportedImageFileName(chosen, width, height));
+  return true;
+}
+
 FileResult Batch::ImportOne(const QString& source_path)
 {
   FileResult result;
@@ -348,6 +434,8 @@ FileResult Batch::ImportOne(const QString& source_path)
   }
 
   // The name keeps the size before the project crop, as single-file import always did.
+  const int name_width = image.width();
+  const int name_height = image.height();
   QString base = SourceBase(source_path);
   const QDir images_dir(options_.images_dir);
   result.image_path =
@@ -376,6 +464,11 @@ FileResult Batch::ImportOne(const QString& source_path)
       return result;
     }
     image = cropped;
+  }
+  if (options_.folder_prefix && options_.folder_prefix->base_path.isEmpty() &&
+      !ChooseBaseWithoutBasePath(image, name_width, name_height, &base, &result))
+  {
+    return result;
   }
 
   if (written_by_.contains(result.image_path))
