@@ -36,8 +36,13 @@ bool AskWithDialog(const PromptInfo& info, QWidget* parent)
   commands->setReadOnly(true);
   commands->setLineWrapMode(QPlainTextEdit::NoWrap);
   commands->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-  commands->setPlainText(QStringLiteral("Script:\n%1\n\nDetect:\n%2\n\nTrain:\n%3")
-                             .arg(info.script_path, info.detect_command, info.train_command));
+  QString command_text = QStringLiteral("Script:\n%1\n\nDetect:\n%2\n\nTrain:\n%3")
+                             .arg(info.script_path, info.detect_command, info.train_command);
+  if (!info.serve_command.isEmpty())
+  {
+    command_text += QStringLiteral("\n\nServe:\n") + info.serve_command;
+  }
+  commands->setPlainText(command_text);
 
   auto* coverage = new QLabel(
       QStringLiteral("Approval covers the command, interpreter, settings, the script and the "

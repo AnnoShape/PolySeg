@@ -42,6 +42,12 @@ struct PluginConfig
   QString detect_args;  // Arguments for detection (e.g., "detect --model {model} --image {image}
                         // --conf {confidence}")
   QString train_args;   // Arguments for training (e.g., "train --data {dataset} --epochs {epochs}")
+  // Arguments for serve mode (README "Serve mode"), same placeholders as detect_args except
+  // {image}; empty: the plugin has no serve mode and detection runs one process per image.
+  QString serve_args;
+  int startup_timeout_s;  // Serve mode: start until the plugin is ready (model load).
+  int image_timeout_s;    // One image until its result (serve and one-shot batch).
+  static constexpr int kMaxTimeoutS = 3600;  // Both timeouts are at most one hour.
   QMap<QString, QString> settings;  // Custom plugin settings (model_path, confidence, etc.)
 
   // Wizard-configured fields

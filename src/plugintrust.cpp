@@ -219,6 +219,12 @@ QByteArray Fingerprint(const PluginConfig& plugin, const QString& project_dir)
     AddFolder(hash, folder, folder, budget);
     AddField(hash, budget.exceeded ? QByteArrayLiteral("<folder truncated>") : QByteArray());
   }
+  // Only when set, so plugins trusted before serve mode existed stay trusted.
+  if (!plugin.serve_args.isEmpty())
+  {
+    AddField(hash, QByteArrayLiteral("serve_args"));
+    AddField(hash, plugin.serve_args.toUtf8());
+  }
   return hash.result().toHex();
 }
 
@@ -268,6 +274,10 @@ bool EnsureTrusted(const PluginConfig& plugin, const QString& project_dir, Trust
   info.decision = decision;
   info.detect_command = ExpandedCommand(plugin, plugin.detect_args, project_dir);
   info.train_command = ExpandedCommand(plugin, plugin.train_args, project_dir);
+  if (!plugin.serve_args.isEmpty())
+  {
+    info.serve_command = ExpandedCommand(plugin, plugin.serve_args, project_dir);
+  }
   info.script_path = plugincommand::ResolveProjectPath(plugin.script_path, project_dir);
   if (!prompt || !prompt(info))
   {
