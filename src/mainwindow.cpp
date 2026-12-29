@@ -2697,9 +2697,11 @@ void MainWindow::ShowTemperatureStatistics()
   QApplication::restoreOverrideCursor();
   if (!computed.has_value())
   {
+    const QString reason = assist.FallbackReason();
     QMessageBox::warning(this, "Temperature Statistics",
                          "The statistics could not be computed: no temperature data matching "
-                         "the image (see the log).");
+                         "the image" +
+                             (reason.isEmpty() ? QString(" (see the log).") : ":\n" + reason));
     return;
   }
   const auto& rows = *computed;

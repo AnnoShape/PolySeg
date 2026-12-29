@@ -2167,6 +2167,39 @@ TEST(PolygonCanvasEdgeAssistTest, FieldIsBuiltInBackgroundAndReportedWhenReady)
       << messages.last().at(0).toString().toStdString();
 }
 
+// A colour (palette) image without a temperature file: edge assist warns once per image that it
+// is off instead of tracing false edges in the grey levels.
+TEST(PolygonCanvasEdgeAssistTest, ColourImageWithoutTemperaturesWarnsOnce)
+{
+  PolygonCanvas canvas;
+  QPixmap palette_image(16, 12);
+  palette_image.fill(QColor(200, 60, 0));
+  canvas.setPixmap(palette_image);
+  QSignalSpy messages(&canvas, &PolygonCanvas::EdgeAssistMessage);
+  const auto warnings = [&messages]()
+  {
+    int count = 0;
+    for (const auto& args : messages)
+    {
+      if (args.at(0).toString().startsWith("Edge assist off: colour image"))
+        ++count;
+    }
+    return count;
+  };
+  canvas.SetIsothermsVisible(true);
+  ASSERT_TRUE(QTest::qWaitFor([&canvas] { return canvas.GetEdgeAssist().FieldCurrent(); }, 10000));
+  EXPECT_EQ(warnings(), 1);
+  EXPECT_FALSE(canvas.GetEdgeAssist().Field().IsValid());
+  canvas.SetLiveWireEnabled(true);
+  canvas.SetGradientSnapEnabled(true);
+  EXPECT_EQ(warnings(), 1);
+
+  // A new colour image warns again
+  canvas.setPixmap(palette_image);
+  ASSERT_TRUE(QTest::qWaitFor([&canvas] { return canvas.GetEdgeAssist().FieldCurrent(); }, 10000));
+  EXPECT_EQ(warnings(), 2);
+}
+
 // A new image while the previous one's field is building: the old result is dropped and the
 // field that arrives belongs to the new image.
 TEST(PolygonCanvasEdgeAssistTest, ImageChangeDropsFieldOfPreviousImage)
@@ -2178,7 +2211,8 @@ TEST(PolygonCanvasEdgeAssistTest, ImageChangeDropsFieldOfPreviousImage)
   ASSERT_TRUE(canvas.IsEdgeFieldBuilding());
   ASSERT_FALSE(canvas.GetEdgeAssist().FieldCurrent());
   QPixmap small(10, 8);
-  small.fill(Qt::gray);
+  // A true grey (Qt::gray is #a0a0a4, a colour without a temperature file has no field)
+  small.fill(QColor(160, 160, 160));
   canvas.setPixmap(small);
   ASSERT_TRUE(canvas.IsEdgeFieldBuilding());
   ASSERT_TRUE(QTest::qWaitFor([&canvas] { return canvas.GetEdgeAssist().FieldCurrent(); }, 10000));

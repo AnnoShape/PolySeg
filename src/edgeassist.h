@@ -159,6 +159,8 @@ class EdgeAssist
     uint64_t generation = 0;
     uint64_t temperature_generation = 0;
     QImage gray;
+    // False for a colour image (IsGreyImage): its grey levels are not used as temperatures
+    bool grey_image = true;
     QString source_path;
     std::optional<QPoint> crop_offset;
     EdgeAssistSettings settings;
@@ -172,7 +174,9 @@ class EdgeAssist
     std::vector<float> temperature;  // raw (unsmoothed) field, degrees C
     bool uses_temperature_file = false;
     QString temperature_path;
-    QString fallback_reason;  // why the grey-level fallback is used, empty with a file
+    // Why the grey-level fallback is used, or why there is no temperature data (colour image
+    // without a file); empty with a file
+    QString fallback_reason;
     edgefit::EdgeField field;
   };
 
@@ -180,13 +184,17 @@ class EdgeAssist
   const EdgeAssistSettings& Settings() const { return settings_; }
 
   // New image: grey pixels (for fallback) + the image path used to look up a
-  // temperature file. crop_offset: offset of the image inside the temperature
-  // matrix when the project crops imported images; nullopt = no cropping, so a
-  // matrix of a different size is rejected instead of being cut at (0, 0).
+  // temperature file. Without a temperature file only a grey image (IsGreyImage) falls back to
+  // its grey levels: in a colour (palette) image luminance does not follow the temperature, so
+  // a colour image without a file has no temperature data and no edge field. crop_offset: offset of
+  // the image inside the temperature matrix when the project crops imported images; nullopt = no
+  // cropping, so a matrix of a different size is rejected instead of being cut at (0, 0).
   void SetImage(const QImage& image, const QString& source_path,
                 std::optional<QPoint> crop_offset = std::nullopt);
 
   bool HasImage() const { return !gray_.isNull(); }
+  // Whether the current image is greyscale (true without an image).
+  bool IsGreyImage() const { return grey_image_; }
   // Builds the smoothed field lazily; returns false if no image is loaded. With on-demand
   // building off, it never builds: it reports whether a field (possibly one built for older
   // settings of the same image) is available, and the owner builds it with BuildField().
@@ -252,14 +260,14 @@ class EdgeAssist
   // real temperatures.
   enum class TemperatureSource
   {
-    kNone,  // no image
+    kNone,  // no image, or a colour image without a temperature file
     kFile,
     kGreyLevels,
   };
   // Loads the temperature data if needed.
   TemperatureSource Source();
-  // Why the grey-level fallback is used (empty with a temperature file or
-  // before the temperature data is loaded).
+  // Why the grey-level fallback is used, or why there is no temperature data
+  // (empty with a temperature file or before the temperature data is loaded).
   QString FallbackReason() const { return fallback_reason_; }
 
   // Temperature statistics of each polygon (inside it and in its background
@@ -305,6 +313,7 @@ class EdgeAssist
 
   EdgeAssistSettings settings_;
   QImage gray_;
+  bool grey_image_ = true;
   QString source_path_;
   std::optional<QPoint> crop_offset_;
 

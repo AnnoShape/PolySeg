@@ -1,5 +1,7 @@
 #include "edgeassist.h"
 
+#include <edgefit/temperature_file.h>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -14,11 +16,10 @@
 #include <cmath>
 #include <cstring>
 
-#include <edgefit/temperature_file.h>
-
 #include "atomicfile.h"
 #include "importedimagename.h"
 #include "logger.h"
+#include "thermalpalette.h"
 
 namespace {
 
@@ -316,6 +317,7 @@ void EdgeAssist::SetSettings(const EdgeAssistSettings& requested)
 void EdgeAssist::SetImage(const QImage& image, const QString& source_path,
                           std::optional<QPoint> crop_offset)
 {
+  grey_image_ = thermalpalette::IsGreyImage(image);
   gray_ = image.isNull() ? QImage() : image.convertToFormat(QImage::Format_Grayscale8);
   source_path_ = source_path;
   crop_offset_ = crop_offset;
@@ -361,6 +363,7 @@ EdgeAssist::FieldInputs EdgeAssist::CurrentFieldInputs() const
   in.generation = generation_;
   in.temperature_generation = temperature_generation_;
   in.gray = gray_;
+  in.grey_image = grey_image_;
   in.source_path = source_path_;
   in.crop_offset = crop_offset_;
   in.settings = settings_;
@@ -426,6 +429,16 @@ void EdgeAssist::LoadTemperature(const FieldInputs& in, FieldResult* out)
   else
     out->fallback_reason = QString("no temperature file found (looked for %1)")
                                .arg(candidates.isEmpty() ? QString() : candidates.first());
+  if (!in.grey_image)
+  {
+    // Luminance of a palette image is not monotonic in temperature: grey levels would give
+    // false edges, so there is no temperature data at all
+    out->fallback_reason = "colour image without a temperature file, grey levels are not used (" +
+                           out->fallback_reason + ")";
+    spdlog::warn("[EdgeAssist] {}: {}", in.source_path.toStdString(),
+                 out->fallback_reason.toStdString());
+    return;
+  }
   std::vector<unsigned char> g(static_cast<size_t>(w) * h);
   for (int y = 0; y < h; ++y)
   {
@@ -499,6 +512,8 @@ QString EdgeAssist::FieldSourceDescription() const
 {
   if (gray_.isNull()) return "no image";
   if (uses_temperature_file_) return "temperature: " + QFileInfo(temperature_path_).fileName();
+  if (!grey_image_)
+    return "none (colour image without a temperature file)";
   return QString("grey levels (%1..%2 C)").arg(settings_.gray_t_min).arg(settings_.gray_t_max);
 }
 

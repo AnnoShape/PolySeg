@@ -56,6 +56,7 @@ void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
   ResetDrag();
   temperature_crop_offset_.reset();
   edge_assist_.SetImage(pm.toImage(), source_path, temperature_crop_offset_);
+  colour_image_warned_ = false;
   UpdateCursorTemperature(QPoint(-1, -1));
   ClearLiveWirePreview();
   snap_preview_.reset();
@@ -89,6 +90,7 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
     source_path = QString::fromStdString(fa->source_path);
   edge_assist_.SetImage(qt_adapter::FrameToQImage(display_frame_), source_path,
                         temperature_crop_offset_);
+  colour_image_warned_ = false;
   UpdateCursorTemperature(QPoint(-1, -1));
   ClearLiveWirePreview();
   snap_preview_.reset();
@@ -1426,6 +1428,18 @@ bool PolygonCanvas::PrepareEdgeAssist(bool report)
 
 void PolygonCanvas::ReportEdgeFieldSource()
 {
+  if (!edge_assist_.Field().IsValid() && !edge_assist_.IsGreyImage())
+  {
+    // Once per image: the grey levels of a palette image would give false edges
+    if (!colour_image_warned_)
+    {
+      colour_image_warned_ = true;
+      emit EdgeAssistMessage(
+          "Edge assist off: colour image without a temperature file (grey levels of a palette "
+          "image are not temperatures)");
+    }
+    return;
+  }
   if (edge_assist_.Field().IsValid())
     emit EdgeAssistMessage("Edge assist source: " + edge_assist_.FieldSourceDescription());
   // LiveWire() falls back to straight segments; say so instead of looking like it works
