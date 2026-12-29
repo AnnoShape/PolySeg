@@ -473,3 +473,16 @@ if(Python3_Interpreter_FOUND)
 else()
     message(WARNING "Python 3 not found: markdown_links tests are not registered")
 endif()
+
+# The version printed by the application comes from project(VERSION)
+# through the generated polyseg_version.h.
+add_test(NAME polyseg_version_output
+    COMMAND ${CMAKE_COMMAND}
+        -DPOLYSEG_EXE=$<TARGET_FILE:PolySeg>
+        -DEXPECTED_VERSION=${PROJECT_VERSION}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_version.cmake
+)
+
+set_tests_properties(polyseg_version_output PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
+)

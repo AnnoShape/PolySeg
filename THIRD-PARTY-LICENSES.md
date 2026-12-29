@@ -21,6 +21,8 @@ Qt is dynamically linked to this application. Under the terms of LGPL v3, users 
 The complete LGPL v3 license text is available at:
 - https://www.gnu.org/licenses/lgpl-3.0.html
 - Local Qt installation: `/usr/share/doc/qt6/LGPL_EXCEPTION.txt`
+- AppImage releases: `usr/share/doc/PolySeg/licenses/Qt-LGPL-3.0.txt` (with `Qt-GPL-3.0.txt` and
+  `Qt-NOTICE.txt`; the bundled Qt libraries are in `usr/lib` and `usr/plugins`)
 
 ### Qt Components Used
 

@@ -126,15 +126,16 @@ ctest -VV
 
 ### CI jobs
 
-`.gitlab-ci.yml` runs on merge requests, on `master` and on branch pushes without an open merge
-request:
+`.gitlab-ci.yml` runs on merge requests, on `master`, on branch pushes without an open merge
+request and on release tags `v*`:
 
 | Job | What it checks |
 |-----|----------------|
 | `build-linux` | Debug build with `-DENABLE_COVERAGE=ON`, all tests, lcov report, coverage ratchet |
-| `build-linux-release` | Release build (`-O2`, `NDEBUG`) with all tests |
+| `build-linux-release` | Release build (`-O2`, `NDEBUG`) with all tests; `cmake --install` into a staging prefix checked by `tools/check_install.sh` |
 | `build-linux-no-tests` | Clone without the googletest submodule: clear configure error with tests on, application builds with `-DPOLYSEG_BUILD_TESTS=OFF` |
 | `format-check` | `tools/check_format.sh`: clang-format on the C/C++ lines changed since the merge request base (or the merge base with `master`); skipped when no C/C++ file changed |
+| `release-appimage` | Tags `v*` only, after the jobs above: Release build on Ubuntu 22.04, `tools/build_appimage.sh`, `--version` smoke test of the AppImage; the AppImage and its SHA-256 are kept as job artifacts (README, [Cutting a release](README.md#cutting-a-release)) |
 
 ### Coverage ratchet
 

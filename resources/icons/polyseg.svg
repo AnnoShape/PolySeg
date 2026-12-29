@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PolySeg application icon. Original artwork, MIT licensed with the project. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="44" ry="44" fill="#1f4e5f"/>
+  <polygon points="70,64 182,52 210,140 150,204 56,176"
+           fill="#4fb3a9" fill-opacity="0.45"
+           stroke="#e8f4f2" stroke-width="10" stroke-linejoin="round"/>
+  <g fill="#f2b134" stroke="#1f4e5f" stroke-width="5">
+    <circle cx="70" cy="64" r="15"/>
+    <circle cx="182" cy="52" r="15"/>
+    <circle cx="210" cy="140" r="15"/>
+    <circle cx="150" cy="204" r="15"/>
+    <circle cx="56" cy="176" r="15"/>
+  </g>
+</svg>

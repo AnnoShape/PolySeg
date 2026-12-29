@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
+# Single source of the application version: bump it here to cut a release
+# (README, "Cutting a release"); polyseg_version.h is generated from it.
 project(PolySeg
-    VERSION 1.0
+    VERSION 1.0.0
     DESCRIPTION "Secure offline polygon annotation tool for instance segmentation datasets"
     LANGUAGES CXX
 )
@@ -10,6 +12,8 @@ project(PolySeg
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(GNUInstallDirs)
 
 option(POLYSEG_BUILD_TESTS "Build the unit tests (needs the external/googletest submodule)" ON)
 
@@ -260,6 +264,45 @@ else()
     FetchContent_MakeAvailable(spdlog)
 endif()
 
+# Version header generated from project(VERSION). The short git hash is
+# appended when the source is a git checkout (.git is a directory, or a
+# file in worktrees); a tarball builds without it, also when unpacked
+# inside another repository.
+set(POLYSEG_GIT_HASH "")
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE POLYSEG_GIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE polyseg_git_result
+    )
+    if(NOT polyseg_git_result EQUAL 0)
+        set(POLYSEG_GIT_HASH "")
+    endif()
+    # Re-run configure when HEAD moves, so the hash does not go stale.
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} rev-parse --absolute-git-dir
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE polyseg_git_dir
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if(polyseg_git_dir AND EXISTS "${polyseg_git_dir}/logs/HEAD")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${polyseg_git_dir}/logs/HEAD")
+    endif()
+endif()
+set(POLYSEG_VERSION_DISPLAY_SUFFIX "")
+if(POLYSEG_GIT_HASH)
+    set(POLYSEG_VERSION_DISPLAY_SUFFIX " (${POLYSEG_GIT_HASH})")
+endif()
+configure_file(src/polyseg_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/polyseg_version.h @ONLY)
+
+add_library(polyseg_version INTERFACE)
+target_include_directories(polyseg_version INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
 # Atomic (QSaveFile based) writes of user data files; QtCore only
 add_library(atomicfile STATIC
     src/atomicfile.cpp
@@ -357,6 +400,7 @@ add_executable(PolySeg
 # Link the library to the executable
 target_link_libraries(PolySeg PRIVATE
     PolySeg_lib
+    polyseg_version
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
@@ -522,10 +566,41 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
     endif()
 endif()
 
-# Installation rules (matching qmake deployment rules)
+# Installation rules (GNUInstallDirs layout; README, "Installing").
+# Documentation and licenses go to share/doc/PolySeg, example plugins to
+# share/PolySeg/examples/plugins, desktop integration to share/applications
+# and share/icons/hicolor.
+set(POLYSEG_DOC_DIR ${CMAKE_INSTALL_DATADIR}/doc/PolySeg)
+
 if(UNIX AND NOT ANDROID)
     install(TARGETS PolySeg
-        RUNTIME DESTINATION bin
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
+
+install(FILES LICENSE NOTICE THIRD-PARTY-LICENSES.md README.md
+    DESTINATION ${POLYSEG_DOC_DIR}
+)
+
+install(DIRECTORY examples/plugins/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/PolySeg/examples/plugins
+    FILES_MATCHING
+        PATTERN "*.py"
+        PATTERN "*.txt"
+        PATTERN "*.json"
+        PATTERN "__pycache__" EXCLUDE
+)
+
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    install(FILES resources/linux/polyseg.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    install(FILES resources/icons/polyseg.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    )
+    install(FILES resources/icons/polyseg-256.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        RENAME polyseg.png
     )
 endif()
 
@@ -534,11 +609,11 @@ endif()
 # distribution package, so there is no source tree to copy them from.
 if(spdlog_SOURCE_DIR)
     install(FILES ${spdlog_SOURCE_DIR}/LICENSE
-        DESTINATION share/doc/PolySeg/licenses
+        DESTINATION ${POLYSEG_DOC_DIR}/licenses
         RENAME spdlog-LICENSE.txt
     )
     install(FILES ${spdlog_SOURCE_DIR}/include/spdlog/fmt/bundled/fmt.license.rst
-        DESTINATION share/doc/PolySeg/licenses
+        DESTINATION ${POLYSEG_DOC_DIR}/licenses
         RENAME fmt-LICENSE.txt
     )
 endif()
