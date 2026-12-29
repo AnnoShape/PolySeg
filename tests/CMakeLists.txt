@@ -370,9 +370,11 @@ set_tests_properties(mainwindow_unit_tests PROPERTIES
     TIMEOUT 60
 )
 
-# Class guideline widgets (settings tab, guideline window). Needs a QApplication; runs offscreen.
+# Class guideline widgets (settings tab, guideline window) and class removal in the
+# settings tab (PS-901). Needs a QApplication; runs offscreen.
 add_executable(classguidelines_ui_tests
     classguidelines_ui_test.cpp
+    projectsettingstab_removeclass_test.cpp
 )
 
 target_link_libraries(classguidelines_ui_tests PRIVATE

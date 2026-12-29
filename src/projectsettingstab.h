@@ -1,6 +1,11 @@
 #ifndef PROJECTSETTINGSTAB_H
 #define PROJECTSETTINGSTAB_H
 
+#include <QMap>
+
+#include <optional>
+
+#include "classidrewrite.h"
 #include "settingstabbase.h"
 
 class ProjectConfig;
@@ -46,6 +51,20 @@ class ProjectSettingsTab : public BaseSettingsTab
   // Rich text guideline shown when hovering the class name in table row `row`.
   QString ClassTooltip(int row) const;
 
+  // Polygons and images of class `class_id` in the label files, including the
+  // polygons of classes already removed in this tab and reassigned to it.
+  classids::ClassCount ClassUsageCount(int class_id);
+  // Removes the class in table row `row`. When it has polygons, they go to class
+  // `target_class_id`, or are deleted with classids::kDeletePolygons, once the
+  // settings are saved (see PendingClassRemap). Returns false for an invalid row
+  // or target. Public for tests; the Remove button asks the user first.
+  bool RemoveClassAt(int row, int target_class_id);
+  // Label file changes for the classes removed in this tab (old class id -> new
+  // class id or classids::kDeletePolygons). Nothing is written by the tab: the
+  // caller applies the mapping when the settings are saved, so cancelling the
+  // dialog leaves every label file as it was.
+  const QMap<int, int>& PendingClassRemap() const { return pending_class_remap_; }
+
  protected:
   bool eventFilter(QObject* obj, QEvent* event) override;
 
@@ -72,6 +91,10 @@ class ProjectSettingsTab : public BaseSettingsTab
   Ui::ProjectSettingsTab* ui_;
   ProjectConfig& config_;
   QString project_dir_;
+  // Old class id -> new class id or classids::kDeletePolygons; see PendingClassRemap().
+  QMap<int, int> pending_class_remap_;
+  // Label file usage, read on the first removal of a class.
+  std::optional<classids::ClassUsage> label_usage_;
 
   QGroupBox* guideline_group_ = nullptr;
   QPlainTextEdit* description_edit_ = nullptr;

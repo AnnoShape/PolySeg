@@ -824,6 +824,54 @@ TEST_F(MainWindowGuidelineTest, ProjectStatisticsFollowClassIdAfterReorder)
       << text.toStdString();
 }
 
+// PS-901: removing a class rewrites the label files and reloads the open image, so the canvas
+// and later auto-saves use the new class ids.
+TEST_F(MainWindowGuidelineTest, ClassRemapRewritesLabelFilesAndOpenImage)
+{
+  ReloadWithLabel(
+      "5 0.1 0.1 0.4 0.1 0.4 0.4\n"
+      "2 0.5 0.5 0.9 0.5 0.9 0.9\n");
+  const QString other = dir_a_ + "/labels/other.txt";
+  ASSERT_TRUE(WriteAll(other, "5 0.1 0.1 0.4 0.1 0.4 0.4\n"));
+
+  const classids::RewriteResult result = window_->ApplyClassRemap({{5, 2}});
+  EXPECT_TRUE(result.errors.isEmpty());
+  EXPECT_EQ(result.files_changed, 2);
+  EXPECT_EQ(result.polygons_reassigned, 2);
+  EXPECT_EQ(ReadAll(other), "2 0.1 0.1 0.4 0.1 0.4 0.4\n");
+  EXPECT_FALSE(ReadAll(label_a_).startsWith("5 ")) << ReadAll(label_a_).toStdString();
+
+  ASSERT_NE(Canvas()->GetAnnotationSet(), nullptr);
+  const auto& segments = Canvas()->GetAnnotationSet()->GetSegments();
+  ASSERT_EQ(segments.size(), 2u);
+  for (const auto& seg : segments)
+    EXPECT_EQ(seg.class_id, 2);
+}
+
+TEST_F(MainWindowGuidelineTest, ClassRemapDeletesPolygonsOfOpenImage)
+{
+  ReloadWithLabel(
+      "5 0.1 0.1 0.4 0.1 0.4 0.4\n"
+      "2 0.5 0.5 0.9 0.5 0.9 0.9\n");
+  const classids::RewriteResult result =
+      window_->ApplyClassRemap({{5, classids::kDeletePolygons}});
+  EXPECT_TRUE(result.errors.isEmpty());
+  EXPECT_EQ(result.polygons_deleted, 1);
+  EXPECT_EQ(Canvas()->GetAnnotationCount(), 1);
+  EXPECT_TRUE(ReadAll(label_a_).startsWith("2 ")) << ReadAll(label_a_).toStdString();
+}
+
+// Cancelling the removal (or the settings dialog) gives an empty mapping: nothing is written.
+TEST_F(MainWindowGuidelineTest, EmptyClassRemapChangesNothing)
+{
+  ReloadWithLabel("5 0.1 0.1 0.4 0.1 0.4 0.4\n");
+  const QByteArray before = ReadAll(label_a_);
+  const classids::RewriteResult result = window_->ApplyClassRemap({});
+  EXPECT_EQ(result.files_changed, 0);
+  EXPECT_EQ(ReadAll(label_a_), before);
+  EXPECT_EQ(Canvas()->GetAnnotationCount(), 1);
+}
+
 // NextClass and PreviousClass select a valid class when the current id has no class any more
 // (its position is -1): Next the first class, Previous the last one.
 TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentClass)

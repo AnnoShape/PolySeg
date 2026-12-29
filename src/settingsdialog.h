@@ -13,6 +13,7 @@ namespace Ui
 class SettingsDialog;
 }
 
+class ProjectSettingsTab;
 class ShortcutsSettingsTab;
 
 class SettingsDialog : public QDialog
@@ -25,6 +26,9 @@ class SettingsDialog : public QDialog
   ~SettingsDialog();
 
   ProjectConfig GetConfig() const { return config_; }
+  // Label file changes for the classes removed in the Project tab (see
+  // ProjectSettingsTab::PendingClassRemap); apply them when the dialog is accepted.
+  QMap<int, int> PendingClassRemap() const;
 
   void SetCurrentTab(int index);
   int GetShortcutsTabIndex() const;
@@ -55,6 +59,7 @@ class SettingsDialog : public QDialog
   QString project_dir_;
 
   QList<BaseSettingsTab*> tabs_;
+  ProjectSettingsTab* project_tab_ = nullptr;
   ShortcutsSettingsTab* shortcuts_tab_;
 };
 

@@ -9,6 +9,7 @@
 
 #include <optional>
 
+#include "classidrewrite.h"
 #include "filestamp.h"
 #include "labelstore.h"
 #include "projectconfig.h"
@@ -139,6 +140,11 @@ class MainWindow : public QMainWindow
   // Takes edits from a settings dialog: saves the project file (false when there is none or
   // the write failed), keeps the current class only if it still exists, refreshes the UI.
   bool ApplyProjectConfigEdits(const ProjectConfig& config);
+  // Applies the label file changes of removed classes (SettingsDialog::PendingClassRemap,
+  // PS-901): saves the open image if needed, rewrites every label file, reloads the open
+  // image. When the open image cannot be saved no file is changed. Returns the outcome;
+  // errors are also shown in the status bar.
+  classids::RewriteResult ApplyClassRemap(const QMap<int, int>& mapping);
   void PromptModelRegistration();
   void RegisterModelManually();
 
@@ -243,6 +249,11 @@ class MainWindow : public QMainWindow
   // Raises the window that already has `project_file` open; false if there is none.
   static bool ActivateProjectWindow(const QString& project_file);
   QString GetProjectStatistics() const;
+  // Commits the polygon being drawn and saves the open image when its label file
+  // would change. False when that save failed.
+  bool SaveOpenImageIfChanged();
+  // Shows the errors of ApplyClassRemap() in a message box, if any.
+  void ReportClassRemapErrors(const classids::RewriteResult& result);
   // Label files of the open project. Built on demand from project_directory_
   // so that it can never point at a stale project.
   LabelStore Labels() const { return LabelStore(project_directory_); }
