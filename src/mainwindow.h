@@ -72,6 +72,9 @@ class MainWindow : public QMainWindow
   // AddImagesToProject without the file dialog.
   void AddImageFiles(const QStringList& files);
   void ImportDataAsImage();
+  // Renders data files (thermal TXT) into the project with one settings dialog, a progress
+  // dialog and one summary. ImportDataAsImage without the file dialog.
+  void ImportDataFiles(const QStringList& files);
 
   // Project Management
   void CreateNewProject();

@@ -594,6 +594,28 @@ TEST(MetadataImportSettingsDialogTest, ValidCropIsAccepted)
   // those branches are not exercised here.
 }
 
+TEST(MetadataImportSettingsDialogTest, BatchOptionsDefaults)
+{
+  MetadataImportSettingsDialog single("/data/frame.txt", 320, 240);
+  single.ShowBatchOptions(1, false);
+  EXPECT_EQ(single.findChild<QWidget*>("batch_group_"), nullptr);
+  EXPECT_TRUE(single.UseSettingsForAllFiles());
+  EXPECT_TRUE(single.CopySourceFiles());
+  EXPECT_FALSE(single.ReplaceExistingImages());
+
+  MetadataImportSettingsDialog batch("/data/frame.txt", 320, 240);
+  batch.ShowBatchOptions(5, true);
+  EXPECT_NE(batch.findChild<QWidget*>("batch_group_"), nullptr);
+  EXPECT_TRUE(batch.UseSettingsForAllFiles());
+  EXPECT_TRUE(batch.CopySourceFiles());
+  Child<QCheckBox>(&batch, "same_settings_checkbox_")->setChecked(false);
+  Child<QCheckBox>(&batch, "copy_source_checkbox_")->setChecked(false);
+  Child<QCheckBox>(&batch, "replace_existing_checkbox_")->setChecked(true);
+  EXPECT_FALSE(batch.UseSettingsForAllFiles());
+  EXPECT_FALSE(batch.CopySourceFiles());
+  EXPECT_TRUE(batch.ReplaceExistingImages());
+}
+
 TEST(ModelComparisonDialogTest, ConstructsWithModelsAndTestImages)
 {
   QTemporaryDir project_dir;

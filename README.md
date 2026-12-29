@@ -107,20 +107,51 @@ There are two ways to work with thermal frames today:
    1. the folder set in *Edge Assist Settings > Temperature folder* (optional),
    2. the image folder (`<project>/images/`),
    3. `<project>/thermal/` and `<project>/temperature/`.
-2. **Render the matrix as an image.** **File > Import Data as Image** converts one temperature
-   file into a grayscale PNG (`images/metadata_<name>_<W>x<H>.png`) with a configurable value
-   range, out-of-range handling and optional crop. For such images the original `<name>` is
-   looked up in the folders above, so the matrix stays the source of the temperatures.
+2. **Render the matrix as an image.** **File > Import Data as Image** converts one or many
+   temperature files into grayscale PNGs (`images/metadata_<name>_<W>x<H>.png`) with a
+   configurable value range, out-of-range handling and optional crop, and copies each source to
+   `<project>/thermal/` (see [Import Data as Image](#import-data-as-image)). For such images the
+   original `<name>` is looked up in the folders above, so the matrix stays the source of the
+   temperatures.
 
 If no matrix is found, or its size does not match the image, Edge Assist maps the grey level back
 to a temperature linearly (grey 0..255 -> 10..35 °C by default, configurable). The status bar
 shows which source is used.
 
-Current limits of **Import Data as Image** (see [Status](#status-and-known-limitations)):
-it takes one file per run, it expects a `width height` header and space separated values with a
-decimal point, so decimal-comma TXT files and ASC files are rejected by the importer (they are
-still read by Edge Assist and the statistics), and it does not copy the source file into the
-project.
+### Import Data as Image
+
+**File > Import Data as Image** turns numeric matrices (camera TXT exports, `.dat`, `.meta`) into
+grayscale images to annotate. Select one file or a whole sequence:
+
+1. The file must start with a `width height` line, followed by `height` rows of `width`
+   values separated by spaces or tabs. A decimal comma (`36,5`) is accepted.
+2. One settings dialog (temperature range mapped to black..white, out-of-range handling,
+   optional data crop) is shown for the first file. With **Use these settings for all files**
+   (default) it applies to the whole selection; turned off, the dialog opens for every file and
+   Cancel there stops the import.
+3. A progress dialog shows the current file; **Cancel** stops before the next file.
+4. One summary lists how many files were imported, skipped and failed, with the reason for each
+   file under *Show Details*.
+
+For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` (`<name>` is the file name
+without its last extension, so `frame.0001.txt` and `frame.0002.txt` stay separate) and, unless
+**Copy the temperature files into the project** is turned off, copies the source to
+`thermal/<name>.txt` (`.asc` for ASC files). Edge Assist and the thermal plugins find it there,
+also after the project folder is moved or synced to another machine. With a data crop the copy
+holds the cropped matrix, so it matches the image.
+
+- An image that is already in the project is skipped, unless **Replace images already in the
+  project** is on (labels are kept: the name contains the size, so they still fit).
+- A different file already in `thermal/` under the same name is not overwritten (the file
+  fails) unless replace is on; two selected files that map to the same name never overwrite
+  each other.
+- The project crop is applied to each image; a file whose image the crop does not fit fails.
+- Without an open project only one file can be imported; it is shown directly (rendered to
+  the temporary folder).
+
+Current limit (see [Status](#status-and-known-limitations)): the importer needs the
+`width height` first line, so ASC exports that start with header lines (a `[Settings]` block) are
+rejected by it; Edge Assist and the statistics still read them.
 
 ---
 
@@ -163,7 +194,7 @@ user-visible gaps are:
 | Removing a class | Label files keep the removed class id without warning | Yes |
 | Image list | Navigation by keys only; no list panel or go-to-image | Yes |
 | Remove an image from the project | Not available in the UI | Yes |
-| Thermal import | One file per run; decimal-comma TXT and ASC not accepted by the importer; source TXT not copied into the project | Yes |
+| Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Refresh from disk | Files changed by other tools are not detected while the project is open | Yes |
 | Project moved to another path | Relies on relative paths; full support still being verified | Yes |
 | Project Settings | "Auto-Save Settings" and "Custom Folder Paths" groups are shown but have no effect (saving happens on every change; folders are always `images/` and `labels/`) | Groups to be removed |
@@ -361,7 +392,7 @@ MyProject/
 │   ├── image_001.txt            # Approved labels (used for training and export)
 │   ├── image_002.meta           # Pending AI detections (review required)
 │   └── image_001.stats.csv      # Optional temperature statistics per polygon
-├── thermal/                     # Optional: temperature matrices (<image base name>.txt/.asc)
+├── thermal/                     # Optional: temperature matrices (<image base name>.txt/.asc), copied by Import Data as Image
 ├── guidelines/                  # Example images of class guidelines
 ├── splits/                      # train.txt, val.txt, test.txt (when splits are enabled)
 ├── data.yaml                    # Written before training
@@ -485,6 +516,10 @@ Crop images when they are imported, for example to remove camera timestamps or o
 | Enable cropping | Apply the crop to imported images |
 | X (left), Y (top) | Top-left corner in pixels |
 | Width, Height | Crop size (0 = full width or height) |
+
+The crop is applied when images are added (*Import Images*, *Import Data as Image*). An image the
+crop rectangle does not fit is not added; the result message lists it with the reason. (Kept
+uncropped, its temperatures would be read with the crop offset, at the wrong pixels.)
 
 #### Import Path Prefix
 

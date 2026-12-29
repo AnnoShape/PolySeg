@@ -1,8 +1,10 @@
 #include "metadataimportsettingsdialog.h"
 
+#include <QCheckBox>
 #include <QFileInfo>
+#include <QGroupBox>
 #include <QMessageBox>
-#include <QDebug>
+#include <QVBoxLayout>
 
 #include "ui_metadataimportsettingsdialog.h"
 
@@ -193,4 +195,59 @@ MetadataImporter::ImportSettings MetadataImportSettingsDialog::GetSettings() con
   }
 
   return settings;
+}
+
+void MetadataImportSettingsDialog::ShowBatchOptions(int file_count, bool has_project)
+{
+  if (file_count <= 1 && !has_project)
+  {
+    return;
+  }
+  auto* group = new QGroupBox(
+      file_count > 1 ? QString("Import (%1 files)").arg(file_count) : QString("Import"), this);
+  group->setObjectName("batch_group_");
+  auto* layout = new QVBoxLayout(group);
+  if (file_count > 1)
+  {
+    same_settings_checkbox_ = new QCheckBox("Use these settings for all files", group);
+    same_settings_checkbox_->setObjectName("same_settings_checkbox_");
+    same_settings_checkbox_->setChecked(true);
+    same_settings_checkbox_->setToolTip(
+        "Off: this dialog opens again for every file (Cancel there stops the import).");
+    layout->addWidget(same_settings_checkbox_);
+  }
+  if (has_project)
+  {
+    copy_source_checkbox_ =
+        new QCheckBox("Copy the temperature files into the project (thermal/)", group);
+    copy_source_checkbox_->setObjectName("copy_source_checkbox_");
+    copy_source_checkbox_->setChecked(true);
+    copy_source_checkbox_->setToolTip(
+        "Edge assist and temperature statistics then work after the project is moved.");
+    layout->addWidget(copy_source_checkbox_);
+
+    replace_existing_checkbox_ = new QCheckBox("Replace images already in the project", group);
+    replace_existing_checkbox_->setObjectName("replace_existing_checkbox_");
+    replace_existing_checkbox_->setToolTip(
+        "Off: files whose image already exists are skipped. Labels are kept either way.");
+    layout->addWidget(replace_existing_checkbox_);
+  }
+  // Above the vertical spacer and the buttons
+  auto* main_layout = qobject_cast<QVBoxLayout*>(this->layout());
+  main_layout->insertWidget(main_layout->count() - 2, group);
+}
+
+bool MetadataImportSettingsDialog::UseSettingsForAllFiles() const
+{
+  return same_settings_checkbox_ == nullptr || same_settings_checkbox_->isChecked();
+}
+
+bool MetadataImportSettingsDialog::CopySourceFiles() const
+{
+  return copy_source_checkbox_ == nullptr || copy_source_checkbox_->isChecked();
+}
+
+bool MetadataImportSettingsDialog::ReplaceExistingImages() const
+{
+  return replace_existing_checkbox_ != nullptr && replace_existing_checkbox_->isChecked();
 }

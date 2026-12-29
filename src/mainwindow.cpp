@@ -1,13 +1,11 @@
 #include "mainwindow.h"
 
-#include <algorithm>
-
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
-#include <QCloseEvent>
 #include <QBrush>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
@@ -47,43 +45,32 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <memory>
+
 #include "aipluginmanager.h"
+#include "classguidelinewindow.h"
+#include "classlookup.h"
+#include "datafileimport.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
-#include "atomicfile.h"
-#include "classlookup.h"
-#include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "imageextensions.h"
 #include "imagenavigator.h"
+#include "importedimagename.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
+#include "navigationkeys.h"
 #include "newprojectdialog.h"
 #include "pluginwizard.h"
-#include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "settingsdialog.h"
 #include "shortcutssettingstab.h"
-#include "navigationkeys.h"
-#include "viewfiltersummary.h"
 #include "ui_mainwindow.h"
-
-namespace
-{
-
-// Writes `image` as PNG through atomicfile, so a failed or interrupted save never
-// leaves a truncated image in the project.
-bool SaveImageAtomically(const QImage& image, const QString& path, QString* error)
-{
-  return atomicfile::WriteFile(
-      path, [&image](QIODevice& device) { return image.save(&device, "PNG"); },
-      atomicfile::Mode::kBinary, error);
-}
-
-}  // namespace
+#include "viewfiltersummary.h"
 
 MainWindow::MainWindow(QWidget* parent, bool load_last_project)
     : QMainWindow(parent),
@@ -610,36 +597,33 @@ void MainWindow::AddImageFiles(const QStringList& files)
     // Copy file
     if (QFile::copy(source_path, dest_path))
     {
-      // Apply crop if enabled
+      // Apply crop if enabled. An image the crop does not fit is not added: kept uncropped,
+      // its temperatures would still be shifted by the crop offset (LoadImageAtIndex).
       if (project_config_.IsCropEnabled())
       {
-        const CropConfig& crop = project_config_.GetCropConfig();
         QImage image(dest_path);
-        
         if (!image.isNull())
         {
-          int crop_width = crop.width > 0 ? crop.width : image.width() - crop.x;
-          int crop_height = crop.height > 0 ? crop.height : image.height() - crop.y;
-          
-          // Validate crop bounds
-          if (crop.x >= 0 && crop.y >= 0 && 
-              crop.x + crop_width <= image.width() && 
-              crop.y + crop_height <= image.height())
+          QImage cropped;
+          QString crop_error;
+          if (!datafileimport::ApplyProjectCrop(image, project_config_.GetCropConfig(), &cropped,
+                                                &crop_error))
           {
-            QImage cropped = image.copy(crop.x, crop.y, crop_width, crop_height);
-            
-            // Save cropped image (overwrite the copied file)
-            if (!cropped.save(dest_path))
-            {
-              // If save fails, remove the file and mark as failed
-              QFile::remove(dest_path);
-              failed.append(prefixed_filename);
-              continue;
-            }
+            QFile::remove(dest_path);
+            failed.append(prefixed_filename + ": " + crop_error);
+            continue;
+          }
+          // Save cropped image (overwrite the copied file)
+          if (!cropped.save(dest_path))
+          {
+            // If save fails, remove the file and mark as failed
+            QFile::remove(dest_path);
+            failed.append(prefixed_filename + ": cannot save the cropped image");
+            continue;
           }
         }
       }
-      
+
       copied++;
     }
     else
@@ -664,7 +648,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
   }
   if (!failed.isEmpty())
   {
-    message += QString("\nFailed to copy:\n%1").arg(failed.join("\n"));
+    message += QString("\nNot added:\n%1").arg(failed.join("\n"));
   }
 
   QMessageBox::information(this, "Add Images Complete", message);
@@ -2685,211 +2669,216 @@ bool MainWindow::ActivateProjectWindow(const QString& project_file)
 
 void MainWindow::ImportDataAsImage()
 {
-  // Select metadata file for import
-  QString filepath = QFileDialog::getOpenFileName(
-      this, "Import Data as Image", QDir::homePath(),
-      "Data Files (*.txt *.dat *.meta);;All Files (*)");
-
-  if (filepath.isEmpty())
+  const bool has_project = !project_directory_.isEmpty();
+  const QString filter = "Data Files (*.txt *.asc *.dat *.meta);;All Files (*)";
+  QStringList files;
+  if (has_project)
   {
-    return;
+    files = QFileDialog::getOpenFileNames(this, "Import Data as Image", QDir::homePath(), filter);
   }
-
-  // Parse header to get dimensions with detailed error reporting
-  int width, height;
-  MetadataImporter::ImportError parse_error;
-  if (!MetadataImporter::ParseHeaderWithError(filepath, width, height, parse_error))
+  else
   {
-    QString error_title;
-    switch (parse_error.type)
+    // Without a project there is no folder to collect a batch in: one file, shown directly.
+    const QString file =
+        QFileDialog::getOpenFileName(this, "Import Data as Image", QDir::homePath(), filter);
+    if (!file.isEmpty())
     {
-      case MetadataImporter::ImportError::FILE_NOT_FOUND:
-        error_title = "File Access Error";
-        break;
-      case MetadataImporter::ImportError::INVALID_HEADER_FORMAT:
-        error_title = "Invalid File Format";
-        break;
-      case MetadataImporter::ImportError::INVALID_DIMENSIONS:
-        error_title = "Invalid Dimensions";
-        break;
-      default:
-        error_title = "Parse Error";
-        break;
+      files << file;
     }
-    QMessageBox::critical(this, error_title, parse_error.message);
+  }
+  if (!files.isEmpty())
+  {
+    ImportDataFiles(files);
+  }
+}
+
+void MainWindow::ImportDataFiles(const QStringList& files)
+{
+  const bool has_project = !project_directory_.isEmpty();
+
+  // The settings dialog shows the size of the first file with a readable header.
+  QStringList header_errors;
+  int first = 0;
+  int width = 0;
+  int height = 0;
+  for (; first < files.size(); ++first)
+  {
+    MetadataImporter::ImportError error;
+    if (MetadataImporter::ParseHeaderWithError(files[first], width, height, error))
+    {
+      break;
+    }
+    header_errors << error.message.simplified();
+  }
+  if (first == files.size())
+  {
+    QMessageBox::critical(
+        this, "Import Failed",
+        files.size() == 1 ? header_errors.first()
+                          : QString("None of the %1 files has a valid 'width height' "
+                                    "header.\n\n%2: %3")
+                                .arg(files.size())
+                                .arg(QFileInfo(files.first()).fileName(), header_errors.first()));
     return;
   }
 
-  // Show import settings dialog
-  MetadataImportSettingsDialog dialog(filepath, width, height, this);
+  MetadataImportSettingsDialog dialog(files[first], width, height, this);
+  dialog.ShowBatchOptions(files.size(), has_project);
   if (dialog.exec() != QDialog::Accepted)
   {
     return;
   }
+  const bool same_settings = dialog.UseSettingsForAllFiles();
 
-  // Get import settings from dialog
-  MetadataImporter::ImportSettings settings = dialog.GetSettings();
-
-  // Process metadata file with detailed error reporting
-  statusBar()->showMessage("Processing metadata file...", 5000);
-  QApplication::processEvents();
-
-  MetadataImporter::ImportError import_error;
-  QImage image = MetadataImporter::ImportMetadataFileWithError(filepath, settings, import_error);
-  if (image.isNull())
+  datafileimport::Options options;
+  options.settings = dialog.GetSettings();
+  if (has_project)
   {
-    QString error_title;
-    switch (import_error.type)
+    options.images_dir = project_directory_ + "/images";
+    if (dialog.CopySourceFiles())
     {
-      case MetadataImporter::ImportError::DATA_MISMATCH:
-        error_title = "Data Mismatch";
-        break;
-      case MetadataImporter::ImportError::INVALID_NUMERIC_DATA:
-        error_title = "File Format Error";
-        break;
-      case MetadataImporter::ImportError::CROP_BOUNDARY_ERROR:
-        error_title = "Invalid Crop Region";
-        break;
-      case MetadataImporter::ImportError::FILE_NOT_FOUND:
-        error_title = "File Access Error";
-        break;
-      default:
-        error_title = "Import Failed";
-        break;
+      options.thermal_dir = project_directory_ + "/" + kImportedTemperatureDir;
     }
-    QMessageBox::critical(this, error_title, import_error.message);
-    statusBar()->showMessage("Import failed", 3000);
-    return;
-  }
-
-  // Generate output filename
-  QFileInfo file_info(filepath);
-  QString base_name = file_info.baseName();
-  QString temp_filename = ImportedImageFileName(base_name, image.width(), image.height());
-
-  QString temp_path;
-  bool save_to_project = false;
-
-  if (!project_directory_.isEmpty())
-  {
-    // Save to project if one is loaded
-    QString images_dir = project_directory_ + "/images";
-    QDir dir;
-    if (!dir.exists(images_dir))
+    if (project_config_.IsCropEnabled())
     {
-      dir.mkpath(images_dir);
+      options.project_crop = project_config_.GetCropConfig();
     }
-
-    temp_path = images_dir + "/" + temp_filename;
-    save_to_project = true;
+    options.replace_existing = dialog.ReplaceExistingImages();
   }
   else
   {
-    // Save to temporary location if no project is loaded
-    QString temp_dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    temp_path = temp_dir + "/" + temp_filename;
+    options.images_dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    options.replace_existing = true;  // a scratch copy, rewritten on every import
+  }
+  datafileimport::Batch batch(options);
+  for (int i = 0; i < first; ++i)
+  {
+    batch.AddFailure(files[i], header_errors[i]);
   }
 
-  // Save processed image
-  QString image_error;
-  if (!SaveImageAtomically(image, temp_path, &image_error))
+  // Window-modal progress: setValue() runs the event loop between files (the UI stays
+  // responsive and Cancel is seen) while the main window cannot change the project meanwhile.
+  std::unique_ptr<QProgressDialog> progress;
+  if (files.size() > 1)
   {
-    QMessageBox::critical(this, "Save Failed",
-        "Failed to save processed image.\n\n"
-        "Path: " + temp_path + "\n" + image_error);
-    statusBar()->showMessage("Save failed", 3000);
-    return;
+    progress = std::make_unique<QProgressDialog>("Importing data files...", "Cancel", 0,
+                                                 files.size(), this);
+    progress->setWindowTitle("Import Data as Image");
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(0);
+    progress->setAutoClose(false);
+    progress->setAutoReset(false);
   }
-
-  // Apply project-level crop if enabled and saving to project
-  if (save_to_project && project_config_.IsCropEnabled())
+  datafileimport::FileResult first_imported;  // shown after the import
+  int next = first;
+  for (; next < files.size(); ++next)
   {
-    const CropConfig& crop = project_config_.GetCropConfig();
-    QImage loaded_image(temp_path);
-
-    if (!loaded_image.isNull())
+    if (progress)
     {
-      int crop_width = crop.width > 0 ? crop.width : loaded_image.width() - crop.x;
-      int crop_height = crop.height > 0 ? crop.height : loaded_image.height() - crop.y;
-
-      // Validate crop bounds
-      if (crop.x >= 0 && crop.y >= 0 &&
-          crop.x + crop_width <= loaded_image.width() &&
-          crop.y + crop_height <= loaded_image.height())
+      progress->setLabelText(QString("Importing %1 (%2 of %3)")
+                                 .arg(QFileInfo(files[next]).fileName())
+                                 .arg(next + 1)
+                                 .arg(files.size()));
+      progress->setValue(next);
+      if (progress->wasCanceled())
       {
-        QImage cropped = loaded_image.copy(crop.x, crop.y, crop_width, crop_height);
-
-        // Save cropped image (overwrite the original)
-        // Atomic: on failure the uncropped image written above stays intact
-        if (!SaveImageAtomically(cropped, temp_path, &image_error))
-        {
-          QMessageBox::warning(this, "Crop Failed",
-              "Failed to apply project crop settings.\n\n"
-              "Using original processed image.\n" + image_error);
-        }
+        break;
       }
     }
+    if (next != first && !same_settings)
+    {
+      MetadataImporter::ImportError error;
+      if (!MetadataImporter::ParseHeaderWithError(files[next], width, height, error))
+      {
+        batch.AddFailure(files[next], error.message.simplified());
+        continue;
+      }
+      MetadataImportSettingsDialog file_dialog(files[next], width, height, this);
+      if (file_dialog.exec() != QDialog::Accepted)
+      {
+        break;  // Cancel in the per-file dialog stops the import
+      }
+      batch.SetSettings(file_dialog.GetSettings());
+    }
+    datafileimport::FileResult result = batch.Import(files[next]);
+    if (result.status == datafileimport::Status::kImported && first_imported.image.isNull())
+    {
+      first_imported = std::move(result);
+    }
   }
+  const int not_processed = static_cast<int>(files.size()) - next;
+  progress.reset();
 
-  if (save_to_project)
+  const bool any_imported = !first_imported.image.isNull();
+  QString warning;
+  if (has_project && any_imported)
   {
-    // Rescan project images and save config
     ScanProjectImages();
     if (!SaveProjectConfig())
     {
-      QMessageBox::warning(this, "Project Not Saved",
-                           "The image was imported, but the project file could not be "
-                           "saved.\n\n" + last_save_error_);
+      warning = "\nWarning: project file not saved: " + last_save_error_ + "\n";
     }
-
-    // Load the new image
-    int image_index = image_list_.indexOf(temp_filename);
-    if (image_index >= 0)
+    const int index = image_list_.indexOf(QFileInfo(first_imported.image_path).fileName());
+    if (index >= 0)
     {
-      LoadImageAtIndex(image_index);
+      LoadImageAtIndex(index);
     }
-    else if (current_image_path_.isEmpty() && !image_list_.isEmpty())
-    {
-      LoadImageAtIndex(0);
-    }
-
-    statusBar()->showMessage(QString("Metadata imported as: %1").arg(temp_filename), 5000);
-    QMessageBox::information(this, "Import Complete",
-        QString("Metadata successfully imported as grayscale image.\n\n"
-                "File: %1\n"
-                "Dimensions: %2 x %3\n"
-                "Added to project images.")
-                .arg(temp_filename)
-                .arg(image.width())
-                .arg(image.height()));
   }
-  else
+  else if (!has_project && any_imported)
   {
-    // Load image directly if no project
     segcore::Artifact art;
-    art.payload = segcore::ImageArtifact{qt_adapter::QImageToFrame(image), temp_path.toStdString()};
+    art.payload = segcore::ImageArtifact{qt_adapter::QImageToFrame(first_imported.image),
+                                         first_imported.image_path.toStdString()};
     current_artifact_id_ = project_core_.AddArtifact(std::move(art));
     project_core_.SetCurrentArtifact(current_artifact_id_);
     const auto* stored_art = project_core_.GetArtifact(current_artifact_id_);
     ui->label->LoadArtifact(*stored_art);  // the canvas sizes itself for the current zoom
     ui->label->SetAnnotationSet(&project_core_.GetAnnotations(current_artifact_id_));
     ui->label->SetClassColors(BuildClassColorTable());
-    current_image_path_ = temp_path;
+    current_image_path_ = first_imported.image_path;
     current_image_index_ = -1;
-
     UpdateWindowTitle();
     UpdateStatusBar();
-
-    statusBar()->showMessage(QString("Metadata imported: %1").arg(temp_filename), 5000);
-    QMessageBox::information(this, "Import Complete",
-        QString("Metadata successfully imported as grayscale image.\n\n"
-                "File: %1\n"
-                "Dimensions: %2 x %3\n"
-                "No project loaded - image loaded directly.")
-                .arg(temp_filename)
-                .arg(image.width())
-                .arg(image.height()));
   }
+
+  const int imported = batch.Count(datafileimport::Status::kImported);
+  statusBar()->showMessage(QString("Data files imported: %1 of %2").arg(imported).arg(files.size()),
+                           5000);
+  if (files.size() == 1)
+  {
+    const datafileimport::FileResult& result =
+        any_imported ? first_imported : batch.Results().first();
+    if (result.status == datafileimport::Status::kFailed)
+    {
+      QMessageBox::critical(this, "Import Failed", result.reason);
+      return;
+    }
+    const QString text =
+        result.status == datafileimport::Status::kSkipped
+            ? QString(
+                  "Not imported: %1.\n\nTurn on \"Replace images already in the project\" "
+                  "to render it again.")
+                  .arg(result.reason)
+            : QString("Imported as %1 (%2 x %3).\n%4")
+                  .arg(QFileInfo(result.image_path).fileName())
+                  .arg(result.image.width())
+                  .arg(result.image.height())
+                  .arg(!has_project ? "No project loaded - image loaded directly."
+                       : result.temperature_path.isEmpty()
+                           ? "Added to project images."
+                           : "Added to project images; temperatures copied to " +
+                                 QString(kImportedTemperatureDir) + "/.");
+    QMessageBox::information(this, "Import Complete", text + warning);
+    return;
+  }
+
+  QMessageBox box(imported == 0 ? QMessageBox::Warning : QMessageBox::Information,
+                  "Import Complete", batch.Summary(not_processed) + warning, QMessageBox::Ok, this);
+  const QString details = batch.Details();
+  if (!details.isEmpty())
+  {
+    box.setInformativeText("Files that were not imported are listed under Show Details.");
+    box.setDetailedText(details);
+  }
+  box.exec();
 }
-
-
