@@ -645,6 +645,93 @@ TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentCla
   EXPECT_EQ(ClassStatusLabel()->text(), "Class: head [2/2]");
 }
 
+// Shows the window, activates it and focuses the canvas: the class cycling actions are canvas
+// shortcuts, live only in the active window with the canvas focused (PS-540).
+namespace
+{
+void FocusCanvas(MainWindow* window, PolygonCanvas* canvas)
+{
+  window->show();
+  window->activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(window));
+  canvas->setFocus();
+  ASSERT_EQ(QApplication::focusWidget(), canvas);
+}
+}  // namespace
+
+TEST_F(MainWindowGuidelineTest, DefaultTabCyclesClassesOnCanvas)
+{
+  FocusCanvas(window_.get(), Canvas());
+  QTest::keyClick(Canvas(), Qt::Key_Tab);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  EXPECT_EQ(QApplication::focusWidget(), Canvas());
+  QTest::keyClick(Canvas(), Qt::Key_Backtab, Qt::ShiftModifier);
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+}
+
+// Outside the canvas Tab keeps moving the focus (fields, the image list dock).
+TEST_F(MainWindowGuidelineTest, TabOutsideCanvasMovesFocus)
+{
+  auto* first = new QLineEdit(window_.get());
+  auto* second = new QLineEdit(window_.get());
+  window_->statusBar()->addWidget(first);
+  window_->statusBar()->addWidget(second);
+  QWidget::setTabOrder(first, second);
+  FocusCanvas(window_.get(), Canvas());
+  first->setFocus();
+  ASSERT_EQ(QApplication::focusWidget(), first);
+
+  QTest::keyClick(first, Qt::Key_Tab);
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+  EXPECT_EQ(QApplication::focusWidget(), second);
+}
+
+// A key changed in Customize Shortcuts cycles the classes, and Tab no longer does.
+TEST_F(MainWindowGuidelineTest, CustomizedClassKeyCyclesClasses)
+{
+  QTimer driver;
+  driver.setInterval(10);
+  bool changed = false;
+  QObject::connect(&driver, &QTimer::timeout,
+                   [&]()
+                   {
+                     auto* dialog =
+                         qobject_cast<SettingsDialog*>(QApplication::activeModalWidget());
+                     if (dialog == nullptr)
+                       return;
+                     QMap<QString, QString> shortcuts = ShortcutsSettingsTab::DefaultShortcuts();
+                     shortcuts["Next Class"] = "Ctrl+Alt+K";
+                     emit dialog->ShortcutsChanged(shortcuts);
+                     changed = true;
+                     dialog->reject();
+                   });
+  driver.start();
+  window_->EditShortcuts();
+  driver.stop();
+  ASSERT_TRUE(changed);
+
+  FocusCanvas(window_.get(), Canvas());
+  QTest::keyClick(Canvas(), Qt::Key_Tab);
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+  QTest::keyClick(Canvas(), Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+}
+
+// A key stored by an older version under "Shortcuts/Next Class" applies on startup.
+TEST_F(MainWindowGuidelineTest, StoredClassKeyCyclesClasses)
+{
+  window_.reset();
+  QSettings("PolySeg", "PolySeg").setValue("Shortcuts/Previous Class", "Ctrl+Alt+J");
+  window_ = std::make_unique<MainWindow>();
+  ASSERT_EQ(window_->CurrentClassId(), 5);
+
+  FocusCanvas(window_.get(), Canvas());
+  QTest::keyClick(Canvas(), Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  QTest::keyClick(Canvas(), Qt::Key_Tab);  // Next Class keeps its default
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+}
+
 TEST_F(MainWindowGuidelineTest, StatusBarTooltipShowsGuideline)
 {
   EXPECT_TRUE(window_->ClassGuidelineTooltip().contains("Lower limb"));

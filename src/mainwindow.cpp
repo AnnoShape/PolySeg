@@ -38,7 +38,6 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
-#include <QShortcut>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTextEdit>
@@ -232,12 +231,16 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->label, &PolygonCanvas::CursorTemperatureChanged, cursor_temperature_label_,
           &QLabel::setText);
 
-  // Class navigation shortcuts (Ctrl+] and Ctrl+[)
-  QShortcut* next_class_shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_BracketRight), this);
-  connect(next_class_shortcut, &QShortcut::activated, this, &MainWindow::NextClass);
-  
-  QShortcut* prev_class_shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_BracketLeft), this);
-  connect(prev_class_shortcut, &QShortcut::activated, this, &MainWindow::PreviousClass);
+  // Class cycling. The actions carry the configurable keys (default Tab / Shift+Tab) and are
+  // live only while the canvas has focus: a window-wide Tab would take focus navigation away
+  // from the docks and fields of the main window.
+  for (QAction* action : {ui->actionNextClass, ui->actionPreviousClass})
+  {
+    action->setShortcutContext(Qt::WidgetShortcut);
+    ui->label->addAction(action);
+  }
+  connect(ui->actionNextClass, &QAction::triggered, this, &MainWindow::NextClass);
+  connect(ui->actionPreviousClass, &QAction::triggered, this, &MainWindow::PreviousClass);
 
   // Edit menu
   connect(ui->actionUndo, &QAction::triggered, this, &MainWindow::Undo);
@@ -316,23 +319,6 @@ MainWindow::~MainWindow()
 
 void MainWindow::keyPressEvent(QKeyEvent* event)
 {
-  // Tab/Shift+Tab for class navigation (only if not in text edit)
-  if (event->key() == Qt::Key_Tab)
-  {
-    if (event->modifiers() & Qt::ShiftModifier)
-    {
-      PreviousClass();
-      event->accept();
-      return;
-    }
-    else
-    {
-      NextClass();
-      event->accept();
-      return;
-    }
-  }
-  
   // Number keys 1-9 for quick class selection
   if (event->key() >= Qt::Key_1 && event->key() <= Qt::Key_9)
   {

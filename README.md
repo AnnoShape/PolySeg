@@ -1085,7 +1085,7 @@ summary.
 | | `O` | Outlines only |
 | | `C` | Current class only |
 | | `Ctrl+E` / `Ctrl+Shift+E` | Snap to image edges / show edge map only |
-| Classes | `Tab` / `Shift+Tab` | Next / previous class |
+| Classes | `Tab` / `Shift+Tab` | Next / previous class (canvas focused) |
 | | `1`-`9` | Select class |
 | | `F2` | Class guideline |
 | AI | `Ctrl+D` | Auto-detect current image |
