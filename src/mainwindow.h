@@ -27,6 +27,8 @@ QT_END_NAMESPACE
 class AIPluginManager;
 struct BatchDetectSummary;
 class ClassGuidelineWindow;
+class ImageListDock;
+class ImageListModel;
 
 class MainWindow : public QMainWindow
 {
@@ -117,6 +119,13 @@ class MainWindow : public QMainWindow
   void LastImage();
   void NextUnlabeledImage();
   void PreviousUnlabeledImage();
+  // Shows the image at `index` through the normal navigation path: the polygon being drawn is
+  // finished and auto-saved first. Nothing happens when it is already shown (PS-906).
+  void NavigateToImage(int index);
+  // Go to Image: asks for a 1-based number or a file name (see ImageNavigator::Find).
+  void GoToImage();
+  // Go to Image without the dialog; false when `input` matches no image.
+  bool GoToImageInput(const QString& input);
 
   // AI Plugin Interface
   void RunAutoDetect();
@@ -265,6 +274,11 @@ class MainWindow : public QMainWindow
   // Shows the current class in the guideline window when it is open. Called when the
   // class or the project config changes (not on every status bar update).
   void RefreshClassGuideline();
+  // Image list dock and Go to Image action (PS-906); called once by the constructor.
+  void SetupImageListDock();
+  // After an image was shown: marks it in the image list and stores it as the project's last
+  // image (see imageresume.h).
+  void OnImageShown();
 
   Ui::MainWindow* ui;
   QLabel* cursor_temperature_label_ = nullptr;  // owned by the status bar
@@ -327,6 +341,12 @@ class MainWindow : public QMainWindow
 
   // Non-modal guideline window, created on first use
   ClassGuidelineWindow* guideline_window_ = nullptr;
+
+  // Image list dock (PS-906): image_list_ with cached states, refreshed after every scan and
+  // label write
+  ImageListModel* image_list_model_ = nullptr;
+  ImageListDock* image_list_dock_ = nullptr;
+  QAction* go_to_image_action_ = nullptr;
 
   segcore::Project project_core_;
   segcore::ArtifactId current_artifact_id_ = segcore::kInvalidArtifactId;

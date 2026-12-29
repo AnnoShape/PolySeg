@@ -342,6 +342,7 @@ set_tests_properties(ui_smoke_tests PROPERTIES
 # MainWindow project state (New Project). Needs a QApplication; runs offscreen.
 add_executable(mainwindow_tests
     mainwindow_test.cpp
+    mainwindow_imagelist_test.cpp
     mainwindow_navigation_test.cpp
     mainwindow_review_test.cpp
     mainwindow_external_change_test.cpp

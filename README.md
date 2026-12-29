@@ -191,7 +191,6 @@ user-visible gaps are:
 | Area | Current behaviour | Planned |
 |------|-------------------|---------|
 | Change class of a drawn polygon | Not possible; delete and redraw | Yes |
-| Image list | Navigation by keys only; no list panel or go-to-image | Yes |
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
@@ -439,6 +438,11 @@ reloads the shown image's labels; an image removed on disk leaves the list.
    next/previous image without a label file.
 
 Labels are saved automatically after each change; `Ctrl+S` saves explicitly.
+
+The **Images** panel (View > Images) lists the project's images with a color marker per state
+(gray untouched, orange AI detections to review, blue reviewed with no objects, green annotated)
+and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an image by number
+or file name. A project reopens at the image shown last.
 
 ### Thermal Annotation
 
@@ -1097,6 +1101,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | Navigation | `Right` / `Left` | Next / previous image |
 | | `Home` / `End` | First / last image |
 | | `Ctrl+L` / `Ctrl+Shift+L` | Next / previous image without a label file |
+| | `Ctrl+J` | Go to image by number or file name |
 | View | `Ctrl+Wheel` | Zoom to cursor |
 | | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset |
 | | `F` | Fit to window |

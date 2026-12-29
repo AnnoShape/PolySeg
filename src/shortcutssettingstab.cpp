@@ -56,6 +56,8 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Previous Image"] = "Left";
   defaults["First Image"] = "Home";
   defaults["Last Image"] = "End";
+  // Ctrl+G is Snap to Thermal Edge
+  defaults["Go to Image"] = "Ctrl+J";
   defaults["Next Unlabeled"] = "Ctrl+L";
   defaults["Previous Unlabeled"] = "Ctrl+Shift+L";
   defaults["Auto Detect"] = "Ctrl+D";
