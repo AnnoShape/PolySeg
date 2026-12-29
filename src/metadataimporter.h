@@ -103,6 +103,18 @@ public:
     static bool ParseHeaderWithError(const QString& filepath, int& width, int& height,
                                    ImportError& error);
 
+    /**
+     * @brief Split a data line into values (columns separated by spaces or tabs)
+     */
+    static QStringList SplitValues(const QString& line);
+
+    /**
+     * @brief Parse one value; accepts '.' or a decimal comma, independent of the locale
+     * @param token Value text
+     * @param ok [out] true if the token is a number
+     */
+    static double ParseValue(const QString& token, bool* ok);
+
 private:
     /**
      * @brief Process data stream with memory optimization

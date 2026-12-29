@@ -102,6 +102,7 @@ set(POLYSEG_SOURCES
     src/imagenavigator.cpp
     src/pluginpoints.cpp
     src/metadataimporter.cpp
+    src/datafileimport.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
     src/wizardpages/pluginselectionpage.cpp
@@ -162,6 +163,7 @@ set(POLYSEG_HEADERS
     src/viewtransform.h
     src/pluginpoints.h
     src/metadataimporter.h
+    src/datafileimport.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h
     src/wizardpages/pluginselectionpage.h

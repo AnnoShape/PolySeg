@@ -1,6 +1,7 @@
 #ifndef IMPORTEDIMAGENAME_H
 #define IMPORTEDIMAGENAME_H
 
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QString>
 
@@ -20,6 +21,25 @@ inline QString ImportedSourceBaseName(const QString& image_base_name)
   static const QRegularExpression kImported("^metadata_(.+)_\\d+x\\d+$");
   const auto match = kImported.match(image_base_name);
   return match.hasMatch() ? match.captured(1) : QString();
+}
+
+// Project subfolder that receives a copy of each imported temperature file. Edge assist and the
+// thermal plugins search <project>/thermal/ already (EdgeAssist::TemperatureFileCandidates).
+inline constexpr char kImportedTemperatureDir[] = "thermal";
+
+// Source base name used for an imported data file: the file name without its last extension,
+// so "frame.0001.txt" -> "frame.0001" (a sequence keeps one image per frame).
+inline QString ImportedSourceBase(const QString& source_path)
+{
+  return QFileInfo(source_path).completeBaseName();
+}
+
+// Name of the temperature file copy: <source base>.asc for ASC exports, <source base>.txt for
+// everything else (edge assist looks for these two extensions).
+inline QString ImportedTemperatureFileName(const QString& source_path)
+{
+  const bool asc = QFileInfo(source_path).suffix().compare("asc", Qt::CaseInsensitive) == 0;
+  return ImportedSourceBase(source_path) + (asc ? ".asc" : ".txt");
 }
 
 #endif  // IMPORTEDIMAGENAME_H
