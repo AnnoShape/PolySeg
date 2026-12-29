@@ -840,6 +840,9 @@ from them, with the labels from `labels/`. The model is `{train_output}/model_fi
 that path when PolySeg asks. `classes` is the highest class id + 1 (the number of project classes
 unless a class was deleted); training refuses a different `--num-classes`. Detection with the
 COCO-pretrained model: leave `model` empty and drop `--num-classes {classes}` from Detect Args.
+That model returns COCO class ids, which PolySeg reads as project class ids (COCO 0 `person`
+becomes project class 0, whatever its name), so for your own classes train or fine-tune on the
+project first and keep `--num-classes {classes}` in Detect Args and Serve Args.
 
 Model configurations include `mask_rcnn_R_50_FPN_3x`, `mask_rcnn_R_101_FPN_3x`,
 `pointrend_rcnn_R_50_FPN_3x_coco` and `cascade_mask_rcnn_R_50_FPN_3x`.
