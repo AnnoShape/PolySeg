@@ -97,3 +97,62 @@ TEST(ImageNavigatorTest, OnlyCurrentUnlabeledHasNoTarget)
   EXPECT_EQ(ImageNavigator(kImages, 1).NextUnlabeled(labeled), ImageNavigator::kNone);
   EXPECT_EQ(ImageNavigator(kImages, -1).NextUnlabeled(labeled), 1);
 }
+
+// Go to Image (PS-906)
+
+TEST(ImageNavigatorFindTest, OneBasedNumber)
+{
+  const ImageNavigator nav(kImages, 0);
+  EXPECT_EQ(nav.Find("1"), 0);
+  EXPECT_EQ(nav.Find("4"), 3);
+  EXPECT_EQ(nav.Find("  2 "), 1);
+  EXPECT_EQ(nav.Find("002"), 1);
+}
+
+TEST(ImageNavigatorFindTest, NumberOutOfRangeOrMalformedFindsNothing)
+{
+  const ImageNavigator nav(kImages, 0);
+  EXPECT_EQ(nav.Find("0"), ImageNavigator::kNone);
+  EXPECT_EQ(nav.Find("5"), ImageNavigator::kNone);
+  EXPECT_EQ(nav.Find("-1"), ImageNavigator::kNone);
+  EXPECT_EQ(nav.Find("1.5"), ImageNavigator::kNone);
+  EXPECT_EQ(nav.Find("2a"), ImageNavigator::kNone);
+  EXPECT_EQ(nav.Find(""), ImageNavigator::kNone);
+  EXPECT_EQ(nav.Find("   "), ImageNavigator::kNone);
+}
+
+TEST(ImageNavigatorFindTest, FileName)
+{
+  const ImageNavigator nav(kImages, 0);
+  EXPECT_EQ(nav.Find("c.png"), 2);
+  EXPECT_EQ(nav.Find("C.PNG"), 2);
+  EXPECT_EQ(nav.Find("d"), 3);
+  EXPECT_EQ(nav.Find("e.png"), ImageNavigator::kNone);
+}
+
+TEST(ImageNavigatorFindTest, ExactNameBeatsOtherCase)
+{
+  const ImageNavigator nav({"A.png", "a.png"}, 0);
+  EXPECT_EQ(nav.Find("a.png"), 1);
+  EXPECT_EQ(nav.Find("A.png"), 0);
+}
+
+TEST(ImageNavigatorFindTest, BaseNameDropsOnlyTheLastExtension)
+{
+  const ImageNavigator nav({"scan.v2.png", "scan.png"}, 0);
+  EXPECT_EQ(nav.Find("scan.v2"), 0);
+  EXPECT_EQ(nav.Find("scan"), 1);
+}
+
+TEST(ImageNavigatorFindTest, NumberInRangeWinsOverNumericName)
+{
+  const ImageNavigator nav({"1.png", "2.png", "12.png"}, 0);
+  EXPECT_EQ(nav.Find("2"), 1);
+  // 12 is past the end, so the name is used.
+  EXPECT_EQ(nav.Find("12"), 2);
+}
+
+TEST(ImageNavigatorFindTest, EmptyListFindsNothing)
+{
+  EXPECT_EQ(ImageNavigator(QStringList(), -1).Find("1"), ImageNavigator::kNone);
+}
