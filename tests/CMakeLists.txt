@@ -105,6 +105,19 @@ target_include_directories(labelstore_tests PRIVATE
 
 add_test(NAME labelstore_unit_tests COMMAND labelstore_tests)
 
+# Class id usage and rewriting in label files (PS-901); part of the labelstore library.
+add_executable(classidrewrite_tests
+    classidrewrite_test.cpp
+)
+
+target_link_libraries(classidrewrite_tests PRIVATE gtest_main labelstore)
+
+target_include_directories(classidrewrite_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME classidrewrite_unit_tests COMMAND classidrewrite_tests)
+
 # Atomic write helper: QtCore only.
 add_executable(atomicfile_tests
     atomicfile_test.cpp
