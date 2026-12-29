@@ -389,6 +389,31 @@ TEST_F(MainWindowRefreshTest, PicksUpNewClassAndProjectFileBecomesBaseline)
   for (const std::string& title : boxes_) EXPECT_NE(title, "Project File Changed");
 }
 
+TEST_F(MainWindowRefreshTest, UnsavedProjectSettingsAreDiscardedOnlyExplicitly)
+{
+  OpenWindow();
+  const QByteArray external = ReadFile(ProjectFile()).replace("\"Ext\"", "\"Renamed\"");
+  ASSERT_TRUE(WriteFile(ProjectFile(), external));
+  // The project file changed on disk: the window's own settings are not written.
+  Run([this]() { window_->SaveProject(); }, "Cancel");
+  ASSERT_EQ(ReadFile(ProjectFile()), external);
+
+  boxes_.clear();
+  Refresh("Cancel");
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(window_->Config().GetProjectName(), "Ext");
+
+  boxes_.clear();
+  Refresh("Discard Changes");
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(window_->Config().GetProjectName(), "Renamed");
+
+  // Nothing is only in memory any more.
+  boxes_.clear();
+  Refresh();
+  EXPECT_TRUE(boxes_.empty());
+}
+
 TEST_F(MainWindowRefreshTest, ReloadsLabelsChangedOnDiskWithoutEdits)
 {
   ASSERT_TRUE(WriteFile(LabelPath(), kLabel));

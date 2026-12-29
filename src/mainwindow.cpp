@@ -836,16 +836,19 @@ bool MainWindow::SaveProjectConfig()
   if (on_disk.Exists() && !on_disk.SameContentAs(project_file_stamp_) &&
       !ConfirmOverwriteOfChangedProjectFile())
   {
+    project_save_error_ = last_save_error_;
     statusBar()->showMessage("Project file not saved: " + last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
   if (!project_config_.SaveToFile(project_file_path_, &error))
   {
     last_save_error_ = error;
+    project_save_error_ = error;
     statusBar()->showMessage("Project file not saved: " + error, kSaveErrorTimeoutMs);
     return false;
   }
   project_file_stamp_ = FileStamp::Capture(project_file_path_);
+  project_save_error_.clear();
   return true;
 }
 
@@ -1460,11 +1463,18 @@ void MainWindow::RefreshProject()
   }
   if (config.IsNewerMajorVersion() && !ConfirmNewerProjectVersion(project_file_path_, config))
     return;
+  // Settings changed here whose write failed or was cancelled exist only in memory.
+  if (!project_save_error_.isEmpty() &&
+      !ConfirmDiscardBeforeRefresh("The project settings changed in this session could not be "
+                                   "saved:\n" +
+                                   project_save_error_))
+    return;
 
   const QStringList old_images = image_list_;
   config.SetProjectDirectory(project_directory_);
   project_config_ = config;
   project_file_stamp_ = FileStamp::Capture(project_file_path_);
+  project_save_error_.clear();
   ApplyProjectEdgeAssistSettings();
   ai_plugin_manager_->OnPluginConfigChanged();
 
@@ -1512,10 +1522,14 @@ bool MainWindow::SavePendingEditsBeforeRefresh()
   // The last save failed: try again, then let the user discard the edits explicitly.
   if (SaveCurrentImageLabels(LabelStore::SaveKind::kAutoSave) || !label_edits_unsaved_)
     return true;
+  return ConfirmDiscardBeforeRefresh("The changes to the current image could not be saved:\n" +
+                                     last_save_error_);
+}
+
+bool MainWindow::ConfirmDiscardBeforeRefresh(const QString& reason)
+{
   QMessageBox box(QMessageBox::Warning, "Refresh Project",
-                  "The changes to the current image could not be saved:\n" + last_save_error_ +
-                      "\n\nRefreshing discards them.",
-                  QMessageBox::Cancel, this);
+                  reason + "\n\nRefreshing discards them.", QMessageBox::Cancel, this);
   QPushButton* discard = box.addButton("Discard Changes", QMessageBox::DestructiveRole);
   box.setDefaultButton(QMessageBox::Cancel);
   box.exec();
@@ -2796,6 +2810,7 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   project_directory_ = project_dir;
   project_file_path_ = project_file;
   project_file_stamp_ = FileStamp::Capture(project_file);
+  project_save_error_.clear();
   ApplyProjectEdgeAssistSettings();
 
   // Select first class if available

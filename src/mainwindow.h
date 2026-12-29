@@ -193,6 +193,8 @@ class MainWindow : public QMainWindow
   // memory: retries a failed save, and asks to discard when it fails again. False when the
   // user cancelled the refresh.
   bool SavePendingEditsBeforeRefresh();
+  // Shows `reason` (what is only in memory) and asks Discard Changes / Cancel. True on Discard.
+  bool ConfirmDiscardBeforeRefresh(const QString& reason);
   // Edge assist parameters of the project (the user's QSettings for older projects) -> canvas
   void ApplyProjectEdgeAssistSettings();
   // Writes or removes <label>.stats.csv after an auto-save (see DecideStatsCsvAction)
@@ -272,6 +274,9 @@ class MainWindow : public QMainWindow
   bool label_reload_pending_ = false;
   // The last save of the current image's labels failed: its edits exist only in memory.
   bool label_edits_unsaved_ = false;
+  // Why the last write of the project file failed or was cancelled; empty after a successful
+  // write or a (re)load. While set, project_config_ may hold settings only in memory.
+  QString project_save_error_;
   // Save errors stay visible longer than the usual 3 s status messages.
   static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;
