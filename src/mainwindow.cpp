@@ -1051,6 +1051,8 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
 
   if (label_reload_pending_)
   {
+    // Refused, not failed: the editor's polygons are already in a backup and the reload
+    // replaces them, so this does not mark them as unsaved.
     last_save_error_ = "The label file is being reloaded from disk.";
     return false;
   }
@@ -1061,7 +1063,11 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
     statusBar()->showMessage("Annotations not saved: " + last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
-
+  // A failed explicit save (the "reviewed, no objects" marker) stays explicit until written
+  if (label_edits_unsaved_ == LabelStore::SaveKind::kExplicit)
+  {
+    kind = LabelStore::SaveKind::kExplicit;
+  }
   const LabelStore labels = Labels();
   const std::string text =
       segcore::SegmentsToNormalizedFormat(anns.GetSegments(), art->width(), art->height());
@@ -1070,7 +1076,10 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
       !KeepMyLabelsOverExternalChange(labels, text))
   {
     // After Reload from Disk the editor's polygons are in a backup, not lost.
-    label_edits_unsaved_ = !label_reload_pending_;
+    if (label_reload_pending_)
+      label_edits_unsaved_.reset();
+    else
+      label_edits_unsaved_ = kind;
     statusBar()->showMessage(last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
@@ -1082,7 +1091,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
     if (backup.isEmpty())
     {
       last_save_error_ = error;
-      label_edits_unsaved_ = true;
+      label_edits_unsaved_ = kind;
       statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
       return false;
     }
@@ -1092,14 +1101,15 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
                              kSaveErrorTimeoutMs);
   }
   const bool label_written = labels.WriteLabelText(current_image_path_, text, kind, &error);
-  label_edits_unsaved_ = !label_written;
   image_list_model_->RefreshImage(current_image_path_);
   if (label_written)
   {
     label_stamp_ = FileStamp::Capture(labels.LabelPath(current_image_path_));
+    label_edits_unsaved_.reset();
   }
   else
   {
+    label_edits_unsaved_ = kind;
     last_save_error_ = error;
     statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
   }
@@ -1169,6 +1179,35 @@ bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels, const 
   return true;
 }
 
+bool MainWindow::ConfirmCurrentImageSaved()
+{
+  // Reload from Disk was chosen: the editor's polygons are in a backup, the reload replaces them
+  if (label_reload_pending_)
+    label_edits_unsaved_.reset();
+  if (!label_edits_unsaved_.has_value())
+    return true;
+  // The failure may have been temporary (a synced folder, a full disk that was cleaned up)
+  while (!SaveCurrentImageLabels(*label_edits_unsaved_))
+  {
+    // The retry found the file changed on disk and the user chose Reload from Disk
+    if (!label_edits_unsaved_.has_value())
+      return true;
+    const auto choice = QMessageBox::warning(
+        this, "Annotations Not Saved",
+        "The annotations of " + QFileInfo(current_image_path_).fileName() +
+            " could not be saved:\n" + last_save_error_ +
+            "\n\nRetry the save, discard the changes, or cancel and keep the image open.",
+        QMessageBox::Retry | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Retry);
+    if (choice == QMessageBox::Discard)
+      break;
+    if (choice != QMessageBox::Retry)
+      return false;
+  }
+  // Also when SaveCurrentImageLabels found nothing to save
+  label_edits_unsaved_.reset();
+  return true;
+}
+
 QVector<QColor> MainWindow::BuildClassColorTable() const
 {
   // The canvas looks colors up by segment class id, not by list position
@@ -1177,8 +1216,6 @@ QVector<QColor> MainWindow::BuildClassColorTable() const
 
 void MainWindow::LoadImageAtIndex(int index)
 {
-  // Still the previous image: its statistics CSV is written before the switch
-  FlushTemperatureStatsCsv();
   if (project_directory_.isEmpty() || image_list_.isEmpty())
   {
     QMessageBox::warning(this, "No Project", "Please create or open a project first.");
@@ -1190,6 +1227,22 @@ void MainWindow::LoadImageAtIndex(int index)
     spdlog::error("Invalid image index: {}", index);
     return;
   }
+
+  // Read before anything changes: a failed load keeps the previous image, its index and any
+  // annotations that still wait for a save.
+  QString imagePath = project_directory_ + "/images/" + image_list_[index];
+  QImage qimg(imagePath);
+  if (qimg.isNull())
+  {
+    QMessageBox::critical(this, "Error", "Failed to load image:\n" + imagePath);
+    return;
+  }
+
+  // The previous image and its annotations are removed below
+  if (!ConfirmCurrentImageSaved())
+    return;
+  // Still the previous image: its statistics CSV is written before the switch
+  FlushTemperatureStatsCsv();
 
   // Save clipboard from current image before switching (deep copy)
   std::optional<segcore::Segment> clipboard_backup;
@@ -1208,15 +1261,6 @@ void MainWindow::LoadImageAtIndex(int index)
   segcore::ArtifactId previous_artifact_id = current_artifact_id_;
 
   current_image_index_ = index;
-  QString imagePath = project_directory_ + "/images/" + image_list_[index];
-
-  QImage qimg(imagePath);
-  if (qimg.isNull())
-  {
-    QMessageBox::critical(this, "Error", "Failed to load image:\n" + imagePath);
-    return;
-  }
-
   current_image_path_ = imagePath;
 
   // Temperature matrices are not cropped on import; tell edge assist where the
@@ -1269,7 +1313,7 @@ void MainWindow::LoadImageAtIndex(int index)
   }
   unreadable_label_lines_ = static_cast<int>(parse_report.diagnostics.size());
   label_reload_pending_ = false;
-  label_edits_unsaved_ = false;
+  label_edits_unsaved_.reset();
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
   ui->label->SetReadOnly(IsLabelBlocked(imagePath));
@@ -1675,7 +1719,10 @@ void MainWindow::RefreshProject()
     QMessageBox::warning(this, "No Project", "Please create or open a project first.");
     return;
   }
-  if (!SavePendingEditsBeforeRefresh())
+  // As on navigation: the polygon being drawn is finished (and auto-saved, asking first when the
+  // label file changed on disk), and a failed save is retried or decided by the user.
+  ui->label->FinishCurrentPolygon();
+  if (!ConfirmCurrentImageSaved())
     return;
 
   // Stamped before reading: a write by another program in between shows up as a change.
@@ -1740,20 +1787,6 @@ void MainWindow::RefreshProject()
                                .arg(removed)
                                .arg(classes.size()),
                            5000);
-}
-
-bool MainWindow::SavePendingEditsBeforeRefresh()
-{
-  // The polygon being drawn is finished and auto-saved, as on navigation. That save asks
-  // first when the label file changed on disk.
-  ui->label->FinishCurrentPolygon();
-  if (!label_edits_unsaved_)
-    return true;
-  // The last save failed: try again, then let the user discard the edits explicitly.
-  if (SaveCurrentImageLabels(LabelStore::SaveKind::kAutoSave) || !label_edits_unsaved_)
-    return true;
-  return ConfirmDiscardBeforeRefresh("The changes to the current image could not be saved:\n" +
-                                     last_save_error_);
 }
 
 bool MainWindow::ConfirmDiscardBeforeRefresh(const QString& reason)
@@ -1865,24 +1898,38 @@ QString MainWindow::LabelStemCollisionSaveError(const QString& image) const
       .arg(QFileInfo(image).fileName(), Labels().RelativeLabelPath(image), owner);
 }
 
-void MainWindow::ReplaceImageMissingFromList()
+bool MainWindow::ReplaceImageMissingFromList(QString* kept_reason)
 {
-  if (current_image_path_.isEmpty() || current_image_index_ >= 0) return;
+  if (current_image_path_.isEmpty() || current_image_index_ >= 0)
+    return true;
 
   // The polygon being drawn is finished (and auto-saved) as on navigation
   ui->label->FinishCurrentPolygon();
+  bool replaced = false;
   if (image_list_.isEmpty())
   {
-    ClearShownImage();
+    replaced = ClearShownImage();
   }
   else
   {
     LoadImageAtIndex(0);
+    replaced = current_image_index_ == 0;
   }
+  if (!replaced && kept_reason != nullptr)
+  {
+    // LoadImageAtIndex reads the image before it asks about unsaved annotations
+    const bool unreadable = !image_list_.isEmpty() &&
+                            QImage(project_directory_ + "/images/" + image_list_.first()).isNull();
+    *kept_reason =
+        unreadable ? image_list_.first() + " could not be read" : QString("annotations not saved");
+  }
+  return replaced;
 }
 
-void MainWindow::ClearShownImage()
+bool MainWindow::ClearShownImage()
 {
+  if (!ConfirmCurrentImageSaved())
+    return false;
   // Still the shown image: its statistics CSV is written before it goes
   FlushTemperatureStatsCsv();
   disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
@@ -1898,6 +1945,7 @@ void MainWindow::ClearShownImage()
   image_list_dock_->SetCurrentImage(-1);
   ui->label->update();
   UpdateReviewActions();
+  return true;
 }
 
 void MainWindow::RemoveCurrentImageFromProject()
@@ -1958,7 +2006,7 @@ void MainWindow::RemoveCurrentImageFromProject()
   }
   // Unsaved edits belonged to the removed image; a later save (Refresh Project)
   // must not write its label file again.
-  label_edits_unsaved_ = false;
+  label_edits_unsaved_.reset();
   spdlog::info("Removed {} from the project: {} file(s) moved to {}", image_file.toStdString(),
                result.moved_files.size(), result.trash_directory.toStdString());
 
@@ -2365,10 +2413,17 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
   if (extensions_changed)
   {
     ScanProjectImages();
-    ReplaceImageMissingFromList();
-    const int found = image_list_.size();
-    statusBar()->showMessage(
-        QString("%1 image%2 found").arg(found).arg(found == 1 ? "" : "s"), 4000);
+    QString kept_reason;
+    if (ReplaceImageMissingFromList(&kept_reason))
+    {
+      const int found = image_list_.size();
+      statusBar()->showMessage(QString("%1 image%2 found").arg(found).arg(found == 1 ? "" : "s"),
+                               4000);
+    }
+    else
+    {
+      statusBar()->showMessage("Image kept: " + kept_reason, kSaveErrorTimeoutMs);
+    }
   }
   const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
 
@@ -2596,6 +2651,14 @@ void MainWindow::closeEvent(QCloseEvent* event)
                                 "A training is running. Closing the window stops it and its "
                                 "progress is lost.",
                                 "Stop Training and Close", "Keep Window Open"}))
+  {
+    event->ignore();
+    return;
+  }
+  // As on navigation: the polygon being drawn is finished (and auto-saved), and a failed
+  // save is retried or decided by the user before the annotations are lost.
+  ui->label->FinishCurrentPolygon();
+  if (!ConfirmCurrentImageSaved())
   {
     event->ignore();
     return;
