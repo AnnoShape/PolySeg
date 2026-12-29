@@ -234,6 +234,9 @@ class MainWindow : public QMainWindow
   // Removes the shown image and its annotations from the canvas (labels stay on disk).
   void ClearShownImage();
   void UpdateStatusBar();
+  // Reject & Clear applies only to AI detections under review: enabled when the current image
+  // has a .meta file.
+  void UpdateReviewActions();
   void LoadShortcuts();
   void ApplyShortcuts();
   // Actions whose keys are customizable, by their name in the shortcut settings.

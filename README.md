@@ -195,19 +195,19 @@ user-visible gaps are:
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
-Recently fixed: **Reject & Clear** is now undoable and asks for confirmation when approved labels
-would be removed; label lines that PolySeg cannot read are reported and the file is backed up to
-`<name>.txt.bak` before it is rewritten. Help > Keyboard Shortcuts is generated from the menus and
-shows the keys you changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which had no
-effect, were removed from Project Settings: labels are saved after every change, and the folders are
-always `images/` and `labels/`. A project folder copied or moved to another path keeps working:
-model and plugin paths inside it are stored relative to the project, and files that are missing are
-listed once when the project opens. Label and project files changed by other tools are detected
-before PolySeg overwrites them, and **File > Refresh Project** (`F5`) reloads the project from disk.
+Recently fixed: **Reject & Clear** applies only to AI detections under review and always asks first;
+label lines that PolySeg cannot read are reported and the file is backed up to `<name>.txt.bak`
+before it is rewritten. Help > Keyboard Shortcuts is generated from the menus and shows the keys you
+changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which had no effect, were
+removed from Project Settings: labels are saved after every change, and the folders are always
+`images/` and `labels/`. A project folder copied or moved to another path keeps working: model and
+plugin paths inside it are stored relative to the project, and files that are missing are listed
+once when the project opens. Label and project files changed by other tools are detected before
+PolySeg overwrites them, and **File > Refresh Project** (`F5`) reloads the project from disk.
 **File > Remove Image from Project** moves the shown image with its label, `.meta` and statistics
 files to `.trash/<timestamp>/` in the project folder. Removing a class that still has polygons asks
 whether to reassign them to another class or delete them; ids that no class has are shown as
-"unknown class <id>" in the status bar and the project statistics.
+`unknown class <id>` in the status bar and the project statistics.
 
 ---
 
@@ -875,8 +875,10 @@ AI detection -> .meta (pending review) -> .txt (approved)
 4. Check and edit the polygons, then decide:
    - **Approve & Save** (`Ctrl+Enter`): writes the `.txt` label (an empty one if no polygon is
      left) and removes the `.meta`.
-   - **Reject & Clear** (`Ctrl+Backspace`): removes the pending detections. When approved labels
-     would be cleared too, PolySeg asks first, and the removal can be undone with `Ctrl+Z`.
+   - **Reject & Clear** (`Ctrl+Backspace`): after a confirmation, removes the pending detections
+     and the `.meta`, then moves on to the next image (this cannot be undone). It is enabled only
+     for images with detections under review; other polygons are removed with `Del` and restored
+     with `Ctrl+Z`.
 5. Repeat until all images are reviewed. Train only on approved `.txt` files.
 
 Images approved while a batch runs are skipped. Disabling the plugin, or switching between serve
