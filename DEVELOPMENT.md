@@ -79,9 +79,9 @@ cd build && ctest --output-on-failure
 ```
 
 CMake options: `POLYSEG_BUILD_TESTS` (default `ON`; `OFF` builds only the application, no
-googletest needed), `POLYSEG_USE_SYSTEM_SPDLOG` (default `ON`: an installed spdlog is used if
-found, otherwise v1.15.3 is fetched), `ENABLE_COVERAGE` (default `OFF`, requires tests).
-Offline: install `libspdlog-dev` or pass `-DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local spdlog checkout>`.
+googletest needed), `POLYSEG_USE_SYSTEM_SPDLOG` (default `OFF`: the pinned v1.15.3 is fetched;
+`ON` uses an installed spdlog if found), `ENABLE_COVERAGE` (default `OFF`, requires tests).
+Offline: install `libspdlog-dev` with `-DPOLYSEG_USE_SYSTEM_SPDLOG=ON`, or pass `-DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local spdlog checkout>`.
 Configuring with tests on and the submodule missing stops with an error that names the fix.
 
 ## Library Modules

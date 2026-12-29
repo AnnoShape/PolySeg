@@ -234,10 +234,11 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-# spdlog for structured logging: an installed package when available, otherwise
-# the pinned release is fetched and statically compiled into PolySeg_lib. Offline
-# builds: install the package or pass -DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local copy>.
-option(POLYSEG_USE_SYSTEM_SPDLOG "Use an installed spdlog if find_package finds one" ON)
+# spdlog for structured logging: by default the pinned release is fetched and
+# statically compiled into PolySeg_lib, so every build uses the same version.
+# Offline builds: -DPOLYSEG_USE_SYSTEM_SPDLOG=ON with an installed package, or
+# -DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local copy>.
+option(POLYSEG_USE_SYSTEM_SPDLOG "Use an installed spdlog if find_package finds one" OFF)
 if(POLYSEG_USE_SYSTEM_SPDLOG)
     find_package(spdlog 1.9 CONFIG QUIET)
 endif()
