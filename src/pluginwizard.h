@@ -15,6 +15,7 @@ class DownloadPage;
 class ConfigurationPage;
 class CustomConfigurationPage;
 class SummaryPage;
+class EnvironmentPage;
 
 /**
  * @brief Wizard context determines which pages are shown and behavior
@@ -39,7 +40,8 @@ enum WizardPageId
   Page_Download,
   Page_Configuration,
   Page_CustomConfiguration,
-  Page_Summary
+  Page_Summary,
+  Page_Environment  // Built-in plugins: venv and requirements, after Page_Configuration
 };
 
 /**
@@ -156,6 +158,10 @@ class PluginWizard : public QWizard
   int GetClassCount() const { return class_count_; }
   void SetClassCount(int count) { class_count_ = count; }
 
+  // Built-in plugins: run with the project virtual environment (EnvironmentPage)
+  bool GetUseProjectVenv() const { return use_project_venv_; }
+  void SetUseProjectVenv(bool use) { use_project_venv_ = use; }
+
   // Model path
   QString GetModelPath() const { return model_path_; }
   void SetModelPath(const QString& path) { model_path_ = path; }
@@ -209,6 +215,7 @@ class PluginWizard : public QWizard
   QMap<QString, QString> custom_settings_;
   QString model_path_;
   int class_count_ = 1;
+  bool use_project_venv_ = false;
 
   // Python environment
   PythonInfo python_info_;
@@ -223,6 +230,7 @@ class PluginWizard : public QWizard
   ConfigurationPage* configuration_page_;
   CustomConfigurationPage* custom_configuration_page_;
   SummaryPage* summary_page_;
+  EnvironmentPage* environment_page_;
 };
 
 #endif  // PLUGINWIZARD_H

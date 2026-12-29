@@ -119,6 +119,7 @@ set(POLYSEG_SOURCES
     src/wizardpages/configurationpage.cpp
     src/wizardpages/customconfigurationpage.cpp
     src/wizardpages/summarypage.cpp
+    src/wizardpages/environmentpage.cpp
 )
 
 # Collect all headers
@@ -182,6 +183,7 @@ set(POLYSEG_HEADERS
     src/wizardpages/configurationpage.h
     src/wizardpages/customconfigurationpage.h
     src/wizardpages/summarypage.h
+    src/wizardpages/environmentpage.h
 )
 
 # Collect all UI files

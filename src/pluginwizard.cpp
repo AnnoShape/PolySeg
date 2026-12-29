@@ -10,6 +10,7 @@
 #include "wizardpages/customconfigurationpage.h"
 #include "wizardpages/custompluginpage.h"
 #include "wizardpages/downloadpage.h"
+#include "wizardpages/environmentpage.h"
 #include "wizardpages/modelselectionpage.h"
 #include "wizardpages/pluginselectionpage.h"
 #include "wizardpages/pretrainedmodelpage.h"
@@ -43,6 +44,7 @@ void PluginWizard::SetupPages()
   configuration_page_ = new ConfigurationPage(this);
   custom_configuration_page_ = new CustomConfigurationPage(this);
   summary_page_ = new SummaryPage(this);
+  environment_page_ = new EnvironmentPage(this);
 
   // Add pages with IDs
   setPage(Page_Welcome, welcome_page_);
@@ -54,6 +56,7 @@ void PluginWizard::SetupPages()
   setPage(Page_Configuration, configuration_page_);
   setPage(Page_CustomConfiguration, custom_configuration_page_);
   setPage(Page_Summary, summary_page_);
+  setPage(Page_Environment, environment_page_);
 
   setStartId(Page_Welcome);
 }
@@ -95,6 +98,9 @@ int PluginWizard::nextId() const
       return Page_Configuration;
 
     case Page_Configuration:
+      return Page_Environment;
+
+    case Page_Environment:
       return Page_Summary;
 
     case Page_CustomConfiguration:
@@ -116,7 +122,8 @@ PluginConfig PluginWizard::BuildPluginConfig() const
   config.architecture = selected_architecture_;
   config.backbone = selected_backbone_;
   config.pretrained_model_id = selected_model_id_;
-  config.use_project_venv = custom_plugin_config_.use_project_venv;
+  config.use_project_venv = selected_plugin_id_ == "custom" ? custom_plugin_config_.use_project_venv
+                                                             : use_project_venv_;
 
   // Determine model source
   if (selected_model_id_.isEmpty() || selected_model_id_ == "scratch")

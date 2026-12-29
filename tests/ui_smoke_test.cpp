@@ -24,6 +24,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
@@ -740,7 +741,7 @@ void StartAfterWelcome(PluginWizard& wizard)
 TEST(PluginWizardTest, ConstructsAllPagesWithoutInitializingThem)
 {
   PluginWizard wizard(nullptr, "/tmp/project");
-  EXPECT_EQ(wizard.pageIds().size(), 9);
+  EXPECT_EQ(wizard.pageIds().size(), 10);
   EXPECT_EQ(wizard.startId(), Page_Welcome);
   EXPECT_EQ(wizard.GetContext(), WizardContext::ExistingProject);
   EXPECT_EQ(wizard.GetProjectDir(), "/tmp/project");
@@ -923,6 +924,10 @@ TEST(PluginWizardTest, SmpPathNeedsNoDownload)
   wizard.next();
   ASSERT_EQ(wizard.currentId(), Page_Configuration);
   wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Environment);
+  EXPECT_FALSE(wizard.currentPage()->isComplete());  // Set up or skip first
+  Child<QCheckBox>(wizard.currentPage(), "skip_checkbox_")->setChecked(true);
+  wizard.next();
   ASSERT_EQ(wizard.currentId(), Page_Summary);
 
   const PluginConfig config = wizard.BuildPluginConfig();
@@ -1050,6 +1055,119 @@ TEST(PluginWizardTest, AcceptKeepsAnEditedScriptAndSaysSo)
   QFile backup(script + ".bak");
   ASSERT_TRUE(backup.open(QIODevice::ReadOnly));
   EXPECT_EQ(backup.readAll(), QByteArray("# edited by the user\n"));
+}
+
+namespace
+{
+
+// Walks a built-in plugin to the environment page; the fake interpreter replaces python3.
+void ShowEnvironmentPage(PluginWizard& wizard, const char* plugin_radio)
+{
+  PluginWizard::PythonInfo python;
+  python.path = FAKE_PYTHON;
+  wizard.SetPythonInfo(python);
+  StartAfterWelcome(wizard);
+  Child<QRadioButton>(wizard.currentPage(), plugin_radio)->click();
+  wizard.next();  // Model selection
+  wizard.next();  // Pretrained model
+  if (wizard.currentId() == Page_PretrainedModel && plugin_radio != std::string("smp_radio_"))
+  {
+    Child<QRadioButton>(wizard.currentPage(), "scratch_radio_")->click();
+  }
+  while (wizard.currentId() != Page_Environment && wizard.currentId() != -1)
+  {
+    const int before = wizard.currentId();
+    wizard.next();
+    ASSERT_NE(wizard.currentId(), before);
+  }
+}
+
+}  // namespace
+
+TEST(PluginWizardTest, EnvironmentPageInstallsAndVerifiesTheEnvironment)
+{
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  PluginWizard wizard(nullptr, project.path());
+  ShowEnvironmentPage(wizard, "detectron2_radio_");
+  ASSERT_EQ(wizard.currentId(), Page_Environment);
+  QWizardPage* page = wizard.currentPage();
+  EXPECT_FALSE(page->isComplete());
+  for (const char* name : {"venv_checkbox_", "deps_checkbox_", "verify_checkbox_"})
+  {
+    EXPECT_FALSE(Child<QCheckBox>(page, name)->isChecked()) << name;
+  }
+
+  Child<QPushButton>(page, "setup_button_")->click();
+  EXPECT_FALSE(page->isComplete());
+  EXPECT_TRUE(Child<QPushButton>(page, "cancel_button_")->isEnabled());
+  ASSERT_TRUE(QTest::qWaitFor([page]() { return page->isComplete(); }, 10000));
+  for (const char* name : {"venv_checkbox_", "deps_checkbox_", "verify_checkbox_"})
+  {
+    EXPECT_TRUE(Child<QCheckBox>(page, name)->isChecked()) << name;
+  }
+
+  // torch first (the Detectron2 build imports it), then the requirements without isolation.
+  QFile log(project.filePath(".venv/bin/calls.log"));
+  ASSERT_TRUE(log.open(QIODevice::ReadOnly));
+  const QStringList calls = QString::fromUtf8(log.readAll()).split('\n', Qt::SkipEmptyParts);
+  ASSERT_EQ(calls.size(), 2);
+  EXPECT_TRUE(calls[0].contains("torch>=1.13.0")) << calls[0].toStdString();
+  EXPECT_TRUE(calls[1].contains("-r " + project.filePath("plugin/requirements/detectron2.txt") +
+                                " --no-build-isolation"))
+      << calls[1].toStdString();
+
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_Summary);
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_TRUE(config.use_project_venv);
+  EXPECT_EQ(config.interpreter, project.filePath(".venv/bin/python3"));
+}
+
+TEST(PluginWizardTest, EnvironmentPageShowsTheFailure)
+{
+  QTemporaryDir project(QDir::tempPath() + "/fail-XXXXXX");
+  ASSERT_TRUE(project.isValid());
+  PluginWizard wizard(nullptr, project.path());
+  ShowEnvironmentPage(wizard, "smp_radio_");
+  ASSERT_EQ(wizard.currentId(), Page_Environment);
+  QWizardPage* page = wizard.currentPage();
+
+  Child<QPushButton>(page, "setup_button_")->click();
+  auto* status = Child<QLabel>(page, "status_label_");
+  ASSERT_TRUE(QTest::qWaitFor([status]() { return status->text().contains("failed"); }, 10000));
+  EXPECT_TRUE(status->text().contains("ensurepip")) << status->text().toStdString();
+  EXPECT_TRUE(Child<QPlainTextEdit>(page, "log_")->toPlainText().contains("ensurepip"));
+  EXPECT_FALSE(Child<QCheckBox>(page, "venv_checkbox_")->isChecked());
+  EXPECT_FALSE(page->isComplete());
+
+  // Skipping lets the user go on without an environment.
+  Child<QCheckBox>(page, "skip_checkbox_")->setChecked(true);
+  EXPECT_TRUE(page->isComplete());
+  wizard.next();
+  EXPECT_FALSE(wizard.BuildPluginConfig().use_project_venv);
+}
+
+TEST(PluginWizardTest, EnvironmentPageCancelStopsTheSetup)
+{
+  QTemporaryDir project(QDir::tempPath() + "/hang-XXXXXX");
+  ASSERT_TRUE(project.isValid());
+  PluginWizard wizard(nullptr, project.path());
+  ShowEnvironmentPage(wizard, "smp_radio_");
+  ASSERT_EQ(wizard.currentId(), Page_Environment);
+  QWizardPage* page = wizard.currentPage();
+
+  Child<QPushButton>(page, "setup_button_")->click();
+  const QString venv = project.filePath(".venv");
+  ASSERT_TRUE(QTest::qWaitFor([&venv]() { return QFileInfo::exists(venv); }, 10000));
+  Child<QPushButton>(page, "cancel_button_")->click();
+
+  EXPECT_FALSE(Child<QPushButton>(page, "cancel_button_")->isEnabled());
+  EXPECT_TRUE(Child<QPushButton>(page, "setup_button_")->isEnabled());
+  EXPECT_FALSE(page->isComplete());
+  EXPECT_FALSE(Child<QCheckBox>(page, "venv_checkbox_")->isChecked());
+  // The half-created environment is removed.
+  EXPECT_FALSE(QFileInfo::exists(venv));
 }
 
 TEST(PluginWizardTest, BackFromPretrainedRebuildsModelSelection)
