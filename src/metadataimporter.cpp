@@ -198,8 +198,8 @@ QImage MetadataImporter::ProcessDataStream(const QString& filepath,
         start_y = settings.crop_start_y;
     }
 
-    // Allocate memory for processed data
-    std::unique_ptr<uint8_t[]> pixel_data(new uint8_t[effective_width * effective_height]);
+    // Raw values of the (cropped) data; rendered once all are read (the auto range needs all)
+    std::vector<double> values_out(static_cast<size_t>(effective_width) * effective_height);
 
     int current_row = 0;
     int output_row = 0;
@@ -245,12 +245,8 @@ QImage MetadataImporter::ProcessDataStream(const QString& filepath,
                         return QImage();
                     }
 
-                    // Process range and convert to grayscale
-                    double processed_value = ProcessRangeValue(value, settings);
-                    uint8_t grayscale = ConvertToGrayscale(processed_value, settings);
-
-                    // Store in output array
-                    pixel_data[output_row * effective_width + output_col] = grayscale;
+                    values_out[static_cast<size_t>(output_row) * effective_width + output_col] =
+                        value;
                     output_col++;
                 }
             }
@@ -272,8 +268,7 @@ QImage MetadataImporter::ProcessDataStream(const QString& filepath,
         return QImage();
     }
 
-    // Create QImage from processed data
-    return CreateImageFromData(pixel_data.get(), effective_width, effective_height);
+    return RenderValues(values_out, effective_width, effective_height, settings);
 }
 
 double MetadataImporter::ProcessRangeValue(double input, const ImportSettings& settings)
@@ -318,6 +313,42 @@ uint8_t MetadataImporter::ConvertToGrayscale(double value, const ImportSettings&
     normalized = std::max(0.0, std::min(1.0, normalized));
 
     return static_cast<uint8_t>(normalized * GRAYSCALE_MAX);
+}
+
+QImage MetadataImporter::RenderValues(const std::vector<double>& values, int width, int height,
+                                      const ImportSettings& settings)
+{
+  ImportSettings effective = settings;
+  if (settings.auto_range)
+  {
+    const auto range = thermalpalette::PercentileRange(values, thermalpalette::kAutoLowPercentile,
+                                                       thermalpalette::kAutoHighPercentile);
+    if (range.has_value())
+    {
+      effective.range_min = range->min;
+      effective.range_max = range->max;
+    }
+  }
+  if (!settings.palette.has_value())
+  {
+    const auto level = [&effective](double value)
+    { return ConvertToGrayscale(ProcessRangeValue(value, effective), effective); };
+    std::vector<uint8_t> grey(values.size());
+    std::transform(values.begin(), values.end(), grey.begin(), level);
+    return CreateImageFromData(grey.data(), width, height);
+  }
+  const thermalpalette::Palette& palette = *settings.palette;
+  QImage image(width, height, QImage::Format_RGB32);
+  for (int y = 0; y < height; ++y)
+  {
+    QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+    const double* row = values.data() + static_cast<size_t>(y) * width;
+    for (int x = 0; x < width; ++x)
+    {
+      line[x] = palette.Map(row[x], effective.range_min, effective.range_max);
+    }
+  }
+  return image;
 }
 
 bool MetadataImporter::IsInCropRegion(int x, int y, const ImportSettings& settings)
@@ -414,17 +445,13 @@ QImage MetadataImporter::ImportMetadataFileWithError(const QString& filepath,
   const int start_y = settings.enable_cropping ? settings.crop_start_y : 0;
   const int out_width = settings.enable_cropping ? settings.crop_end_x - start_x : width;
   const int out_height = settings.enable_cropping ? settings.crop_end_y - start_y : height;
-  QImage image(out_width, out_height, QImage::Format_Grayscale8);
+  std::vector<double> values(static_cast<size_t>(out_width) * out_height);
   for (int y = 0; y < out_height; ++y)
   {
-    uint8_t* line = image.scanLine(y);
     const float* row = matrix.values.data() + static_cast<size_t>(start_y + y) * width + start_x;
-    for (int x = 0; x < out_width; ++x)
-    {
-      line[x] = ConvertToGrayscale(ProcessRangeValue(row[x], settings), settings);
-    }
+    std::copy(row, row + out_width, values.begin() + static_cast<std::ptrdiff_t>(y) * out_width);
   }
-  return image;
+  return RenderValues(values, out_width, out_height, settings);
 }
 
 bool MetadataImporter::ParseHeaderWithError(const QString& filepath, int& width, int& height,
@@ -526,8 +553,8 @@ QImage MetadataImporter::ProcessDataStreamWithError(const QString& filepath,
         start_y = settings.crop_start_y;
     }
 
-    // Allocate memory for processed data
-    std::unique_ptr<uint8_t[]> pixel_data(new uint8_t[effective_width * effective_height]);
+    // Raw values of the (cropped) data; rendered once all are read (the auto range needs all)
+    std::vector<double> values_out(static_cast<size_t>(effective_width) * effective_height);
 
     int current_row = 0;
     int output_row = 0;
@@ -588,12 +615,8 @@ QImage MetadataImporter::ProcessDataStreamWithError(const QString& filepath,
                         return QImage();
                     }
 
-                    // Process range and convert to grayscale
-                    double processed_value = ProcessRangeValue(value, settings);
-                    uint8_t grayscale = ConvertToGrayscale(processed_value, settings);
-
-                    // Store in output array
-                    pixel_data[output_row * effective_width + output_col] = grayscale;
+                    values_out[static_cast<size_t>(output_row) * effective_width + output_col] =
+                        value;
                     output_col++;
                 }
             }
@@ -619,6 +642,5 @@ QImage MetadataImporter::ProcessDataStreamWithError(const QString& filepath,
         return QImage();
     }
 
-    // Create QImage from processed data
-    return CreateImageFromData(pixel_data.get(), effective_width, effective_height);
+    return RenderValues(values_out, effective_width, effective_height, settings);
 }

@@ -1,0 +1,17 @@
+{
+  "name": "Body",
+  "description": "Skin temperatures 28 to 38 C; colder cells (background) are black, warmer white.",
+  "mode": "absolute",
+  "stops": [
+    {"temperature": 28.0, "color": "#200040"},
+    {"temperature": 30.0, "color": "#4000A0"},
+    {"temperature": 32.0, "color": "#C00080"},
+    {"temperature": 34.0, "color": "#FF4000"},
+    {"temperature": 36.0, "color": "#FFC000"},
+    {"temperature": 38.0, "color": "#FFFFC0"}
+  ],
+  "min_temperature": 28.0,
+  "below": {"color": "#000000"},
+  "above": {"color": "#FFFFFF"},
+  "nodata": "#000000"
+}

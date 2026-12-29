@@ -3512,6 +3512,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
   }
 
   MetadataImportSettingsDialog dialog(files[first], width, height, this);
+  dialog.SetPaletteSources(thermalpalette::DefaultSources(project_directory_));
   dialog.ShowBatchOptions(files.size(), has_project);
   if (dialog.exec() != QDialog::Accepted)
   {
@@ -3585,6 +3586,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
         continue;
       }
       MetadataImportSettingsDialog file_dialog(files[next], width, height, this);
+      file_dialog.SetPaletteSources(thermalpalette::DefaultSources(project_directory_));
       if (file_dialog.exec() != QDialog::Accepted)
       {
         break;  // Cancel in the per-file dialog stops the import

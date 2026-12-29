@@ -742,6 +742,52 @@ TEST(MetadataImportSettingsDialogTest, ValidCropIsAccepted)
   // those branches are not exercised here.
 }
 
+TEST(MetadataImportSettingsDialogTest, PaletteChoiceRoundTripAndIsRemembered)
+{
+  QSettings("PolySeg", "PolySeg").remove(MetadataImportSettingsDialog::kLastPaletteKey);
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  QDir().mkpath(dir.filePath("palettes"));
+  QFile bad(dir.filePath("palettes/bad.json"));
+  ASSERT_TRUE(bad.open(QIODevice::WriteOnly));
+  bad.write("{\"name\": 1}");
+  bad.close();
+  const QList<thermalpalette::Source> sources{{":/palettes", "built-in"},
+                                              {dir.filePath("palettes"), "project"}};
+
+  MetadataImportSettingsDialog dialog("/data/frame.txt", 320, 240);
+  dialog.SetPaletteSources(sources);
+  auto* combo = Child<QComboBox>(&dialog, "palette_combo_");
+  EXPECT_EQ(combo->currentIndex(), 0);  // None (greyscale)
+  EXPECT_FALSE(dialog.GetSettings().palette.has_value());
+  EXPECT_TRUE(Child<QLabel>(&dialog, "palette_errors_")->text().contains("bad.json: name:"));
+
+  // An absolute palette ignores the data range: its controls are disabled
+  combo->setCurrentIndex(combo->findText("Body (built-in)"));
+  EXPECT_FALSE(Child<QDoubleSpinBox>(&dialog, "range_min_spinbox_")->isEnabled());
+  EXPECT_FALSE(Child<QRadioButton>(&dialog, "clamp_radio_")->isEnabled());
+  // A relative one uses it, with the automatic range on request
+  combo->setCurrentIndex(combo->findText("Iron (built-in)"));
+  EXPECT_TRUE(Child<QDoubleSpinBox>(&dialog, "range_min_spinbox_")->isEnabled());
+  Child<QCheckBox>(&dialog, "auto_range_checkbox_")->setChecked(true);
+  EXPECT_FALSE(Child<QDoubleSpinBox>(&dialog, "range_min_spinbox_")->isEnabled());
+  EXPECT_FALSE(Child<QLabel>(&dialog, "palette_preview_")->pixmap().isNull());
+
+  Child<QPushButton>(&dialog, "import_button_")->click();
+  ASSERT_EQ(dialog.result(), QDialog::Accepted);
+  const MetadataImporter::ImportSettings settings = dialog.GetSettings();
+  ASSERT_TRUE(settings.palette.has_value());
+  EXPECT_EQ(settings.palette->name, "Iron");
+  EXPECT_TRUE(settings.auto_range);
+
+  // The next dialog starts with the last palette
+  MetadataImportSettingsDialog next("/data/frame.txt", 320, 240);
+  next.SetPaletteSources(sources);
+  ASSERT_TRUE(next.GetSettings().palette.has_value());
+  EXPECT_EQ(next.GetSettings().palette->name, "Iron");
+  QSettings("PolySeg", "PolySeg").remove(MetadataImportSettingsDialog::kLastPaletteKey);
+}
+
 TEST(MetadataImportSettingsDialogTest, BatchOptionsDefaults)
 {
   MetadataImportSettingsDialog single("/data/frame.txt", 320, 240);

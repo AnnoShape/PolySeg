@@ -7,6 +7,12 @@
     <file alias="requirements/smp.txt">../examples/plugins/requirements/smp.txt</file>
     <file alias="requirements/detectron2.txt">../examples/plugins/requirements/detectron2.txt</file>
   </qresource>
+  <!-- Built-in thermal palettes of Import Data as Image (src/thermalpalette.h) -->
+  <qresource prefix="/palettes">
+    <file alias="iron.json">palettes/iron.json</file>
+    <file alias="rainbow.json">palettes/rainbow.json</file>
+    <file alias="body.json">palettes/body.json</file>
+  </qresource>
   <qresource prefix="/icons">
     <file alias="polyseg.png">icons/polyseg-256.png</file>
   </qresource>

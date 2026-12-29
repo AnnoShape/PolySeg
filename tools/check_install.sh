@@ -26,6 +26,9 @@ expected=(
   share/PolySeg/examples/plugins/requirements/smp.txt
   share/PolySeg/examples/plugins/thermal/m1_thermo_detect.plugin.json
   share/PolySeg/examples/plugins/thermal/m2_thermo_detect.plugin.json
+  share/PolySeg/palettes/iron.json
+  share/PolySeg/palettes/rainbow.json
+  share/PolySeg/palettes/body.json
 )
 
 missing=0

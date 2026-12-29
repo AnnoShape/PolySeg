@@ -5,6 +5,7 @@ set(POLYSEG_TEST_SOURCES
     projectcreator_test.cpp
     metadataimporter_test.cpp
     datafileimport_test.cpp
+    thermalpalette_test.cpp
     edgeassist_lookup_test.cpp
     unlabeledsearch_test.cpp
     imagenavigator_test.cpp

@@ -1,0 +1,17 @@
+{
+  "name": "Rainbow",
+  "description": "Dark blue, blue, cyan, green, yellow, orange to red over the data range.",
+  "mode": "relative",
+  "stops": [
+    {"position": 0.00, "color": "#000080"},
+    {"position": 0.12, "color": "#0000FF"},
+    {"position": 0.32, "color": "#00C0FF"},
+    {"position": 0.50, "color": "#00D040"},
+    {"position": 0.68, "color": "#F0F000"},
+    {"position": 0.84, "color": "#FF8000"},
+    {"position": 1.00, "color": "#D00000"}
+  ],
+  "below": "clamp",
+  "above": "clamp",
+  "nodata": "#000000"
+}
