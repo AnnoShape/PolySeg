@@ -278,6 +278,68 @@ TEST_F(AnnotationSetTest, AddSegmentRejectsDegeneratePolygon)
   EXPECT_TRUE(set_.GetSegments().empty());
 }
 
+// --- Class change ---
+
+TEST_F(AnnotationSetTest, SetSegmentClassChangesClassAndKeepsPointsAndSelection)
+{
+  SegmentId id = set_.AddSegment(1, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  EXPECT_TRUE(set_.SetSegmentClass(id, 4));
+  const Segment* seg = set_.GetSegment(id);
+  ASSERT_NE(seg, nullptr);
+  EXPECT_EQ(seg->class_id, 4);
+  EXPECT_EQ(seg->points.size(), 3u);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), id);
+  EXPECT_TRUE(seg->selected);
+}
+
+TEST_F(AnnotationSetTest, SetSegmentClassUndoesAndRedoesAsOneStep)
+{
+  SegmentId id = set_.AddSegment(1, {{0, 0}, {10, 0}, {5, 10}});
+  set_.SelectSegment(id);
+  ASSERT_TRUE(set_.SetSegmentClass(id, 4));
+
+  set_.Undo();
+  ASSERT_NE(set_.GetSegment(id), nullptr);
+  EXPECT_EQ(set_.GetSegment(id)->class_id, 1);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), id);
+  EXPECT_TRUE(set_.CanUndo());  // AddSegment is still there: the change was a single step
+
+  set_.Redo();
+  EXPECT_EQ(set_.GetSegment(id)->class_id, 4);
+  EXPECT_FALSE(set_.CanRedo());
+}
+
+TEST_F(AnnotationSetTest, SetSegmentClassIgnoresUnknownIdAndInProgressSegment)
+{
+  SegmentId id = set_.AddSegment(1, {{0, 0}, {10, 0}, {5, 10}});
+  SegmentId drawing = set_.BeginSegment(2);
+  set_.AddPoint(drawing, {1, 1});
+  set_.Undo();  // leaves one undo step (AddSegment) and one redo step (AddPoint)
+  ASSERT_TRUE(set_.CanRedo());
+
+  EXPECT_FALSE(set_.SetSegmentClass(id + 100, 4));
+  EXPECT_FALSE(set_.SetSegmentClass(kInvalidSegmentId, 4));
+  EXPECT_FALSE(set_.SetSegmentClass(drawing, 4));
+  EXPECT_EQ(set_.GetSegment(id)->class_id, 1);
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetInProgress()->class_id, 2);
+  // Nothing was recorded: the redo history survives
+  EXPECT_TRUE(set_.CanRedo());
+}
+
+TEST_F(AnnotationSetTest, SetSegmentClassToSameClassRecordsNothing)
+{
+  SegmentId id = set_.AddSegment(1, {{0, 0}, {10, 0}, {5, 10}});
+  set_.Undo();
+  set_.Redo();
+  ASSERT_TRUE(set_.CanUndo());
+  EXPECT_FALSE(set_.SetSegmentClass(id, 1));
+  set_.Undo();  // removes the segment: no extra step was recorded before it
+  EXPECT_EQ(set_.GetSegment(id), nullptr);
+  EXPECT_FALSE(set_.CanUndo());
+}
+
 TEST_F(AnnotationSetTest, UndoDropsSelectionOfRemovedSegment)
 {
   SegmentId id = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});

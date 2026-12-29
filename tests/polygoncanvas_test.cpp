@@ -53,6 +53,7 @@ class MockAnnotationSet : public segcore::IAnnotationSet
   MOCK_METHOD(void, LoadSegments, (const std::vector<segcore::Segment>&), (override));
   MOCK_METHOD(void, DeleteSegment, (segcore::SegmentId), (override));
   MOCK_METHOD(void, DeleteAllSegments, (), (override));
+  MOCK_METHOD(bool, SetSegmentClass, (segcore::SegmentId, int), (override));
   MOCK_METHOD(void, ClearAll, (), (override));
   MOCK_METHOD(const segcore::Segment*, GetSegment, (segcore::SegmentId), (const, override));
   MOCK_METHOD(const std::vector<segcore::Segment>&, GetSegments, (), (const, override));
