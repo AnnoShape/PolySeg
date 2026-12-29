@@ -9,11 +9,23 @@
 # value here to the new figure minus 0.5 percentage point. Never lower a
 # value without a justification in the merge request description.
 #
-# Baseline: pipeline 3239457861 (2026-12-23)
-#   total         15.82% (1292 of 8167 lines)
-#   libs/segcore/ 86.54% (405 of 468 lines)
-#   libs/edgefit/ 93.13% (461 of 495 lines)
+# Baseline: local Debug coverage build of PS-947 (2026-12-29, gcc 15,
+# gcov data read with gcovr; identical to the lcov figure of CI pipeline
+# 3260167045 for libs/edgefit/), after all first-party libraries were
+# instrumented:
+#   total                 80.29% (10270 of 12791 lines)
+#   libs/segcore/         93.47% (687 of 735 lines)
+#   libs/edgefit/         96.80% (998 of 1031 lines)
+#   src/atomicfile.      100.00% (22 of 22 lines)
+#   src/labelstore.       95.93% (165 of 172 lines)
+#   src/datasetexporter.  95.65% (220 of 230 lines)
+#   src/classguidelines.  95.14% (176 of 185 lines)
+# Scopes ending in '.' select one library's .cpp and .h in src/.
 
-total          15.3
-libs/segcore/  86.0
-libs/edgefit/  92.6
+total                 79.7
+libs/segcore/         92.9
+libs/edgefit/         96.3
+src/atomicfile.       99.5
+src/labelstore.       95.4
+src/datasetexporter.  95.1
+src/classguidelines.  94.6
