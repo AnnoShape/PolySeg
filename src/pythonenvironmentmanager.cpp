@@ -175,81 +175,40 @@ QString PythonEnvironmentManager::GetVenvActivateCommand(const QString& venv_pat
 
 bool PythonEnvironmentManager::HasProjectVenv(const QString& project_dir)
 {
-  QString venv_path = GetVenvPath(project_dir);
-  QString python_path = GetVenvPythonPath(venv_path);
-  return QFile::exists(python_path);
+  // pip too: `python -m venv` without ensurepip (Debian/Ubuntu without python3-venv)
+  // leaves an interpreter that cannot install anything.
+  const QString venv_path = GetVenvPath(project_dir);
+  return QFile::exists(GetVenvPythonPath(venv_path)) && QFile::exists(GetVenvPipPath(venv_path));
 }
 
-void PythonEnvironmentManager::CreateProjectVenv(const QString& project_dir)
+void PythonEnvironmentManager::CreateProjectVenv(const QString& project_dir, const QString& python)
 {
-  if (!python_info_.is_valid)
-  {
-    emit venvCreationFinished(false, QString(), "Python not detected. Run DetectPython() first.");
-    return;
-  }
-
-  if (!python_info_.has_venv)
-  {
-    emit venvCreationFinished(false, QString(), "Python venv module is not available.");
-    return;
-  }
-
-  QString venv_path = GetVenvPath(project_dir);
-
-  if (HasProjectVenv(project_dir))
+  const QString venv_path = GetVenvPath(project_dir);
+  if (HasProjectVenv(project_dir) && !IsBusy())
   {
     emit venvCreationProgress("Virtual environment already exists");
     emit venvCreationFinished(true, venv_path, QString());
     return;
   }
 
-  emit venvCreationProgress("Creating virtual environment...");
-  current_operation_ = OperationType::VenvCreation;
+  if (RejectIfBusy(OperationType::VenvCreation))
+  {
+    return;
+  }
+  QString interpreter = python;
+  if (interpreter.isEmpty())
+  {
+    interpreter = python_info_.is_valid ? python_info_.path : QStringLiteral("python3");
+  }
   current_venv_path_ = venv_path;
-
-  QProcess process;
-  process.setProgram(python_info_.path);
-  process.setArguments({"-m", "venv", venv_path});
-  process.start();
-
-  if (!process.waitForFinished(120000))
-  {
-    emit venvCreationFinished(false, QString(), "Timeout creating virtual environment");
-    current_operation_ = OperationType::None;
-    return;
-  }
-
-  if (process.exitCode() != 0)
-  {
-    QString error = process.readAllStandardError();
-    emit venvCreationFinished(false, QString(), QString("Failed to create venv: %1").arg(error));
-    current_operation_ = OperationType::None;
-    return;
-  }
-
-  if (!HasProjectVenv(project_dir))
-  {
-    emit venvCreationFinished(false, QString(),
-                              "Virtual environment creation failed - python not found in venv");
-    current_operation_ = OperationType::None;
-    return;
-  }
-
-  emit venvCreationProgress("Upgrading pip...");
-  QString pip_path = GetVenvPipPath(venv_path);
-  QProcess pip_upgrade;
-  pip_upgrade.setProgram(pip_path);
-  pip_upgrade.setArguments({"install", "--upgrade", "pip"});
-  pip_upgrade.start();
-  pip_upgrade.waitForFinished(60000);
-
-  emit venvCreationProgress("Virtual environment created successfully");
-  emit venvCreationFinished(true, venv_path, QString());
-  current_operation_ = OperationType::None;
+  venv_existed_ = QFileInfo::exists(venv_path);
+  emit venvCreationProgress(QString("Creating virtual environment %1...").arg(venv_path));
+  StartOperation(OperationType::VenvCreation, interpreter, {"-m", "venv", venv_path});
 }
 
 void PythonEnvironmentManager::InstallRequirements(const QString& requirements_file,
-                                                   const QString& venv_path)
+                                                   const QString& venv_path,
+                                                   const QStringList& extra_args)
 {
   if (!QFile::exists(requirements_file))
   {
@@ -259,197 +218,71 @@ void PythonEnvironmentManager::InstallRequirements(const QString& requirements_f
     emit installationFinished(result);
     return;
   }
-
-  emit installationProgress(
-      QString("Installing from %1...").arg(QFileInfo(requirements_file).fileName()), -1);
-
-  QString pip_path = GetPipPath(venv_path);
-  QStringList args = {"install", "-r", requirements_file};
-
-  QProcess process;
-  process.setProgram(pip_path);
-  process.setArguments(args);
-  process.start();
-
-  InstallationResult result;
-
-  if (!process.waitForFinished(600000))
-  {
-    result.success = false;
-    result.error_message = "Installation timeout (10 minutes)";
-    emit installationFinished(result);
-    return;
-  }
-
-  result.output = process.readAllStandardOutput();
-  QString stderr_output = process.readAllStandardError();
-
-  if (process.exitCode() != 0)
-  {
-    result.success = false;
-    result.error_message = stderr_output.isEmpty() ? "Installation failed" : stderr_output;
-    emit installationFinished(result);
-    return;
-  }
-
-  result.success = true;
-
-  QRegularExpression installed_regex("Successfully installed (.+)");
-  QRegularExpressionMatch match = installed_regex.match(result.output);
-  if (match.hasMatch())
-  {
-    result.installed_packages = match.captured(1).split(' ', Qt::SkipEmptyParts);
-  }
-
-  emit installationProgress("Installation complete", 100);
-  emit installationFinished(result);
+  RunPip(QStringList{"-r", requirements_file} + extra_args, venv_path);
 }
 
-void PythonEnvironmentManager::InstallPackage(const QString& package_name, const QString& venv_path)
+void PythonEnvironmentManager::InstallPackages(const QStringList& packages,
+                                               const QString& venv_path)
 {
-  InstallPackages({package_name}, venv_path);
+  RunPip(packages, venv_path);
 }
 
-void PythonEnvironmentManager::InstallPackages(const QStringList& packages, const QString& venv_path)
+void PythonEnvironmentManager::RunPip(const QStringList& pip_args, const QString& venv_path)
 {
-  if (packages.isEmpty())
+  // pip as a module of the environment's interpreter: no dependency on the pip script.
+  const QStringList args =
+      QStringList{"-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", "off"} +
+      pip_args;
+  if (RejectIfBusy(OperationType::Installation))
   {
-    InstallationResult result;
-    result.success = true;
-    emit installationFinished(result);
     return;
   }
+  emit installationProgress(QString("pip install %1").arg(pip_args.join(' ')), -1);
+  StartOperation(OperationType::Installation, GetVenvPythonPath(venv_path), args);
+}
 
-  emit installationProgress(QString("Installing %1 package(s)...").arg(packages.size()), -1);
-
-  QString pip_path = GetPipPath(venv_path);
-  QStringList args = {"install"};
-  args.append(packages);
-
-  QProcess process;
-  process.setProgram(pip_path);
-  process.setArguments(args);
-  process.start();
-
-  InstallationResult result;
-
-  if (!process.waitForFinished(600000))
+void PythonEnvironmentManager::VerifyImports(const QStringList& modules, const QString& venv_path)
+{
+  if (RejectIfBusy(OperationType::Verification))
   {
-    result.success = false;
-    result.error_message = "Installation timeout";
-    emit installationFinished(result);
     return;
   }
-
-  result.output = process.readAllStandardOutput();
-  QString stderr_output = process.readAllStandardError();
-
-  if (process.exitCode() != 0)
-  {
-    result.success = false;
-    result.error_message = stderr_output.isEmpty() ? "Installation failed" : stderr_output;
-
-    for (const QString& pkg : packages)
-    {
-      if (stderr_output.contains(pkg, Qt::CaseInsensitive))
-      {
-        result.failed_packages.append(pkg);
-      }
-    }
-
-    emit installationFinished(result);
-    return;
-  }
-
-  result.success = true;
-  result.installed_packages = packages;
-
-  emit installationProgress("Installation complete", 100);
-  emit installationFinished(result);
-}
-
-bool PythonEnvironmentManager::IsPackageInstalled(const QString& package_name,
-                                                  const QString& venv_path)
-{
-  QString python_path = GetPythonPath(venv_path);
-  QString output = RunPythonCommand(
-      python_path, {"-c", QString("import %1; print('OK')").arg(package_name)}, 10000);
-  return output.trimmed() == "OK";
-}
-
-QStringList PythonEnvironmentManager::GetInstalledPackages(const QString& venv_path)
-{
-  QString output = RunPipCommand({"list", "--format=freeze"}, venv_path, 30000);
-  return output.split('\n', Qt::SkipEmptyParts);
-}
-
-bool PythonEnvironmentManager::VerifyPluginDependencies(const QString& plugin_id,
-                                                        const QString& venv_path)
-{
-  QString python_path = GetPythonPath(venv_path);
-
-  if (plugin_id == "detectron2")
-  {
-    QString check_script =
-        "import sys\n"
-        "try:\n"
-        "    import torch\n"
-        "    import detectron2\n"
-        "    from detectron2 import model_zoo\n"
-        "    from detectron2.config import get_cfg\n"
-        "    print('OK')\n"
-        "except ImportError as e:\n"
-        "    print(f'FAIL: {e}')\n"
-        "    sys.exit(1)\n";
-    QString output = RunPythonCommand(python_path, {"-c", check_script}, 30000);
-    return output.trimmed().startsWith("OK");
-  }
-  else if (plugin_id == "smp")
-  {
-    QString check_script =
-        "import sys\n"
-        "try:\n"
-        "    import torch\n"
-        "    import segmentation_models_pytorch as smp\n"
-        "    print('OK')\n"
-        "except ImportError as e:\n"
-        "    print(f'FAIL: {e}')\n"
-        "    sys.exit(1)\n";
-    QString output = RunPythonCommand(python_path, {"-c", check_script}, 30000);
-    return output.trimmed().startsWith("OK");
-  }
-
-  return python_info_.is_valid;
+  StartOperation(OperationType::Verification, GetVenvPythonPath(venv_path),
+                 {"-c", QString("import %1").arg(modules.join(", "))});
 }
 
 void PythonEnvironmentManager::Cancel()
 {
-  if (current_process_ && current_process_->state() != QProcess::NotRunning)
+  if (current_process_ != nullptr)
   {
+    // No finished signal: the caller stopped the operation itself.
+    current_process_->disconnect(this);
     current_process_->kill();
-    current_process_->waitForFinished(5000);
+    // SIGKILL ends it at once; the short wait only reaps it, so that the environment below
+    // is removed after the process that writes it is gone.
+    current_process_->waitForFinished(1000);
+    current_process_->deleteLater();
+    current_process_ = nullptr;
+  }
+  if (current_operation_ == OperationType::VenvCreation)
+  {
+    RemoveIncompleteVenv();
   }
   current_operation_ = OperationType::None;
+}
+
+void PythonEnvironmentManager::RemoveIncompleteVenv()
+{
+  if (!venv_existed_)
+  {
+    // A half-created environment (python without pip) would be kept by the next setup.
+    QDir(current_venv_path_).removeRecursively();
+  }
 }
 
 bool PythonEnvironmentManager::IsBusy() const
 {
   return current_operation_ != OperationType::None;
-}
-
-void PythonEnvironmentManager::OnProcessFinished(int exit_code, QProcess::ExitStatus exit_status)
-{
-  Q_UNUSED(exit_code)
-  Q_UNUSED(exit_status)
-}
-
-void PythonEnvironmentManager::OnProcessError(QProcess::ProcessError error)
-{
-  Q_UNUSED(error)
-}
-
-void PythonEnvironmentManager::OnProcessOutput()
-{
 }
 
 QString PythonEnvironmentManager::RunPythonCommand(const QString& python_path,
@@ -474,65 +307,171 @@ QString PythonEnvironmentManager::RunPythonCommand(const QString& python_path,
   return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
 }
 
-QString PythonEnvironmentManager::RunPipCommand(const QStringList& args, const QString& venv_path,
-                                                int timeout_ms)
+bool PythonEnvironmentManager::RejectIfBusy(OperationType operation)
 {
-  QString pip_path = GetPipPath(venv_path);
-
-  QProcess process;
-  process.setProgram(pip_path);
-  process.setArguments(args);
-  process.start();
-
-  if (!process.waitForFinished(timeout_ms))
+  if (!IsBusy())
   {
-    process.kill();
-    return QString();
+    return false;
   }
-
-  return QString::fromUtf8(process.readAllStandardOutput());
+  const QString error = QStringLiteral("Another Python environment operation is running");
+  switch (operation)
+  {
+    case OperationType::VenvCreation:
+      emit venvCreationFinished(false, QString(), error);
+      break;
+    case OperationType::Installation:
+      emit installationFinished(InstallationResult{false, {}, error, {}, {}});
+      break;
+    default:
+      emit verificationFinished(false, error);
+  }
+  return true;
 }
 
-void PythonEnvironmentManager::StartAsyncProcess(const QString& program, const QStringList& args)
+void PythonEnvironmentManager::StartOperation(OperationType operation, const QString& program,
+                                              const QStringList& args)
 {
-  if (current_process_)
-  {
-    delete current_process_;
-  }
-
+  current_operation_ = operation;
+  stdout_text_.clear();
+  stderr_text_.clear();
+  stdout_partial_line_.clear();
+  stderr_partial_line_.clear();
   current_process_ = new QProcess(this);
-  connect(current_process_, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          &PythonEnvironmentManager::OnProcessFinished);
-  connect(current_process_, &QProcess::errorOccurred, this,
-          &PythonEnvironmentManager::OnProcessError);
   connect(current_process_, &QProcess::readyReadStandardOutput, this,
           &PythonEnvironmentManager::OnProcessOutput);
-
-  current_process_->setProgram(program);
-  current_process_->setArguments(args);
-  current_process_->start();
+  connect(current_process_, &QProcess::readyReadStandardError, this,
+          &PythonEnvironmentManager::OnProcessOutput);
+  connect(current_process_, &QProcess::finished, this,
+          &PythonEnvironmentManager::OnProcessFinished);
+  connect(current_process_, &QProcess::errorOccurred, this,
+          [this](QProcess::ProcessError error)
+          {
+            if (error == QProcess::FailedToStart)
+            {
+              OnProcessFailedToStart();
+            }
+          });
+  current_process_->start(program, args);
 }
 
-QString PythonEnvironmentManager::GetPipPath(const QString& venv_path) const
+void PythonEnvironmentManager::OnProcessOutput()
 {
-  if (venv_path.isEmpty())
+  if (current_process_ == nullptr)
   {
-#ifdef Q_OS_WIN
-    return "pip";
-#else
-    return "pip3";
-#endif
+    return;
   }
-  return GetVenvPipPath(venv_path);
+  const QString out = QString::fromLocal8Bit(current_process_->readAllStandardOutput());
+  const QString err = QString::fromLocal8Bit(current_process_->readAllStandardError());
+  // pip prints a lot; the error message needs only the end of stderr.
+  constexpr qsizetype kMaxKept = 16 * 1024;
+  stdout_text_ = (stdout_text_ + out).right(kMaxKept);
+  stderr_text_ = (stderr_text_ + err).right(kMaxKept);
+
+  EmitProgressLines(out, &stdout_partial_line_, false);
+  EmitProgressLines(err, &stderr_partial_line_, false);
 }
 
-QString PythonEnvironmentManager::GetPythonPath(const QString& venv_path) const
+void PythonEnvironmentManager::EmitProgressLines(const QString& text, QString* partial_line,
+                                                 bool process_ended)
 {
-  if (venv_path.isEmpty())
+  // A chunk can end inside a line: its start waits in `partial_line` for the rest.
+  QStringList lines = (*partial_line + text).split('\n');
+  *partial_line = process_ended ? QString() : lines.takeLast();
+  for (const QString& line : lines)
   {
-    return python_info_.path;
+    const QString message = line.trimmed();
+    if (message.isEmpty())
+    {
+      continue;
+    }
+    if (current_operation_ == OperationType::VenvCreation)
+    {
+      emit venvCreationProgress(message);
+    }
+    else if (current_operation_ == OperationType::Installation)
+    {
+      emit installationProgress(message, -1);
+    }
   }
-  return GetVenvPythonPath(venv_path);
+}
+
+void PythonEnvironmentManager::OnProcessFinished(int exit_code, QProcess::ExitStatus exit_status)
+{
+  OnProcessOutput();
+  EmitProgressLines(QString(), &stdout_partial_line_, true);
+  EmitProgressLines(QString(), &stderr_partial_line_, true);
+  const bool success = exit_status == QProcess::NormalExit && exit_code == 0;
+  QString error;
+  if (!success)
+  {
+    error = stderr_text_.trimmed();
+    if (error.isEmpty())
+    {
+      error = exit_status == QProcess::NormalExit
+                  ? QString("The process exited with code %1").arg(exit_code)
+                  : QStringLiteral("The process crashed");
+    }
+  }
+  FinishOperation(success, error);
+}
+
+void PythonEnvironmentManager::OnProcessFailedToStart()
+{
+  FinishOperation(false, QString("Could not start %1: %2")
+                             .arg(current_process_->program(), current_process_->errorString()));
+}
+
+void PythonEnvironmentManager::FinishOperation(bool success, const QString& error_message)
+{
+  const OperationType operation = current_operation_;
+  current_operation_ = OperationType::None;
+  if (current_process_ != nullptr)
+  {
+    current_process_->disconnect(this);
+    current_process_->deleteLater();
+    current_process_ = nullptr;
+  }
+
+  switch (operation)
+  {
+    case OperationType::VenvCreation:
+    {
+      const QString python = GetVenvPythonPath(current_venv_path_);
+      if (success && !QFile::exists(python))
+      {
+        RemoveIncompleteVenv();
+        emit venvCreationFinished(false, QString(),
+                                  QString("The environment has no interpreter %1").arg(python));
+      }
+      else
+      {
+        if (!success)
+        {
+          // E.g. ensurepip missing: bin/python3 exists, pip does not.
+          RemoveIncompleteVenv();
+        }
+        emit venvCreationFinished(success, success ? current_venv_path_ : QString(), error_message);
+      }
+      break;
+    }
+    case OperationType::Installation:
+    {
+      InstallationResult result{success, stdout_text_, error_message, {}, {}};
+      const QRegularExpressionMatch match =
+          QRegularExpression("Successfully installed (.+)").match(stdout_text_);
+      if (success && match.hasMatch())
+      {
+        result.installed_packages = match.captured(1).split(' ', Qt::SkipEmptyParts);
+      }
+      emit installationFinished(result);
+      break;
+    }
+    case OperationType::Verification:
+      emit verificationFinished(success, error_message);
+      break;
+    case OperationType::None:
+      break;
+  }
 }
 
 void PythonEnvironmentManager::ParsePythonVersion(const QString& version_string)

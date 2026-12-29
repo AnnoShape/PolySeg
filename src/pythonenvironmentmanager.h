@@ -109,68 +109,51 @@ class PythonEnvironmentManager : public QObject
   /**
    * @brief Check if a project has a virtual environment
    * @param project_dir Project directory path
-   * @return true if .venv exists and appears valid
+   * @return true if .venv has an interpreter and pip
    */
   static bool HasProjectVenv(const QString& project_dir);
 
+  // Creating the environment, installing packages and verifying imports run asynchronously,
+  // one operation at a time: each emits its progress and finished signal. Starting one while
+  // another runs fails at once (finished with an error). Output lines of the processes come as
+  // progress messages; a failure reports the process's stderr.
+
   /**
-   * @brief Create a virtual environment for a project
-   * @param project_dir Project directory path
+   * @brief Create the virtual environment of a project (GetVenvPath) with `python -m venv`
+   * @param python Interpreter that creates it; empty: the detected one, else python3
    *
-   * Emits venvCreationProgress and venvCreationFinished signals.
-   * Creates .venv subdirectory with isolated Python environment.
+   * Emits venvCreationProgress and venvCreationFinished. An existing environment is kept;
+   * one this call created is removed again when the creation fails.
    */
-  void CreateProjectVenv(const QString& project_dir);
+  void CreateProjectVenv(const QString& project_dir, const QString& python = QString());
 
   /**
-   * @brief Install packages from a requirements file
-   * @param requirements_file Path to requirements.txt file
-   * @param venv_path Optional venv path (uses system pip if empty)
+   * @brief `pip install -r requirements_file` with the interpreter of `venv_path`
+   * @param extra_args More pip arguments, e.g. --no-build-isolation
    *
-   * Emits installationProgress during installation and
-   * installationFinished when complete.
+   * Emits installationProgress and installationFinished.
    */
-  void InstallRequirements(const QString& requirements_file, const QString& venv_path = QString());
+  void InstallRequirements(const QString& requirements_file, const QString& venv_path,
+                           const QStringList& extra_args = {});
 
   /**
-   * @brief Install a single package via pip
-   * @param package_name Package name (e.g., "torch", "numpy>=1.20")
-   * @param venv_path Optional venv path (uses system pip if empty)
+   * @brief `pip install <packages>` with the interpreter of `venv_path`
+   *
+   * Emits installationProgress and installationFinished.
    */
-  void InstallPackage(const QString& package_name, const QString& venv_path = QString());
+  void InstallPackages(const QStringList& packages, const QString& venv_path);
 
   /**
-   * @brief Install multiple packages via pip
-   * @param packages List of package names
-   * @param venv_path Optional venv path
+   * @brief Imports `modules` with the interpreter of `venv_path`
+   *
+   * Emits verificationFinished; the error is the import error of Python.
    */
-  void InstallPackages(const QStringList& packages, const QString& venv_path = QString());
+  void VerifyImports(const QStringList& modules, const QString& venv_path);
 
   /**
-   * @brief Check if a package is installed
-   * @param package_name Package name (without version specifier)
-   * @param venv_path Optional venv path
-   * @return true if package is importable
-   */
-  bool IsPackageInstalled(const QString& package_name, const QString& venv_path = QString());
-
-  /**
-   * @brief Get list of installed packages
-   * @param venv_path Optional venv path
-   * @return List of "package==version" strings
-   */
-  QStringList GetInstalledPackages(const QString& venv_path = QString());
-
-  /**
-   * @brief Verify that a plugin's dependencies are installed
-   * @param plugin_id Plugin identifier (e.g., "detectron2", "smp")
-   * @param venv_path Optional venv path
-   * @return true if plugin can be imported
-   */
-  bool VerifyPluginDependencies(const QString& plugin_id, const QString& venv_path = QString());
-
-  /**
-   * @brief Cancel any running operation
+   * @brief Stops the running operation without emitting its finished signal
+   *
+   * A virtual environment that was being created is removed again.
    */
   void Cancel();
 
@@ -221,23 +204,42 @@ class PythonEnvironmentManager : public QObject
   void installationFinished(const InstallationResult& result);
 
   /**
+   * @brief Emitted when VerifyImports is complete
+   * @param success true if all modules were imported
+   * @param error_message Python's error output if not
+   */
+  void verificationFinished(bool success, const QString& error_message);
+
+  /**
    * @brief Emitted when an error occurs
    * @param error_message Description of the error
    */
   void errorOccurred(const QString& error_message);
 
- private slots:
-  void OnProcessFinished(int exit_code, QProcess::ExitStatus exit_status);
-  void OnProcessError(QProcess::ProcessError error);
-  void OnProcessOutput();
-
  private:
+  enum class OperationType
+  {
+    None,
+    VenvCreation,
+    Installation,
+    Verification
+  };
+
   QString RunPythonCommand(const QString& python_path, const QStringList& args, int timeout_ms = 30000);
-  QString RunPipCommand(const QStringList& args, const QString& venv_path = QString(),
-                        int timeout_ms = 300000);
-  void StartAsyncProcess(const QString& program, const QStringList& args);
-  QString GetPipPath(const QString& venv_path = QString()) const;
-  QString GetPythonPath(const QString& venv_path = QString()) const;
+  // Emits the finished signal of `operation` with an error if another one runs.
+  bool RejectIfBusy(OperationType operation);
+  void StartOperation(OperationType operation, const QString& program, const QStringList& args);
+  void RunPip(const QStringList& pip_args, const QString& venv_path);
+  void OnProcessOutput();
+  // Emits the complete lines of `text` as progress of the running operation; an unfinished
+  // last line is kept in `partial_line`, or emitted too once the process has ended.
+  void EmitProgressLines(const QString& text, QString* partial_line, bool process_ended);
+  // VenvCreation: removes the environment unless it was there before the operation.
+  void RemoveIncompleteVenv();
+  void OnProcessFinished(int exit_code, QProcess::ExitStatus exit_status);
+  void OnProcessFailedToStart();
+  // Ends the running operation: emits its finished signal.
+  void FinishOperation(bool success, const QString& error_message);
   void ParsePythonVersion(const QString& version_string);
   bool CheckModuleAvailable(const QString& python_path, const QString& module_name);
   void DetectCudaSupport(const QString& python_path);
@@ -245,17 +247,13 @@ class PythonEnvironmentManager : public QObject
   PythonInfo python_info_;
   bool detection_performed_;
   QProcess* current_process_;
-
-  enum class OperationType
-  {
-    None,
-    Detection,
-    VenvCreation,
-    Installation
-  };
   OperationType current_operation_;
   QString current_venv_path_;
-  QString current_requirements_file_;
+  bool venv_existed_ = false;  // VenvCreation: the directory was there before
+  QString stdout_text_;        // Output of the running operation
+  QString stderr_text_;
+  QString stdout_partial_line_;  // Output after the last newline, not yet emitted
+  QString stderr_partial_line_;
 };
 
 #endif  // PYTHONENVIRONMENTMANAGER_H

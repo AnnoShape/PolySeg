@@ -243,11 +243,16 @@ add_executable(fake_serve_plugin plugins/fake_serve_plugin.cpp)
 target_link_libraries(fake_serve_plugin PRIVATE Qt6::Core)
 target_compile_options(fake_serve_plugin PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 
+# Stands in for python3 in the environment setup tests (venv, pip, imports).
+add_executable(fake_python plugins/fake_python.cpp)
+target_compile_options(fake_python PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+
 add_executable(pluginservesession_tests
     qt_test_main.cpp
     pluginservesession_test.cpp
     batchdetectcontroller_test.cpp
     oneshotpluginsession_test.cpp
+    pythonenvironmentmanager_test.cpp
 )
 # TrainingRun tests drive /bin/sh and POSIX signals (kill, pid_t).
 if(UNIX)
@@ -269,8 +274,9 @@ target_include_directories(pluginservesession_tests PRIVATE
 
 target_compile_definitions(pluginservesession_tests PRIVATE
     FAKE_SERVE_PLUGIN="$<TARGET_FILE:fake_serve_plugin>"
+    FAKE_PYTHON="$<TARGET_FILE:fake_python>"
 )
-add_dependencies(pluginservesession_tests fake_serve_plugin)
+add_dependencies(pluginservesession_tests fake_serve_plugin fake_python)
 
 if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
     target_link_libraries(pluginservesession_tests PRIVATE ${COVERAGE_FLAGS})
