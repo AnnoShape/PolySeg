@@ -327,6 +327,8 @@ target_link_libraries(atomicfile PUBLIC
 add_library(labelstore STATIC
     src/labelstore.cpp
     src/labelstore.h
+    src/classidrewrite.cpp
+    src/classidrewrite.h
 )
 
 target_include_directories(labelstore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
