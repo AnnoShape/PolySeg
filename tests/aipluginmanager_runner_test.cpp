@@ -831,6 +831,32 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultRemovesPreviousMeta)
   EXPECT_TRUE(config_.GetClasses().isEmpty());
 }
 
+// A stale .meta that cannot be removed fails the image instead of counting as done.
+// Runs as root too: a directory in place of the .meta cannot be removed as a file.
+TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultFailsWhenMetaCannotBeRemoved)
+{
+  ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  one_shot_->EmitResult(QJsonArray());
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_TRUE(QFileInfo(project_ + "/labels/img.meta").isDir());
+  QStringList messages;
+  for (const QList<QVariant>& args : status)
+    messages.append(args.first().toString());
+  EXPECT_TRUE(messages.join('\n').contains("Failed to remove stale AI detections"))
+      << messages.join('\n').toStdString();
+  EXPECT_TRUE(messages.join('\n').contains("img.meta")) << messages.join('\n').toStdString();
+  const QString report = WaitForBatchReport();
+  EXPECT_TRUE(report.contains("Failed: 1 images")) << report.toStdString();
+  EXPECT_TRUE(report.contains("Detections found: 0 images")) << report.toStdString();
+}
+
 // The empty result touches neither a missing .meta nor the approved label.
 TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultWithoutMetaIsFine)
 {

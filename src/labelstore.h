@@ -173,8 +173,13 @@ class LabelStore
   // kPromoted (the image counts as approved; the stale .meta is harmless).
   PromoteResult PromoteMetaToApproved(const QString& image, QString* error = nullptr) const;
   // Removes the .meta file (and an unambiguous legacy .meta). Returns true when
-  // a .meta file existed.
+  // a .meta file existed, whether or not it could be removed (see RemoveMeta()).
   bool DeleteMeta(const QString& image) const;
+  // Like DeleteMeta(), but reports the outcome: returns false, with the reason
+  // in `error`, when a .meta file is still there because it could not be
+  // removed. `removed` is set to whether a file was actually removed. True
+  // when there was nothing to remove.
+  bool RemoveMeta(const QString& image, bool* removed = nullptr, QString* error = nullptr) const;
 
   // Image list queries. `images` are file names relative to <project>/images.
   // FindNextUnreviewed searches cyclically starting next to `current_index` and
@@ -192,9 +197,6 @@ class LabelStore
   // Legacy (pre PS-015) .meta path of `image` if that file exists and belongs
   // unambiguously to `image`; empty otherwise.
   QString LegacyMetaPath(const QString& image) const;
-  // Removes the current and the legacy .meta file. True when one existed.
-  bool RemoveMetaFiles(const QString& image) const;
-
   QString project_directory_;
 };
 

@@ -244,6 +244,24 @@ TEST_F(AIPluginManagerTest, BatchDetectWriteFailureKeepsPreviousMetaAndReportsIt
   EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
 }
 
+// An empty result must not leave a stale .meta it could not remove behind silently.
+TEST_F(AIPluginManagerTest, BatchDetectEmptyResultReportsMetaRemovalFailure)
+{
+  WriteFile("plugin.sh", "echo '{\"success\": true, \"detections\": []}'\n");
+  TrustPlugin();
+  WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
+  if (!MakeLabelsDirectoryReadOnly())
+    GTEST_SKIP() << "directory permissions not enforced";
+
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+  manager_.BatchDetectOnImage(image_path_);
+  RestoreLabelsDirectory();
+
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
+  ASSERT_EQ(status.count(), 1);
+  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+}
+
 // Runs as root too: QSaveFile cannot replace a directory with the .meta file.
 TEST_F(AIPluginManagerTest, BatchDetectMetaOverDirectoryReportsIt)
 {
