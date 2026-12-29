@@ -65,19 +65,24 @@ Install cppcheck extension and configure in `.vscode/settings.json`:
 
 ## Build Instructions
 
+System packages (Ubuntu/Debian, as in the CI job) and Qt 6.8+: see README.md, "Building from
+Source". The unit tests need the googletest submodule.
+
 ```bash
-# Create build directory
-mkdir build && cd build
+# Fetch the googletest submodule (or clone with --recursive)
+git submodule update --init
 
-# Configure with CMake
-cmake .. -DCMAKE_BUILD_TYPE=Release
-
-# Build
-make -j$(nproc)
-
-# Run tests
-ctest --output-on-failure
+# Configure, build, test
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
+cd build && ctest --output-on-failure
 ```
+
+CMake options: `POLYSEG_BUILD_TESTS` (default `ON`; `OFF` builds only the application, no
+googletest needed), `POLYSEG_USE_SYSTEM_SPDLOG` (default `ON`: an installed spdlog is used if
+found, otherwise v1.15.3 is fetched), `ENABLE_COVERAGE` (default `OFF`, requires tests).
+Offline: install `libspdlog-dev` or pass `-DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local spdlog checkout>`.
+Configuring with tests on and the submodule missing stops with an error that names the fix.
 
 ## Library Modules
 

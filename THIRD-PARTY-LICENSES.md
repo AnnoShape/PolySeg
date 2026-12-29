@@ -45,6 +45,8 @@ All Qt libraries are dynamically linked (`.so` files on Linux, `.dll` on Windows
 spdlog is statically compiled into this application. The MIT license requires
 that this copyright notice and license text be included with all distributions.
 The license is installed as `share/doc/PolySeg/licenses/spdlog-LICENSE.txt`.
+A build that uses an installed spdlog (`POLYSEG_USE_SYSTEM_SPDLOG`, see README.md)
+links that copy instead, and its license comes with the distribution package.
 
 ### MIT License Full Text
 
