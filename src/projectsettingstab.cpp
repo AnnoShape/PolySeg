@@ -168,20 +168,102 @@ void ProjectSettingsTab::OnRemoveClass()
   if (row >= classes.size())
     return;
 
-  int class_id = classes[row].id;
-  ProjectClass* pc = config_.GetClass(class_id);
-  if (!pc)
+  const ProjectClass removed = classes[row];
+  const classids::ClassCount usage = ClassUsageCount(removed.id);
+  if (!usage.IsUsed())
+  {
+    auto reply = QMessageBox::question(this, "Remove Class", "Remove class '" + removed.name + "'?",
+                                       QMessageBox::Yes | QMessageBox::No);
+    if (reply == QMessageBox::Yes)
+      RemoveClassAt(row, classids::kDeletePolygons);
+    return;
+  }
+
+  // The class has polygons: they must go somewhere, or they would stay in the label files
+  // with an id that no class has.
+  QString text = QString("Class '%1' is used by %2 polygon(s) in %3 image(s).")
+                     .arg(removed.name)
+                     .arg(usage.label_polygons)
+                     .arg(usage.label_files);
+  if (usage.meta_polygons > 0)
+  {
+    text += QString("\n%1 AI detection(s) of this class in %2 image(s) await review.")
+                .arg(usage.meta_polygons)
+                .arg(usage.meta_files);
+  }
+  text +=
+      "\n\nReassign them to another class or delete them? The label files are changed "
+      "when the settings are saved.";
+  QMessageBox box(QMessageBox::Question, "Remove Class", text, QMessageBox::Cancel, this);
+  QPushButton* reassign_button =
+      box.addButton("Reassign to Another Class...", QMessageBox::AcceptRole);
+  reassign_button->setEnabled(classes.size() > 1);
+  QPushButton* delete_button =
+      box.addButton(QString("Delete %1 Polygon(s)").arg(usage.label_polygons + usage.meta_polygons),
+                    QMessageBox::DestructiveRole);
+  box.setDefaultButton(QMessageBox::Cancel);
+  box.exec();
+
+  if (box.clickedButton() == delete_button)
+  {
+    RemoveClassAt(row, classids::kDeletePolygons);
+    return;
+  }
+  if (box.clickedButton() != reassign_button)
     return;
 
-  auto reply = QMessageBox::question(this, "Remove Class", "Remove class '" + pc->name + "'?",
-                                      QMessageBox::Yes | QMessageBox::No);
-  if (reply == QMessageBox::Yes)
+  QStringList names;
+  QVector<int> ids;
+  for (const ProjectClass& pc : classes)
   {
-    config_.RemoveClass(class_id);
-    config_.ReindexClasses();
-    LoadFromConfig(config_);  // Refresh UI
-    emit classesChanged();
+    if (pc.id == removed.id)
+      continue;
+    // Numbered by list position: class names need not be unique.
+    names.append(QString("%1. %2").arg(names.size() + 1).arg(pc.name));
+    ids.append(pc.id);
   }
+  bool ok = false;
+  const QString choice = QInputDialog::getItem(
+      this, "Reassign Polygons", QString("Class for the polygons of '%1':").arg(removed.name),
+      names, 0, false, &ok);
+  const qsizetype choice_index = names.indexOf(choice);
+  if (!ok || choice_index < 0)
+    return;
+  RemoveClassAt(row, ids[choice_index]);
+}
+
+classids::ClassCount ProjectSettingsTab::ClassUsageCount(int class_id)
+{
+  if (!label_usage_.has_value())
+  {
+    label_usage_ = project_dir_.isEmpty() ? classids::ClassUsage()
+                                          : classids::CountClassUsage(project_dir_ + "/labels");
+  }
+  return classids::CountFor(*label_usage_, class_id, pending_class_remap_);
+}
+
+bool ProjectSettingsTab::RemoveClassAt(int row, int target_class_id)
+{
+  const auto& classes = config_.GetClasses();
+  if (row < 0 || row >= classes.size())
+    return false;
+  const int class_id = classes[row].id;
+  const bool target_valid =
+      target_class_id == classids::kDeletePolygons ||
+      (target_class_id != class_id && config_.GetClass(target_class_id) != nullptr);
+  if (!target_valid)
+    return false;
+
+  if (ClassUsageCount(class_id).IsUsed())
+  {
+    pending_class_remap_ =
+        classids::ComposeRemoval(pending_class_remap_, class_id, target_class_id);
+  }
+  config_.RemoveClass(class_id);
+  config_.ReindexClasses();
+  LoadFromConfig(config_);  // Refresh UI
+  emit classesChanged();
+  return true;
 }
 
 void ProjectSettingsTab::OnMoveClassUp()

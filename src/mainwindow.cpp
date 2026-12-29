@@ -730,18 +730,7 @@ void MainWindow::ExportDataset()
 
   // The export reads label files: commit the polygon being drawn (as navigation
   // does) and save the open image, but only when its label file would change.
-  ui->label->FinishCurrentPolygon();
-  if (current_artifact_id_ != segcore::kInvalidArtifactId && !current_image_path_.isEmpty())
-  {
-    const auto* art = project_core_.GetArtifact(current_artifact_id_);
-    if (art != nullptr && Labels().ReadLabelText(current_image_path_) !=
-                              segcore::SegmentsToNormalizedFormat(
-                                  project_core_.GetAnnotations(current_artifact_id_).GetSegments(),
-                                  art->width(), art->height()))
-    {
-      AutoSaveCurrentImage();
-    }
-  }
+  SaveOpenImageIfChanged();
 
   const QString output_dir = QFileDialog::getExistingDirectory(
       this, "Export Dataset To", QFileInfo(project_directory_).absolutePath());
@@ -886,6 +875,20 @@ bool MainWindow::ConfirmOverwriteOfChangedProjectFile()
   }
   spdlog::warn("Changed project file backed up to {}", backup.toStdString());
   return true;
+}
+
+bool MainWindow::SaveOpenImageIfChanged()
+{
+  ui->label->FinishCurrentPolygon();
+  if (current_artifact_id_ == segcore::kInvalidArtifactId || current_image_path_.isEmpty())
+    return true;
+  const auto* art = project_core_.GetArtifact(current_artifact_id_);
+  if (art == nullptr || Labels().ReadLabelText(current_image_path_) ==
+                            segcore::SegmentsToNormalizedFormat(
+                                project_core_.GetAnnotations(current_artifact_id_).GetSegments(),
+                                art->width(), art->height()))
+    return true;
+  return AutoSaveCurrentImage();
 }
 
 bool MainWindow::AutoSaveCurrentImage()
@@ -2010,7 +2013,7 @@ void MainWindow::ShowProjectSettings()
 
   if (dialog.exec() == QDialog::Accepted)
   {
-    const bool saved = ApplyProjectConfigEdits(dialog.GetConfig());
+    const bool saved = ApplySettingsDialogEdits(dialog.GetConfig(), dialog.PendingClassRemap());
     if (!saved)
     {
       QMessageBox::warning(this, "Settings Not Saved",
@@ -2022,6 +2025,39 @@ void MainWindow::ShowProjectSettings()
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
+}
+
+bool MainWindow::ApplySettingsDialogEdits(const ProjectConfig& config,
+                                          const QMap<int, int>& class_remap)
+{
+  const bool remap_requested = !class_remap.isEmpty() && !project_directory_.isEmpty();
+  classids::RewriteResult remap_result;
+  // The open image is saved before the classes change, with its classes as they were.
+  bool remap_allowed = true;
+  if (remap_requested && !SaveOpenImageIfChanged())
+  {
+    remap_result.errors.append("The open image could not be saved, so no label file was changed: " +
+                               last_save_error_);
+    remap_allowed = false;
+  }
+  const bool saved = ApplyProjectConfigEdits(config);
+  if (remap_requested && remap_allowed)
+  {
+    // Label files are rewritten only once the project file holds the new classes: a failed
+    // save must not leave label files that no longer match the saved project.
+    if (saved)
+    {
+      remap_result = ApplyClassRemap(class_remap);
+    }
+    else
+    {
+      remap_result.errors.append(
+          "The project file could not be saved, so no label file was changed: " + last_save_error_);
+      statusBar()->showMessage(remap_result.errors.first(), kSaveErrorTimeoutMs);
+    }
+  }
+  ReportClassRemapErrors(remap_result);
+  return saved;
 }
 
 bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
@@ -2056,6 +2092,56 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
   UpdateStatusBar();
   RefreshClassGuideline();
   return saved;
+}
+
+classids::RewriteResult MainWindow::ApplyClassRemap(const QMap<int, int>& mapping)
+{
+  classids::RewriteResult result;
+  if (mapping.isEmpty() || project_directory_.isEmpty())
+    return result;
+  // The rewrite reads the files: the open image must be on disk first, and the reload below
+  // must not drop an edit that was never saved.
+  if (!SaveOpenImageIfChanged())
+  {
+    result.errors.append("The open image could not be saved, so no label file was changed: " +
+                         last_save_error_);
+    statusBar()->showMessage(result.errors.first(), kSaveErrorTimeoutMs);
+    return result;
+  }
+  result = classids::RewriteClassIds(Labels().LabelsDirectory(), mapping);
+  spdlog::info(
+      "Removed classes: {} label file(s) changed, {} polygon(s) reassigned, {} deleted, "
+      "{} error(s)",
+      result.files_changed, result.polygons_reassigned, result.polygons_deleted,
+      result.errors.size());
+  // The open image shows the rewritten file; its undo history held the old class ids.
+  if (current_image_index_ >= 0 && current_image_index_ < image_list_.size())
+    LoadImageAtIndex(current_image_index_);
+  if (!result.errors.isEmpty())
+  {
+    statusBar()->showMessage(QString("%1 label file(s) could not be changed: %2")
+                                 .arg(result.errors.size())
+                                 .arg(result.errors.first()),
+                             kSaveErrorTimeoutMs);
+  }
+  else
+  {
+    statusBar()->showMessage(QString("Removed classes: %1 polygon(s) reassigned, %2 deleted")
+                                 .arg(result.polygons_reassigned)
+                                 .arg(result.polygons_deleted),
+                             4000);
+  }
+  return result;
+}
+
+void MainWindow::ReportClassRemapErrors(const classids::RewriteResult& result)
+{
+  if (result.errors.isEmpty())
+    return;
+  QMessageBox::warning(this, "Label Files Not Changed",
+                       "The polygons of the removed classes stay in the files below and "
+                       "are shown as \"unknown class <id>\":\n\n" +
+                           result.errors.join("\n"));
 }
 
 void MainWindow::FitPolygonsToEdges(bool selected_only)
@@ -2671,7 +2757,8 @@ void MainWindow::EditShortcuts()
   if (dialog->exec() == QDialog::Accepted)
   {
     // Without an open project there is no project file to write.
-    if (!ApplyProjectConfigEdits(dialog->GetConfig()) && !project_file_path_.isEmpty())
+    if (!ApplySettingsDialogEdits(dialog->GetConfig(), dialog->PendingClassRemap()) &&
+        !project_file_path_.isEmpty())
     {
       QMessageBox::warning(this, "Settings Not Saved",
                            "The settings apply to this session, but the project file could not "

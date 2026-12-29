@@ -27,6 +27,7 @@ void SettingsDialog::SetupTabs()
 {
   // Create all tabs
   auto* projectTab = new ProjectSettingsTab(config_, project_dir_, this);
+  project_tab_ = projectTab;
   auto* aiModelTab = new AIModelSettingsTab(config_, project_dir_, this);
   auto* importExportTab = new ImportExportSettingsTab(config_, this);
   shortcuts_tab_ = new ShortcutsSettingsTab(this);
@@ -106,6 +107,11 @@ void SettingsDialog::OnSave()
   shortcuts_tab_->SaveShortcuts();
   ShowSaveWarnings();
   accept();
+}
+
+QMap<int, int> SettingsDialog::PendingClassRemap() const
+{
+  return project_tab_ != nullptr ? project_tab_->PendingClassRemap() : QMap<int, int>();
 }
 
 void SettingsDialog::SetCurrentTab(int index)
