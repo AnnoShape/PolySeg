@@ -50,9 +50,9 @@ int ParseClassId(const char* begin, const char* end)
 QStringList LabelFiles(const QString& labels_directory)
 {
   QStringList names;
-  const QFileInfoList entries = QDir(labels_directory)
-                                    .entryInfoList(QStringList{"*.txt", "*.meta"},
-                                                   QDir::Files | QDir::System, QDir::Name);
+  const QFileInfoList entries =
+      QDir(labels_directory)
+          .entryInfoList(QStringList{"*.txt", "*.meta"}, QDir::Files | QDir::System, QDir::Name);
   for (const QFileInfo& info : entries)
   {
     if (info.isFile() || (info.isSymLink() && !info.exists()))

@@ -1,4 +1,6 @@
 // Class id usage and rewriting in label files (PS-901).
+#include "classidrewrite.h"
+
 #include <gtest/gtest.h>
 
 #include <QDateTime>
@@ -7,7 +9,6 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 
-#include "classidrewrite.h"
 #include "labelstore.h"
 
 namespace
@@ -157,21 +158,23 @@ TEST(ClassIdMappingTest, ComposeRemovalRedirectsEarlierEntries)
 
 TEST(ClassIdTextTest, RewriteKeepsEverythingButTheClassId)
 {
-  const QByteArray text = "1 0.1 0.2  0.3 0.4\r\n"
-                          "  1\t0.5 0.6 0.7 0.8\n"
-                          "x 0.1 0.2\n"
-                          "\n"
-                          "10 0.1 0.2 0.3 0.4\n"
-                          "2 0.9 0.9 0.8 0.8";
+  const QByteArray text =
+      "1 0.1 0.2  0.3 0.4\r\n"
+      "  1\t0.5 0.6 0.7 0.8\n"
+      "x 0.1 0.2\n"
+      "\n"
+      "10 0.1 0.2 0.3 0.4\n"
+      "2 0.9 0.9 0.8 0.8";
   int reassigned = 0;
   int deleted = 0;
   const QByteArray out =
       classids::RewriteText(text, {{1, 12}, {2, classids::kDeletePolygons}}, &reassigned, &deleted);
-  EXPECT_EQ(out, "12 0.1 0.2  0.3 0.4\r\n"
-                 "  12\t0.5 0.6 0.7 0.8\n"
-                 "x 0.1 0.2\n"
-                 "\n"
-                 "10 0.1 0.2 0.3 0.4\n");
+  EXPECT_EQ(out,
+            "12 0.1 0.2  0.3 0.4\r\n"
+            "  12\t0.5 0.6 0.7 0.8\n"
+            "x 0.1 0.2\n"
+            "\n"
+            "10 0.1 0.2 0.3 0.4\n");
   EXPECT_EQ(reassigned, 2);
   EXPECT_EQ(deleted, 1);
   EXPECT_EQ(classids::RewriteText(text, {}), text);
