@@ -109,7 +109,8 @@ There are two ways to work with thermal frames today:
    3. `<project>/thermal/` and `<project>/temperature/`.
 2. **Render the matrix as an image.** **File > Import Data as Image** converts one or many
    temperature files into grayscale or palette-coloured PNGs
-   (`images/metadata_<name>_<W>x<H>.png`) with a configurable value range, out-of-range handling and optional crop, and copies each source to
+   (`images/metadata_<name>_<W>x<H>.png`) with a configurable value range, out-of-range
+   handling and optional crop, and copies each source to
    `<project>/thermal/` (see [Import Data as Image](#import-data-as-image)). For such images the
    original `<name>` is looked up in the folders above, so the matrix stays the source of the
    temperatures.
@@ -138,7 +139,8 @@ file or a whole sequence:
 2. One settings dialog (temperature range mapped to black..white, out-of-range handling, colour
    palette, automatic range, optional data crop) is shown for the first file. With **Use these
    settings for all files** (default) it applies to the whole selection; turned off, the dialog
-   opens for every file and Cancel there stops the import.
+   opens for every file, starting from the previous file's settings (the crop only when it fits
+   that file), and Cancel there stops the import.
 3. A progress dialog shows the current file; **Cancel** stops before the next file.
 4. One summary lists how many files were imported, skipped and failed, with the reason for each
    file under *Show Details*.
@@ -176,10 +178,6 @@ as a `width height` matrix of the parsed values).
 - The project crop is applied to each image; a file whose image the crop does not fit fails.
 - Without an open project only one file can be imported; it is shown directly (rendered to
   the temporary folder).
-
-Current limit (see [Status](#status-and-known-limitations)): the importer needs the
-`width height` first line, so ASC exports that start with header lines (a `[Settings]` block) are
-rejected by it; Edge Assist and the statistics still read them.
 
 #### Thermal Palettes
 
@@ -285,11 +283,12 @@ user-visible gaps are:
 
 | Area | Current behaviour | Planned |
 |------|-------------------|---------|
-| Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
-Recently fixed: The class of a drawn polygon can be changed (`Ctrl+1`-`Ctrl+9`, `Shift+C`). **Reject
+Recently fixed: Import Data as Image reads ASC exports with header lines (ESRI grid or a
+`[Settings]` block) and can colour the image with a [thermal palette](#thermal-palettes). The class
+of a drawn polygon can be changed (`Ctrl+1`-`Ctrl+9`, `Shift+C`). **Reject
 & Clear** applies only to AI detections under review and always asks first; label lines that PolySeg
 cannot read are reported and the file is backed up to `<name>.txt.bak` before it is rewritten.
 Help > Keyboard Shortcuts is generated from the menus and shows the keys you changed. The "Auto-Save
