@@ -444,6 +444,8 @@ enable_testing()
 add_subdirectory(libs/imgproc)
 add_subdirectory(libs/segcore)
 add_subdirectory(libs/edgefit)
+# Test framework only: not part of the installed application
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/googletest)
 
 # Add unit tests
