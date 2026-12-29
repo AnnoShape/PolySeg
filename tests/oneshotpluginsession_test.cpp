@@ -234,3 +234,55 @@ TEST(ParseOneShotOutputTest, RejectsInvalidOutput)
             "Plugin output has no detections array");
   EXPECT_EQ(ParseOneShotOutput(R"({"success": false})").error, "Plugin reported an error");
 }
+
+TEST(ParseOneShotOutputTest, SkipsLogLinesAfterJson)
+{
+  const PluginServeResult result = ParseOneShotOutput(
+      "Loading model\n{\"detections\": [{\"class\": \"leg\"}]}\nCleaning up {cache}\nDone\n");
+
+  EXPECT_TRUE(result.success) << result.error.toStdString();
+  EXPECT_EQ(result.detections.size(), 1);
+}
+
+TEST(ParseOneShotOutputTest, SkipsBracesInLogLinesBeforeJson)
+{
+  const PluginServeResult result = ParseOneShotOutput(
+      "config {'conf': 0.5}\n{\"step\": 1}\n"
+      "{\n  \"detections\": [\n    {\"class\": \"leg\"},\n    {\"class\": \"arm\"}\n  ]\n}\n"
+      "bye\n");
+
+  EXPECT_TRUE(result.success) << result.error.toStdString();
+  EXPECT_EQ(result.detections.size(), 2);
+}
+
+TEST(ParseOneShotOutputTest, RejectsEmptyOutputAndNonObjectRoot)
+{
+  EXPECT_EQ(ParseOneShotOutput("").error, "Plugin did not return valid JSON output");
+  EXPECT_EQ(ParseOneShotOutput(R"([{"detections": []}])").error,
+            "Plugin did not return valid JSON output");
+  EXPECT_EQ(ParseOneShotOutput("{}").error, "Plugin output has no detections array");
+}
+
+// A request started after Stop() and Start() gets exactly one result, its own, while the killed
+// process of the abandoned one is still finishing.
+TEST_F(OneShotPluginSessionTest, RestartWhileKilledPluginFinishesGivesOneResult)
+{
+  StartAndWaitReady();
+  script_ = R"(trap 'echo "{\"detections\": [1]}"; exit 0' TERM; sleep 3600 & wait)";
+  const QString abandoned = session_->Detect("img.png", 1, 1, kWaitLimitMs);
+  ASSERT_FALSE(abandoned.isEmpty());
+  session_->Stop();
+  session_->Start(PluginServeStart());
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return ready_count_ > 1; }, kWaitLimitMs));
+
+  script_ = R"(echo '{"detections": []}')";
+  const QString id = session_->Detect("img.png", 1, 1, kWaitLimitMs);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return !results_.isEmpty(); }, kWaitLimitMs));
+  QTest::qWait(100);
+
+  ASSERT_EQ(results_.size(), 1);
+  EXPECT_EQ(results_[0].id, id);
+  EXPECT_NE(id, abandoned);
+  EXPECT_TRUE(results_[0].success);
+  EXPECT_TRUE(failures_.isEmpty());
+}

@@ -3,6 +3,7 @@
 #include <QDeadlineTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
 
 namespace
 {
@@ -12,24 +13,70 @@ constexpr int kKillWaitMs = 5000;
 // Characters of plugin output quoted in an exit code error.
 constexpr int kOutputTailChars = 500;
 
+// True for an object that looks like detect output rather than a log message in JSON.
+bool IsOutputObject(const QJsonObject& object)
+{
+  return object.contains("detections") || object.contains("success") || object.contains("status");
+}
+
+// The JSON object in merged plugin stdout and stderr: the whole output, or else the first
+// object in it that looks like detect output (log lines before or after it, also with braces,
+// are skipped), or else the first object at all. False when there is none or the whole output is
+// JSON but not an object.
+bool FindOutputObject(const QByteArray& output, QJsonObject* found_object)
+{
+  QJsonParseError error{};
+  const QJsonDocument whole = QJsonDocument::fromJson(output, &error);
+  if (error.error == QJsonParseError::NoError)
+  {
+    *found_object = whole.object();
+    return whole.isObject();
+  }
+  bool found = false;
+  qsizetype from = 0;
+  while ((from = output.indexOf('{', from)) >= 0)
+  {
+    // An object followed by more output is "garbage at end": parse it again without the rest
+    const QByteArray rest = output.mid(from);
+    QJsonDocument document = QJsonDocument::fromJson(rest, &error);
+    qsizetype length = rest.size();
+    if (error.error == QJsonParseError::GarbageAtEnd)
+    {
+      length = error.offset;
+      document = QJsonDocument::fromJson(rest.left(length), &error);
+    }
+    if (error.error != QJsonParseError::NoError || !document.isObject())
+    {
+      ++from;
+      continue;
+    }
+    const QJsonObject object = document.object();
+    if (IsOutputObject(object))
+    {
+      *found_object = object;
+      return true;
+    }
+    if (!found)
+    {
+      *found_object = object;
+      found = true;
+    }
+    from += length;  // Braces inside this object are not output objects
+  }
+  return found;
+}
+
 }  // namespace
 
 PluginServeResult ParseOneShotOutput(const QByteArray& output)
 {
   PluginServeResult result;
-  QJsonDocument document = QJsonDocument::fromJson(output);
-  // Log lines before the JSON object are skipped
-  const qsizetype json_start = output.indexOf('{');
-  if (!document.isObject() && json_start > 0)
-  {
-    document = QJsonDocument::fromJson(output.mid(json_start));
-  }
-  if (!document.isObject())
+  QJsonObject root;
+  if (!FindOutputObject(output, &root))
   {
     result.error = "Plugin did not return valid JSON output";
     return result;
   }
-  const QJsonObject root = document.object();
   if ((root.contains("success") && !root.value("success").toBool()) ||
       root.value("status").toString() == "error")
   {
