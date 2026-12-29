@@ -1268,6 +1268,11 @@ MainWindow* MainWindow::OpenProjectInNewWindow(const QString& project_file)
   window->ApplyLoadedProject(project_file, config);
   window->AddToRecentProjects(project_file);
   window->show();
+  const QString missing = window->project_config_.MissingFilesWarning();
+  if (!missing.isEmpty())
+  {
+    QMessageBox::warning(window, "Missing Project Files", missing);
+  }
   return window;
 }
 
@@ -2558,6 +2563,16 @@ bool MainWindow::LoadProjectFile(const QString& project_file, QString* error)
     return false;
   }
   ApplyLoadedProject(project_file, config);
+  const QString missing = project_config_.MissingFilesWarning();
+  if (!missing.isEmpty())
+  {
+    // Loaded at startup without asking: no dialog before the window is shown.
+    spdlog::warn("{}", missing.toStdString());
+    statusBar()->showMessage(
+        "Files this project refers to are missing (model or plugin script); "
+        "see Edit > Project Settings > AI / Model.",
+        kSaveErrorTimeoutMs);
+  }
   return true;
 }
 
@@ -2565,6 +2580,7 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
 {
   const QString project_dir = QFileInfo(project_file).dir().path();
   config.SetProjectDirectory(project_dir);
+  config.StoreModelPathsRelative();
   project_config_ = config;
   project_directory_ = project_dir;
   project_file_path_ = project_file;

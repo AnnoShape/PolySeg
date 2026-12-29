@@ -196,7 +196,6 @@ user-visible gaps are:
 | Remove an image from the project | Not available in the UI | Yes |
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Refresh from disk | Files changed by other tools are not detected while the project is open | Yes |
-| Project moved to another path | Relies on relative paths; full support still being verified | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
@@ -205,7 +204,9 @@ would be removed; label lines that PolySeg cannot read are reported and the file
 `<name>.txt.bak` before it is rewritten. Help > Keyboard Shortcuts is generated from the menus
 and shows the keys you changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which
 had no effect, were removed from Project Settings: labels are saved after every change, and the
-folders are always `images/` and `labels/`.
+folders are always `images/` and `labels/`. A project folder copied or moved to another path
+keeps working: model and plugin paths inside it are stored relative to the project, and files
+that are missing are listed once when the project opens.
 
 ---
 

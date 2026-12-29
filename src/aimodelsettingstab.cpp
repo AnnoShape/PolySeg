@@ -193,7 +193,8 @@ void AIModelSettingsTab::PopulateModelTable(const QList<ModelVersion>& models)
                                     new QTableWidgetItem(model.timestamp.toString("yyyy-MM-dd")));
     ui_->model_versions_table_->setItem(i, 2,
                                     new QTableWidgetItem(QString::number(model.training_images_count)));
-    ui_->model_versions_table_->setItem(i, 3, new QTableWidgetItem(model.path));
+    ui_->model_versions_table_->setItem(
+        i, 3, new QTableWidgetItem(ProjectConfig::ShownPath(model.path, project_dir_)));
     ui_->model_versions_table_->setItem(i, 4, new QTableWidgetItem(model.notes));
   }
 }
@@ -204,12 +205,8 @@ void AIModelSettingsTab::OnBrowsePluginScript()
                                               "Python Scripts (*.py);;All Files (*)");
   if (!file.isEmpty())
   {
-    // Make path relative to project if possible
-    if (file.startsWith(project_dir_))
-    {
-      file = file.mid(project_dir_.length() + 1);
-    }
-    ui_->plugin_script_edit_->setText(file);
+    // Relative inside the project, absolute outside it.
+    ui_->plugin_script_edit_->setText(ProjectConfig::StoredPath(file, project_dir_));
   }
 }
 
