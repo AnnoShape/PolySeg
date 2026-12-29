@@ -58,12 +58,6 @@ ProjectSettingsTab::ProjectSettingsTab(ProjectConfig& config, const QString& pro
   connect(ui_->move_up_button_, &QPushButton::clicked, this, &ProjectSettingsTab::OnMoveClassUp);
   connect(ui_->move_down_button_, &QPushButton::clicked, this, &ProjectSettingsTab::OnMoveClassDown);
 
-  // Browse buttons
-  connect(ui_->browse_images_button_, &QPushButton::clicked, this,
-          &ProjectSettingsTab::OnBrowseImagesFolder);
-  connect(ui_->browse_labels_button_, &QPushButton::clicked, this,
-          &ProjectSettingsTab::OnBrowseLabelsFolder);
-
   SetupGuidelineGroup();
 }
 
@@ -100,10 +94,6 @@ void ProjectSettingsTab::LoadFromConfig(const ProjectConfig& config)
   }
   ui_->classes_table_->resizeColumnToContents(0);
   RefreshGuideline();
-
-  // Custom folder paths (using defaults for now)
-  ui_->images_folder_edit_->setText("images");
-  ui_->labels_folder_edit_->setText("labels");
 }
 
 void ProjectSettingsTab::SaveToConfig(ProjectConfig& config)
@@ -224,20 +214,6 @@ void ProjectSettingsTab::OnMoveClassDown()
   LoadFromConfig(config_);         // Refresh UI
   ui_->classes_table_->selectRow(row + 1);
   emit classesChanged();
-}
-
-void ProjectSettingsTab::OnBrowseImagesFolder()
-{
-  QString dir = QFileDialog::getExistingDirectory(this, "Select Images Folder");
-  if (!dir.isEmpty())
-    ui_->images_folder_edit_->setText(dir);
-}
-
-void ProjectSettingsTab::OnBrowseLabelsFolder()
-{
-  QString dir = QFileDialog::getExistingDirectory(this, "Select Labels Folder");
-  if (!dir.isEmpty())
-    ui_->labels_folder_edit_->setText(dir);
 }
 
 void ProjectSettingsTab::SetupGuidelineGroup()

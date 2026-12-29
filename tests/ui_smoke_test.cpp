@@ -259,6 +259,17 @@ TEST(ProjectSettingsTabTest, HasNoAutoSaveSettings)
   EXPECT_EQ(tab.findChild<QSpinBox*>("auto_save_interval_spinbox_"), nullptr);
 }
 
+// The images/ and labels/ folders are fixed (MainWindow, LabelStore); the editable custom
+// paths were never saved (PS-910).
+TEST(ProjectSettingsTabTest, HasNoCustomFolderPaths)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  EXPECT_EQ(tab.findChild<QWidget*>("paths_group_"), nullptr);
+  EXPECT_EQ(tab.findChild<QLineEdit*>("images_folder_edit_"), nullptr);
+  EXPECT_EQ(tab.findChild<QLineEdit*>("labels_folder_edit_"), nullptr);
+}
+
 TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
 {
   ProjectConfig config = MakeNonDefaultConfig();
