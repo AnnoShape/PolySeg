@@ -829,15 +829,3 @@ TEST(LabelStoreStemTest, CaseSensitiveFindsOnlyExactStems)
   ASSERT_EQ(groups.size(), 1);
   EXPECT_EQ(groups[0], (QStringList{"x.jpg", "x.png"}));
 }
-
-// Import Data as Image checks its generated name against every file in images/
-TEST_F(LabelStoreTest, StemOwnerInProjectChecksEveryImageFile)
-{
-  WriteFile("images/metadata_a_4x2.jpg", "x");
-  WriteFile("images/b.tif", "x");
-  EXPECT_EQ(store_.FindLabelStemOwnerInProject("metadata_a_4x2.png"), "metadata_a_4x2.jpg");
-  EXPECT_EQ(store_.FindLabelStemOwnerInProject("B.png"), "b.tif");
-  // Replacing the same file is not a collision
-  EXPECT_TRUE(store_.FindLabelStemOwnerInProject("metadata_a_4x2.jpg").isEmpty());
-  EXPECT_TRUE(store_.FindLabelStemOwnerInProject("metadata_c_4x2.png").isEmpty());
-}

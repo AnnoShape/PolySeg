@@ -251,6 +251,71 @@ TEST_F(DataFileImportTest, DifferentSizeSameNameCollidesOnTheTemperatureCopy)
   EXPECT_FALSE(QFileInfo::exists(Path("project/images/metadata_frame_2x2.png")));
 }
 
+// PS-905: labels/<stem>.txt is shared by images that differ only in extension or case, so a
+// project import refuses an image whose stem is already used by another file in images/.
+TEST_F(DataFileImportTest, LabelStemOfAnotherExtensionIsRefused)
+{
+  WriteSource("project/images/metadata_a_3x2.jpg", "not decoded");
+  const QString source = WriteSource("src/a.txt", kFrame);
+  for (const bool replace : {false, true})
+  {
+    Options options = ProjectOptions();
+    options.refuse_label_stem_collisions = true;
+    options.replace_existing = replace;
+    Batch batch(options);
+    const auto result = batch.Import(source);
+
+    EXPECT_EQ(result.status, Status::kFailed);
+    EXPECT_TRUE(
+        result.reason.contains("metadata_a_3x2.png would share its label file with "
+                               "metadata_a_3x2.jpg"))
+        << result.reason.toStdString();
+    EXPECT_FALSE(QFileInfo::exists(Path("project/images/metadata_a_3x2.png")));
+    EXPECT_FALSE(QFileInfo::exists(Path("project/thermal/a.txt")));
+    EXPECT_TRUE(batch.Details().contains("a.txt: metadata_a_3x2.png would share"));
+  }
+}
+
+TEST_F(DataFileImportTest, LabelStemCollisionInOneBatchIsRefused)
+{
+  Options options = ProjectOptions();
+  options.refuse_label_stem_collisions = true;
+  options.thermal_dir.clear();
+  Batch batch(options);
+  const auto first = batch.Import(WriteSource("src/p1/T.txt", kFrame));
+  const auto second = batch.Import(WriteSource("src/p2/t.txt", kFrame));
+  const auto other = batch.Import(WriteSource("src/p2/u.txt", kFrame));
+
+  ASSERT_EQ(first.status, Status::kImported) << first.reason.toStdString();
+  EXPECT_EQ(second.status, Status::kFailed);
+  EXPECT_TRUE(second.reason.contains("share its label file with metadata_T_3x2.png"))
+      << second.reason.toStdString();
+  EXPECT_FALSE(QFileInfo::exists(Path("project/images/metadata_t_3x2.png")));
+  EXPECT_EQ(other.status, Status::kImported) << other.reason.toStdString();
+}
+
+TEST_F(DataFileImportTest, LabelStemCheckKeepsTheSameImageReplaceable)
+{
+  const QString source = WriteSource("src/a.txt", kFrame);
+  Options options = ProjectOptions();
+  options.refuse_label_stem_collisions = true;
+  ASSERT_EQ(Batch(options).Import(source).status, Status::kImported);
+
+  options.replace_existing = true;
+  Batch batch(options);
+  const auto result = batch.Import(source);
+  EXPECT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+}
+
+TEST_F(DataFileImportTest, LabelStemCheckIsOffByDefault)
+{
+  // Without a project the image goes to a scratch folder that has no labels.
+  WriteSource("project/images/metadata_a_3x2.jpg", "not decoded");
+  Batch batch(ProjectOptions());
+  const auto result = batch.Import(WriteSource("src/a.txt", kFrame));
+  EXPECT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+}
+
 TEST_F(DataFileImportTest, DifferentExistingTemperatureFileIsNotOverwritten)
 {
   WriteSource("project/thermal/a.txt", "3 2\n0 0 0\n0 0 0\n");

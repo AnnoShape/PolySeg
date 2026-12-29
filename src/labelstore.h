@@ -1,6 +1,9 @@
 #ifndef LABELSTORE_H
 #define LABELSTORE_H
 
+#include <segcore/normalized_format_serializer.h>
+#include <segcore/segment.h>
+
 #include <QList>
 #include <QMap>
 #include <QSet>
@@ -10,9 +13,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-
-#include <segcore/normalized_format_serializer.h>
-#include <segcore/segment.h>
 
 // File-level access to the annotations of a project: label paths, reading and
 // writing of approved labels (.txt) and AI detections awaiting review (.meta),
@@ -237,9 +237,6 @@ class LabelStore
   // The entry of `images` other than `image` itself whose stem key equals the
   // key of `image`; empty when there is none.
   static QString FindLabelStemOwner(const QString& image, const QStringList& images);
-  // FindLabelStemOwner() against every file in <project>/images, whatever its
-  // extension: a file not listed now is listed once the extension list grows.
-  QString FindLabelStemOwnerInProject(const QString& image) const;
 
  private:
   // Legacy (pre PS-015) .meta path of `image` if that file exists and belongs

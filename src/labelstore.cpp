@@ -198,11 +198,6 @@ QString LabelStore::FindLabelStemOwner(const QString& image, const QStringList& 
   return {};
 }
 
-QString LabelStore::FindLabelStemOwnerInProject(const QString& image) const
-{
-  return FindLabelStemOwner(image, QDir(project_directory_ + "/images").entryList(QDir::Files));
-}
-
 QString LabelStore::MetaPath(const QString& image) const
 {
   return LabelsDirectory() + "/" + QFileInfo(image).completeBaseName() + ".meta";

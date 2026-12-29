@@ -17,6 +17,7 @@
 
 #include "atomicfile.h"
 #include "importedimagename.h"
+#include "labelstore.h"
 
 namespace datafileimport
 {
@@ -419,6 +420,16 @@ bool Batch::ChooseBaseWithoutBasePath(const QImage& image, int width, int height
   return true;
 }
 
+QString Batch::LabelStemOwner(const QString& image_path)
+{
+  if (!options_.refuse_label_stem_collisions)
+    return {};
+  if (!image_dir_files_)
+    image_dir_files_ = QDir(options_.images_dir).entryList(QDir::Files);
+  // Every file, not only the listed image extensions: an extension may be listed later.
+  return LabelStore::FindLabelStemOwner(FileName(image_path), *image_dir_files_);
+}
+
 FileResult Batch::ImportOne(const QString& source_path)
 {
   FileResult result;
@@ -483,6 +494,14 @@ FileResult Batch::ImportOne(const QString& source_path)
     result.status = Status::kSkipped;
     result.reason = QString("%1 is already in the project").arg(FileName(result.image_path));
     AddMissingCopy(base, &result);
+    return result;
+  }
+  const QString stem_owner = LabelStemOwner(result.image_path);
+  if (!stem_owner.isEmpty())
+  {
+    result.reason =
+        QString("%1 would share its label file with %2 (same name, other extension or case)")
+            .arg(FileName(result.image_path), stem_owner);
     return result;
   }
 
@@ -558,6 +577,8 @@ FileResult Batch::ImportOne(const QString& source_path)
   }
 
   written_by_.insert(result.image_path, source_path);
+  if (image_dir_files_ && !image_dir_files_->contains(FileName(result.image_path)))
+    image_dir_files_->append(FileName(result.image_path));
   if (!temperature_path.isEmpty())
   {
     written_by_.insert(temperature_path, source_path);

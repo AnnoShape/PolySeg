@@ -833,6 +833,27 @@ TEST_F(MainWindowNavigationTest, DefaultImportPathsAddSameNamedFilesFromTwoFolde
   EXPECT_TRUE(again.contains("Skipped: 2")) << again.toStdString();
 }
 
+// Import Data as Image refuses a rendered image whose label file another image already uses
+// (PS-905), here an Add Images JPG of the same name.
+TEST_F(MainWindowNavigationTest, ImportDataFilesRefusesSharedLabelFileNames)
+{
+  QImage jpg(2, 2, QImage::Format_RGB32);
+  jpg.fill(Qt::gray);
+  ASSERT_TRUE(jpg.save(dir_ + "/images/metadata_t_2x2.jpg", "JPG"));
+  const QString t1 = WriteImportFile("t.txt", "2 2\n30 31\n32 33\n");
+  const QString t2 = WriteImportFile("u.txt", "2 2\n30 31\n32 33\n");
+
+  const QString message = ImportData({t1, t2}, true);
+  EXPECT_TRUE(message.contains("Imported: 1")) << message.toStdString();
+  EXPECT_TRUE(
+      message.contains("t.txt: metadata_t_2x2.png would share its label file with "
+                       "metadata_t_2x2.jpg"))
+      << message.toStdString();
+  EXPECT_FALSE(QFileInfo::exists(dir_ + "/images/metadata_t_2x2.png"));
+  EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal/t.txt"));
+  EXPECT_TRUE(window_->ImageList().contains("metadata_u_2x2.png"));
+}
+
 // Images that differ only in extension or case would share labels/<stem>.txt (PS-905): Add
 // Images refuses them and says why, also within one batch.
 TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)

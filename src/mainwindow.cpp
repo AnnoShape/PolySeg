@@ -624,7 +624,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
   QStringList failed;
   // Images that would share a label file with another project image (PS-905)
   QStringList stem_conflicts;
-  // Every file, not only the listed extensions (see LabelStore::FindLabelStemOwnerInProject)
+  // Every file, not only the listed extensions: an unlisted extension may be listed later
   QStringList project_images = QDir(images_dir).entryList(QDir::Files);
 
   for (const QString& source_path : files)
@@ -3471,6 +3471,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     }
     options.replace_existing = dialog.ReplaceExistingImages();
     options.folder_prefix = project_config_.GetImportPathConfig();
+    options.refuse_label_stem_collisions = true;
   }
   else
   {
