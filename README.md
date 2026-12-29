@@ -856,12 +856,13 @@ repository `thermographic_image_processing`. Each method is its own C++ program;
 like any other plugin. No thesis code lives in this repository, only the example configurations in
 `examples/plugins/thermal/`.
 
-Both methods read the temperature matrix of the image, not the pixels. The plugin finds it the way
-[Edge Assist](#temperature-source) does: `<image base name>.txt` in the image folder,
-`<project>/thermal/` or `<project>/temperature/` (and `<name>.txt` for
-`metadata_<name>_<W>x<H>.png` images). An image without a matrix (for example an augmented copy)
-gets an error result and batch detection goes on with the next image. Each image gives at most
-one detection, class `leg` (`class_id` 0), confidence 1, with unquantized coordinates.
+Both methods need the temperature matrix of the image (M1 also reads the pixels of the camera palette
+image). The plugin finds it the way [Edge Assist](#temperature-source) does: `<image base name>.txt`
+in the image folder, `<project>/thermal/` or `<project>/temperature/` (and `<name>.txt` for
+`metadata_<name>_<W>x<H>.png` images); M1 also looks in `<image folder>/../TXT/`. An image without a
+matrix (for example an augmented copy) gets an error result and batch detection goes on with the
+next image. Each image gives at most one detection, class `leg` (`class_id` 0), confidence 1, with
+unquantized coordinates.
 
 #### M2: adaptive threshold (thermo_detect)
 
@@ -896,9 +897,38 @@ process for a whole batch (about 10 ms per 320x240 frame). Optional arguments:
 `--temperature-dir <dir>` (searched before the folders above, e.g. as a `{temperature_dir}`
 setting) and `--class <name>` (default `leg`). Logs go to stderr and appear in the plugin log.
 
-#### M1: fixed threshold
+#### M1: fixed threshold (thermo_detect_m1)
 
-M1 fixed-threshold plugin: see PS-053, added separately.
+The baseline method of the engineering thesis (`MainWindow::CalculateROI` of the Batch Processing
+GUI): blue channel 200-255 of the camera palette image (about 28.6 C), temperature mask, Laplacian
+and anatomy analysis, with the GUI defaults. It lives in the earlier version of the repository
+(`thermographic_image_processing`, branch `feature/polyseg-plugin-m1`), not in the one that holds
+M2. `thermo_detect_m1` runs that code without a GUI; its ROI masks equal the masks saved by the GUI.
+The image must be the original camera palette image (the 320x240 camera A BMP): M1 reads its
+colours, so a `.txt` path or a grayscale image imported from the matrix does not work. Frames
+without edges give no detection.
+
+**Build** (earlier thesis repository, Qt 6, CMake 3.16+):
+```bash
+cd thermographic_image_processing
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target thermo_detect_m1 -j$(nproc)
+# check: prints {"detections": [...], "status": "success"}
+./build/apps/PolySegPlugin/thermo_detect_m1 detect /path/to/Images/frame.bmp
+```
+
+**Configure** (see `examples/plugins/thermal/m1_thermo_detect.plugin.json`):
+
+| Field | Value |
+|-------|-------|
+| Command | `/path/to/thermographic_image_processing/build/apps/PolySegPlugin/thermo_detect_m1` |
+| Script Path | `/path/to/thermographic_image_processing/apps/PolySegPlugin/m1_config.json` |
+| Detect Args | `detect --image {image}` |
+| Serve Args | `serve` |
+
+Script Path holds the M1 parameters (`processingParameters`: thresholds, Laplacian kernel,
+temperature scale, frame size) and is covered by the plugin trust fingerprint like for M2. The
+optional arguments `--temperature-dir <dir>` and `--class <name>` work as for M2.
 
 ### Creating Custom Plugins
 
