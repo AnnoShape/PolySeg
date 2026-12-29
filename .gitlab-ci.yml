@@ -1,5 +1,6 @@
 # PolySeg CI: Linux Debug build with coverage, unit tests and lcov report,
-# plus a Release build of the application from a tree without submodules.
+# a Release build with unit tests, a Release build of the application from a
+# tree without submodules, and a clang-format check of the changed lines.
 
 workflow:
   rules:
@@ -112,3 +113,37 @@ build-linux-no-tests:
       -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
     - cmake --build build-no-tests --target PolySeg -j"$(nproc)"
     - test -x build-no-tests/PolySeg
+
+# Release build (-O2, NDEBUG) with the unit tests, as README tells users to
+# build; catches optimisation-only warnings and code that relies on asserts.
+build-linux-release:
+  extends: .linux-qt
+  cache:
+    key: "qt-$QT_VERSION-linux_gcc_64"
+    paths:
+      - .qt/
+    policy: pull
+  script:
+    - >
+      cmake -S . -B build-release
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
+    - cmake --build build-release -j"$(nproc)"
+    - cd build-release
+    - ctest --output-on-failure
+
+# clang-format on the C/C++ lines changed since the merge request target
+# (or since the merge base with the default branch in branch pipelines).
+# No Qt and no submodules needed.
+format-check:
+  image: ubuntu:24.04
+  stage: test
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    # Full history, so the merge base with the target branch is reachable.
+    GIT_DEPTH: "0"
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends git ca-certificates clang-format python3
+  script:
+    - tools/check_format.sh
