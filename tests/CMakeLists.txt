@@ -347,6 +347,7 @@ add_executable(mainwindow_tests
     mainwindow_review_test.cpp
     mainwindow_external_change_test.cpp
     mainwindow_removeimage_test.cpp
+    mainwindow_unsaved_test.cpp
 )
 
 target_link_libraries(mainwindow_tests PRIVATE

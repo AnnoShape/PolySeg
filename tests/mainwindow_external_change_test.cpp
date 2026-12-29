@@ -478,7 +478,7 @@ TEST_F(MainWindowRefreshUnsavedTest, CancelKeepsEditsAndProject)
 
   Refresh("Cancel");
 
-  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Annotations Not Saved"});
   EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
   EXPECT_EQ(window_->ImageList(), QStringList{"a.png"});
 }
@@ -490,9 +490,9 @@ TEST_F(MainWindowRefreshUnsavedTest, DiscardIsExplicit)
   AddPolygon();
   AddImage("b.png");
 
-  Refresh("Discard Changes");
+  Refresh("Discard");
 
-  EXPECT_EQ(boxes_, std::vector<std::string>{"Refresh Project"});
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Annotations Not Saved"});
   EXPECT_EQ(canvas_->GetAnnotationCount(), 0);
   EXPECT_EQ(window_->ImageList(), QStringList({"a.png", "b.png"}));
   EXPECT_EQ(CurrentName(), "a.png");
@@ -510,6 +510,56 @@ TEST_F(MainWindowRefreshUnsavedTest, SaveThatWorksAgainNeedsNoQuestion)
   EXPECT_TRUE(boxes_.empty());
   EXPECT_EQ(LineCount(ReadFile(LabelPath())), 1);
   EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
+}
+
+// A save refused while Reload from Disk is pending is not a failed save: the editor's
+// polygons are in the backup, so navigation and close do not ask about unsaved annotations.
+TEST_F(MainWindowRefreshUnsavedTest, SaveRefusedDuringReloadDoesNotMarkEditsUnsaved)
+{
+  AddImage("b.png");
+  ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
+  OpenWindow();
+  ASSERT_TRUE(WriteFile(LabelPath(), kOtherLabel));
+
+  Run(
+      [this]()
+      {
+        ASSERT_TRUE(canvas_->AddPolygonFromNormalized(kTriangle, 0));
+        // The reload waits for the event loop; saves are refused until then.
+        EXPECT_FALSE(window_->AutoSaveCurrentImage());
+        window_->LoadImageAtIndex(1);
+      },
+      "Reload from Disk");
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Label File Changed"});
+  EXPECT_EQ(CurrentName(), "b.png");
+  EXPECT_EQ(ReadFile(LabelPath()), kOtherLabel);
+  EXPECT_EQ(LineCount(ReadFile(BackupPath())), 2);
+
+  bool closed = false;
+  Run([&]() { closed = window_->close(); }, "Cancel");
+  EXPECT_TRUE(closed);
+  EXPECT_EQ(boxes_.size(), 1u);
+}
+
+// The retry of a failed save finds the label file changed on disk; Reload from Disk backs the
+// edits up, so they are not reported as unsaved afterwards.
+TEST_F(MainWindowRefreshUnsavedTest, ReloadChosenOnRetryClearsUnsavedEdits)
+{
+  AddImage("b.png");
+  OpenWindow();
+  BlockLabelWrites();
+  AddPolygon();
+  ASSERT_TRUE(QFile::remove(dir_ + "/labels"));
+  ASSERT_TRUE(QDir().mkpath(dir_ + "/labels"));
+  ASSERT_TRUE(WriteFile(LabelPath(), kOtherLabel));
+
+  Run([this]() { window_->LoadImageAtIndex(1); }, "Reload from Disk");
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Label File Changed"});
+  EXPECT_EQ(CurrentName(), "b.png");
+  EXPECT_EQ(ReadFile(LabelPath()), kOtherLabel);
+  EXPECT_EQ(LineCount(ReadFile(BackupPath())), 1);
 }
 
 TEST_F(MainWindowRefreshTest, UnreadableProjectFileRefreshesNothing)

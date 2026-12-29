@@ -104,10 +104,10 @@ class MainWindow : public QMainWindow
   void OpenProjectPath(const QString& path);
   void OpenRecentProject();
   void SaveProject();
-  // File > Refresh Project (F5, PS-982): saves pending edits of the current image (or lets
-  // the user discard them when the save fails), then re-reads the project file, rescans the
-  // images and reloads the current image's labels from disk. The current image stays shown
-  // while it exists; one removed on disk is replaced by the first image of the list.
+  // File > Refresh Project (F5, PS-982): saves pending edits of the current image (a failed
+  // save asks as on navigation, see ConfirmCurrentImageSaved), then re-reads the project file,
+  // rescans the images and reloads the current image's labels from disk. The current image stays
+  // shown while it exists; one removed on disk is replaced by the first image of the list.
   void RefreshProject();
   // Moves the shown image and its label, .meta and statistics files to the
   // project trash (imageremoval.h) after a confirmation, drops its split
@@ -115,6 +115,8 @@ class MainWindow : public QMainWindow
   void RemoveCurrentImageFromProject();
 
   // Image Navigation
+  // Keeps the shown image when its unsaved annotations are not saved or discarded
+  // (ConfirmCurrentImageSaved) or when the new image cannot be read.
   void LoadImageAtIndex(int index);
   // Writes the current image's labels; false (status bar message) on failure.
   // Without polygons it only empties an existing label file (see the writing
@@ -223,12 +225,13 @@ class MainWindow : public QMainWindow
   // True when the user chose Overwrite and the version on disk was copied to a
   // .bak file; false (reason in last_save_error_) when nothing may be written.
   bool ConfirmOverwriteOfChangedProjectFile();
-  // Finishes the polygon being drawn and makes sure no edit of the current image is only in
-  // memory: retries a failed save, and asks to discard when it fails again. False when the
-  // user cancelled the refresh.
-  bool SavePendingEditsBeforeRefresh();
   // Shows `reason` (what is only in memory) and asks Discard Changes / Cancel. True on Discard.
   bool ConfirmDiscardBeforeRefresh(const QString& reason);
+  // Called before the shown image (and its in-memory annotations) goes away or is reloaded
+  // (navigation, Refresh Project, close). When the last save of the current image failed it
+  // retries; if that fails too it asks Retry / Discard / Cancel. True: saved or discarded (or
+  // backed up by Reload from Disk), the caller may go on; false: keep the image.
+  bool ConfirmCurrentImageSaved();
   // Edge assist parameters of the project (the user's QSettings for older projects) -> canvas
   void ApplyProjectEdgeAssistSettings();
   // Writes or removes <label>.stats.csv after an auto-save (see DecideStatsCsvAction)
@@ -246,10 +249,13 @@ class MainWindow : public QMainWindow
   QString LabelStemCollisionSaveError(const QString& image) const;
   // After a rescan that dropped the shown image from image_list_ (a changed extension list):
   // shows the first image of the list, or clears the canvas when the list is empty, so an
-  // image is never on screen without a valid current_image_index_.
-  void ReplaceImageMissingFromList();
+  // image is never on screen without a valid current_image_index_. False when the image was
+  // kept (index -1): its unsaved annotations were neither saved nor discarded, or the first
+  // image could not be read. Then `kept_reason`, if given, receives the reason.
+  bool ReplaceImageMissingFromList(QString* kept_reason = nullptr);
   // Removes the shown image and its annotations from the canvas (labels stay on disk).
-  void ClearShownImage();
+  // Does nothing and returns false when ConfirmCurrentImageSaved() keeps the image.
+  bool ClearShownImage();
   void UpdateStatusBar();
   // Reject & Clear applies only to AI detections under review: enabled when the current image
   // has a .meta file.
@@ -324,10 +330,14 @@ class MainWindow : public QMainWindow
   // last wrote them; a write first checks that they are unchanged (PS-982).
   FileStamp label_stamp_;
   FileStamp project_file_stamp_;
-  // Reload from Disk was chosen; saves are refused until the image is reloaded.
+  // Reload from Disk was chosen; saves are refused until the image is reloaded. A refused
+  // save does not set label_edits_unsaved_ (the editor's polygons are in a backup).
   bool label_reload_pending_ = false;
-  // The last save of the current image's labels failed: its edits exist only in memory.
-  bool label_edits_unsaved_ = false;
+  // Set when the last label write of the shown image failed (its edits exist only in memory):
+  // the kind of that write, which the retry uses. Reset by a successful write, an explicit
+  // Discard, Reload from Disk, loading an image (ConfirmCurrentImageSaved) and removing the
+  // image from the project.
+  std::optional<LabelStore::SaveKind> label_edits_unsaved_;
   // Why the last write of the project file failed or was cancelled; empty after a successful
   // write or a (re)load. While set, project_config_ may hold settings only in memory.
   QString project_save_error_;
