@@ -1,4 +1,5 @@
-# PolySeg CI: Linux Debug build with coverage, unit tests and lcov report.
+# PolySeg CI: Linux Debug build with coverage, unit tests and lcov report,
+# plus a Release build of the application from a tree without submodules.
 
 workflow:
   rules:
@@ -21,7 +22,8 @@ variables:
   QT_QPA_PLATFORM: offscreen
   DEBIAN_FRONTEND: noninteractive
 
-build-linux:
+# Ubuntu image with the system packages and Qt (cached in .qt/).
+.linux-qt:
   image: ubuntu:24.04
   stage: test
   cache:
@@ -52,6 +54,9 @@ build-linux:
         done
         test -d "$QT_DIR/$QT_VERSION/gcc_64"
       fi
+
+build-linux:
+  extends: .linux-qt
   script:
     - >
       cmake -S . -B build
@@ -80,3 +85,30 @@ build-linux:
       coverage_report:
         coverage_format: cobertura
         path: build/coverage.xml
+
+# Fresh clone without the googletest submodule: tests ON must stop with a
+# clear error, tests OFF must build the application (README, PS-948).
+build-linux-no-tests:
+  extends: .linux-qt
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  cache:
+    key: "qt-$QT_VERSION-linux_gcc_64"
+    paths:
+      - .qt/
+    policy: pull
+  script:
+    # The runner may reuse a checkout with the submodule from another job.
+    - git submodule deinit --force --all
+    - test ! -e external/googletest/CMakeLists.txt
+    - >
+      if cmake -S . -B build-submodule-check > submodule-check.log 2>&1;
+      then echo "configure succeeded without googletest"; exit 1; fi
+    - grep -F "git submodule update --init" submodule-check.log
+    - >
+      cmake -S . -B build-no-tests
+      -DCMAKE_BUILD_TYPE=Release
+      -DPOLYSEG_BUILD_TESTS=OFF
+      -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
+    - cmake --build build-no-tests --target PolySeg -j"$(nproc)"
+    - test -x build-no-tests/PolySeg
