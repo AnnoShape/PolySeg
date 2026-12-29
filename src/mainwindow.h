@@ -79,7 +79,16 @@ class MainWindow : public QMainWindow
 
   // Project Management
   void CreateNewProject();
+  // Asks for a project folder (Open Project) or a project file (Open Project
+  // File) and opens it with OpenProjectPath().
   void OpenProject();
+  void OpenProjectFile();
+  // Opens the project at `path`: a *.polyseg file, or a folder with one (of any
+  // name; the user picks when there are several). The project opens in a new
+  // window, or its window is raised when it is open already. Load errors are
+  // shown with their reason; a project of a newer major version opens only
+  // after the user confirms a warning.
+  void OpenProjectPath(const QString& path);
   void OpenRecentProject();
   void SaveProject();
 
@@ -185,8 +194,22 @@ class MainWindow : public QMainWindow
   void UpdateRecentProjectsMenu();
   void LoadLastProject();
   // Loads `project_file` into this window. The project paths and config are
-  // assigned only after the file was parsed; false leaves the window as it was.
-  bool LoadProjectFile(const QString& project_file);
+  // assigned only after the file was parsed; false leaves the window as it was
+  // and `error` receives the reason. A project of a newer major version is
+  // refused here (it needs the confirmation of OpenProjectPath()).
+  bool LoadProjectFile(const QString& project_file, QString* error = nullptr);
+  // Shows the parsed `config` of `project_file` in this window.
+  void ApplyLoadedProject(const QString& project_file, ProjectConfig config);
+  // The *.polyseg file at `path` (see ProjectConfig::FindProjectFiles); asks
+  // the user when there are several. Empty (after a warning) when there is
+  // none, or when the user cancelled.
+  QString ChooseProjectFile(const QString& path);
+  // Loads `project_file` into a new window (asking first for a newer major
+  // version) or raises its window. Returns the new window, or nullptr.
+  MainWindow* OpenProjectInNewWindow(const QString& project_file);
+  // Warns that `config` was written by a newer PolySeg; true when the user
+  // chooses to open it anyway.
+  bool ConfirmNewerProjectVersion(const QString& project_file, const ProjectConfig& config);
   // Window of this process that has `project_file` open (canonical paths), or nullptr.
   static MainWindow* FindProjectWindow(const QString& project_file);
   // Raises the window that already has `project_file` open; false if there is none.

@@ -167,6 +167,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
 
   connect(ui->actionNewProject, &QAction::triggered, this, &MainWindow::CreateNewProject);
   connect(ui->actionOpenProject, &QAction::triggered, this, &MainWindow::OpenProject);
+  connect(ui->actionOpenProjectFile, &QAction::triggered, this, &MainWindow::OpenProjectFile);
   connect(ui->actionAddImages, &QAction::triggered, this, &MainWindow::AddImagesToProject);
   connect(ui->actionImportDataAsImage, &QAction::triggered, this, &MainWindow::ImportDataAsImage);
   connect(ui->actionSave, &QAction::triggered, this, &MainWindow::Save);
@@ -1175,45 +1176,117 @@ void MainWindow::CreateNewProject()
 void MainWindow::OpenProject()
 {
   const auto home = qgetenv("HOME");
-  QString projectDir = QFileDialog::getExistingDirectory(this, "Open PolySeg Project", home);
+  const QString project_dir = QFileDialog::getExistingDirectory(this, "Open PolySeg Project", home);
+  if (!project_dir.isEmpty())
+  {
+    OpenProjectPath(project_dir);
+  }
+}
 
-  if (projectDir.isEmpty())
+void MainWindow::OpenProjectFile()
+{
+  const auto home = qgetenv("HOME");
+  const QString project_file = QFileDialog::getOpenFileName(
+      this, "Open PolySeg Project File", home, "PolySeg Projects (*.polyseg);;All Files (*)");
+  if (!project_file.isEmpty())
+  {
+    OpenProjectPath(project_file);
+  }
+}
+
+void MainWindow::OpenProjectPath(const QString& path)
+{
+  const QString project_file = ChooseProjectFile(path);
+  if (project_file.isEmpty())
   {
     return;
   }
+  MainWindow* window = OpenProjectInNewWindow(project_file);
+  if (window == nullptr)
+  {
+    return;
+  }
+  QMessageBox::information(window, "Project Opened",
+                           QString("Loaded: %1\nImages found: %2")
+                               .arg(window->project_config_.GetProjectName())
+                               .arg(window->image_list_.size()));
+}
 
-  // Get project name from directory
-  QDir dir(projectDir);
-  QString projectName = dir.dirName();
-  QString projectFile = projectDir + "/" + projectName + ".polyseg";
-
-  if (!QFile::exists(projectFile))
+QString MainWindow::ChooseProjectFile(const QString& path)
+{
+  // The project file may have any name: a renamed or copied project folder
+  // keeps "<old name>.polyseg".
+  const QStringList candidates = ProjectConfig::FindProjectFiles(path);
+  if (candidates.isEmpty())
   {
     QMessageBox::warning(this, "Error",
-                         "Not a valid PolySeg project!\n" + projectName + ".polyseg not found.");
-    return;
+                         "Not a valid PolySeg project!\nNo project file (*.polyseg) found at:\n" +
+                             QDir::toNativeSeparators(path));
+    return {};
   }
-
-  if (ActivateProjectWindow(projectFile))
+  if (candidates.size() == 1)
   {
-    return;
+    return candidates.first();
   }
 
-  // Load project in a new window
-  MainWindow* newWindow = new MainWindow(nullptr, false);
-  if (!newWindow->LoadProjectFile(projectFile))
+  QStringList names;
+  for (const QString& candidate : candidates)
   {
-    delete newWindow;
-    QMessageBox::warning(this, "Error", "Failed to load project!");
-    return;
+    names << QFileInfo(candidate).fileName();
   }
-  newWindow->AddToRecentProjects(projectFile);
-  newWindow->show();
+  bool ok = false;
+  const QString name = QInputDialog::getItem(
+      this, "Choose Project File",
+      QString("%1 contains several project files. Open:").arg(QDir::toNativeSeparators(path)),
+      names, 0, false, &ok);
+  const int index = names.indexOf(name);
+  return (ok && index >= 0) ? candidates.at(index) : QString();
+}
 
-  QMessageBox::information(newWindow, "Project Opened",
-                           QString("Loaded: %1\nImages found: %2")
-                               .arg(newWindow->project_config_.GetProjectName())
-                               .arg(newWindow->image_list_.size()));
+MainWindow* MainWindow::OpenProjectInNewWindow(const QString& project_file)
+{
+  if (ActivateProjectWindow(project_file))
+  {
+    return nullptr;
+  }
+
+  // Parsed here first, so the error and the version warning belong to this
+  // window and no window is created for a project that does not open.
+  ProjectConfig config;
+  QString error;
+  if (!config.LoadFromFile(project_file, &error))
+  {
+    QMessageBox::warning(this, "Error", "Failed to load project!\n\n" + error);
+    return nullptr;
+  }
+  if (config.IsNewerMajorVersion() && !ConfirmNewerProjectVersion(project_file, config))
+  {
+    return nullptr;
+  }
+
+  MainWindow* window = new MainWindow(nullptr, false);
+  window->ApplyLoadedProject(project_file, config);
+  window->AddToRecentProjects(project_file);
+  window->show();
+  return window;
+}
+
+bool MainWindow::ConfirmNewerProjectVersion(const QString& project_file,
+                                            const ProjectConfig& config)
+{
+  QMessageBox box(QMessageBox::Warning, "Newer Project Version",
+                  QString("%1 was written by a newer PolySeg (project version %2; this version "
+                          "supports %3.x).\n\nSettings this version does not know are kept and "
+                          "the project file keeps version %2, but features of the newer version "
+                          "are not available and changes made here may not be what it expects.\n\n"
+                          "Open the project anyway?")
+                      .arg(QDir::toNativeSeparators(project_file), config.GetVersion())
+                      .arg(ProjectConfig::kSupportedMajorVersion),
+                  QMessageBox::Cancel, this);
+  QPushButton* open_anyway = box.addButton("Open Anyway", QMessageBox::AcceptRole);
+  box.setDefaultButton(QMessageBox::Cancel);
+  box.exec();
+  return box.clickedButton() == open_anyway;
 }
 
 void MainWindow::SaveProject()
@@ -2432,22 +2505,8 @@ void MainWindow::OpenRecentProject()
     QMessageBox::warning(this, "Error", "Project file not found:\n" + projectFile);
     return;
   }
-  
-  if (ActivateProjectWindow(projectFile))
-  {
-    return;
-  }
 
-  // Load project in a new window
-  MainWindow* newWindow = new MainWindow(nullptr, false);
-  if (!newWindow->LoadProjectFile(projectFile))
-  {
-    delete newWindow;
-    QMessageBox::warning(this, "Error", "Failed to load project!");
-    return;
-  }
-  newWindow->AddToRecentProjects(projectFile);
-  newWindow->show();
+  OpenProjectInNewWindow(projectFile);
 }
 
 void MainWindow::LoadLastProject()
@@ -2463,13 +2522,13 @@ void MainWindow::LoadLastProject()
   
   spdlog::info("Loading last project: {}", lastProject.toStdString());
 
-  if (!LoadProjectFile(lastProject))
+  QString error;
+  if (!LoadProjectFile(lastProject, &error))
   {
     // The window stays without a project, so no later save can replace the
     // unreadable file with a default configuration. Startup is not blocked.
     spdlog::warn("Failed to load last project: {}", lastProject.toStdString());
-    statusBar()->showMessage("The last project could not be opened: " + lastProject,
-                             kSaveErrorTimeoutMs);
+    statusBar()->showMessage("The last project could not be opened: " + error, kSaveErrorTimeoutMs);
     return;
   }
 
@@ -2477,16 +2536,33 @@ void MainWindow::LoadLastProject()
                project_config_.GetProjectName().toStdString(), image_list_.size());
 }
 
-bool MainWindow::LoadProjectFile(const QString& project_file)
+bool MainWindow::LoadProjectFile(const QString& project_file, QString* error)
 {
   // Parse into a local config first: on failure the window keeps its state
   // (normally no project) and never points at a file it could not read.
   ProjectConfig config;
-  if (!config.LoadFromFile(project_file))
+  if (!config.LoadFromFile(project_file, error))
   {
     return false;
   }
+  if (config.IsNewerMajorVersion())
+  {
+    // Opened at startup without asking: a newer project needs the warning of Open Project.
+    if (error != nullptr)
+    {
+      *error = QString(
+                   "%1 was written by a newer PolySeg (project version %2). Open it with "
+                   "File > Open Project.")
+                   .arg(QDir::toNativeSeparators(project_file), config.GetVersion());
+    }
+    return false;
+  }
+  ApplyLoadedProject(project_file, config);
+  return true;
+}
 
+void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig config)
+{
   const QString project_dir = QFileInfo(project_file).dir().path();
   config.SetProjectDirectory(project_dir);
   project_config_ = config;
@@ -2509,7 +2585,6 @@ bool MainWindow::LoadProjectFile(const QString& project_file)
   {
     LoadImageAtIndex(0);
   }
-  return true;
 }
 
 MainWindow* MainWindow::FindProjectWindow(const QString& project_file)
