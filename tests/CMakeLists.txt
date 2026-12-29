@@ -389,3 +389,52 @@ set_tests_properties(newprojectdialog_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
     TIMEOUT 60
 )
+
+# Example plugins (examples/plugins/*.py, PS-946): argument parsing, label masks, train data,
+# error replies and serve mode, with torch, OpenCV etc. replaced by tests/plugins/stubs.
+# Needs python3 with numpy and pyyaml only. Without them the test is still
+# registered and reported by ctest as Skipped, naming what is missing;
+# POLYSEG_REQUIRE_PYTHON_TESTS=ON (CI) makes that a configure error instead.
+option(POLYSEG_REQUIRE_PYTHON_TESTS
+    "Fail configuration when the example plugin tests cannot run" OFF)
+find_package(Python3 COMPONENTS Interpreter)
+set(PLUGIN_TEST_MISSING "")
+if(Python3_Interpreter_FOUND)
+    foreach(module numpy yaml)
+        execute_process(
+            COMMAND ${Python3_EXECUTABLE} -c "import ${module}"
+            RESULT_VARIABLE module_result
+            OUTPUT_QUIET ERROR_QUIET
+        )
+        if(NOT module_result EQUAL 0)
+            list(APPEND PLUGIN_TEST_MISSING "python module ${module}")
+        endif()
+    endforeach()
+else()
+    list(APPEND PLUGIN_TEST_MISSING "python3 interpreter")
+endif()
+if(NOT PLUGIN_TEST_MISSING)
+    add_test(NAME example_plugins_py_tests
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover
+            -s ${CMAKE_CURRENT_SOURCE_DIR}/plugins -p "test_*.py" -v
+    )
+    set_tests_properties(example_plugins_py_tests PROPERTIES
+        ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1"
+        TIMEOUT 120
+    )
+else()
+    list(JOIN PLUGIN_TEST_MISSING ", " PLUGIN_TEST_MISSING_TEXT)
+    set(PLUGIN_TEST_SKIP_MESSAGE
+        "example plugin tests skipped, missing: ${PLUGIN_TEST_MISSING_TEXT} (python3 with numpy and pyyaml needed)")
+    if(POLYSEG_REQUIRE_PYTHON_TESTS)
+        message(FATAL_ERROR "POLYSEG_REQUIRE_PYTHON_TESTS is ON but the ${PLUGIN_TEST_SKIP_MESSAGE}")
+    endif()
+    message(WARNING "${PLUGIN_TEST_SKIP_MESSAGE}")
+    # Prints the reason; SKIP_REGULAR_EXPRESSION makes ctest report Skipped, not Passed.
+    add_test(NAME example_plugins_py_tests
+        COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: ${PLUGIN_TEST_SKIP_MESSAGE}"
+    )
+    set_tests_properties(example_plugins_py_tests PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED: "
+    )
+endif()

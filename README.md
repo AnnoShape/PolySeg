@@ -845,21 +845,31 @@ cp /path/to/PolySeg/examples/plugins/smp_plugin.py .
 ```
 Interpreter: plugin/smp_venv/bin/python
 Script Path: plugin/smp_plugin.py
-Detect Args: detect --image {image} --architecture {architecture} --encoder {encoder} --weights {model} --conf {confidence} --classes {classes}
-Train Args:  train --dataset {project}/data.yaml --output {model} --architecture {architecture} --encoder {encoder} --epochs {epochs} --batch-size {batch_size} --lr {lr} --img-size {img_size} --classes {classes}
-Serve Args:  serve --architecture {architecture} --encoder {encoder} --weights {model}
+Detect Args: detect --image {image} --architecture {architecture} --encoder {encoder} --weights {model} --conf {confidence} --classes {classes} --img-size {img_size}
+Train Args:  train --dataset {data_yaml} --output {train_output} --architecture {architecture} --encoder {encoder} --epochs {epochs} --batch-size {batch_size} --lr {lr} --img-size {img_size} --classes {classes} --num-workers {num_workers}
+Serve Args:  serve --architecture {architecture} --encoder {encoder} --weights {model} --conf {confidence} --classes {classes} --img-size {img_size}
 
 Settings:
   architecture: Unet
   encoder:      resnet34
-  model:        models/best.pt
+  model:        models/smp/best.pt
+  train_output: models/smp/best.pt
   confidence:   0.5
   classes:      1
   epochs:       50
   batch_size:   4
   lr:           0.0001
   img_size:     512
+  num_workers:  2
 ```
+
+The model has one output channel per class id and finds each class independently, so overlapping
+polygons of different classes are allowed. `classes` is the highest class id + 1 (the number of
+project classes unless a class was deleted); training refuses another value. Detection resizes
+images to `img_size` (a multiple of 32), which must be the size the model was trained with.
+Training reads `data.yaml`, the `train`/`val` split files and `labels/`; it saves the best
+validation model to `train_output` and the last epoch next to it as `last.pt`. Use
+`num_workers: 0` in containers with a small `/dev/shm` (Docker default 64 MB).
 
 Architectures: Unet, UnetPlusPlus, MAnet, Linknet, FPN, PSPNet, DeepLabV3, DeepLabV3Plus, PAN.
 Encoders: resnet18/34/50/101, efficientnet-b0 to b7, mobilenet_v2, timm-mobilenetv3_large_100 and

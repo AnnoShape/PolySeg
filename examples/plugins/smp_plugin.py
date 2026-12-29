@@ -40,20 +40,56 @@ def get_device():
     return torch.device("cpu")
 
 
-class YOLOSegmentationDataset(Dataset):
-    """Dataset that reads YOLO format and converts to masks"""
+def resolve_split_image(base_path, line):
+    """Image path of one line of a split file (absolute, ./relative or relative)."""
+    if line.startswith('./'):
+        return base_path / line[2:]
+    path = Path(line)
+    return path if path.is_absolute() else base_path / line
 
-    def __init__(self, data_yaml_path, split='train', img_size=512, transform=None):
-        self.img_size = img_size
+
+def labels_to_mask(label_path, img_height, img_width, num_classes):
+    """Rasterize a PolySeg label file into a multilabel mask of shape (H, W, num_classes).
+
+    Channel c is 1 inside every polygon of class c. Polygons of classes outside
+    [0, num_classes) are skipped.
+    """
+    channels = [np.zeros((img_height, img_width), dtype=np.uint8) for _ in range(num_classes)]
+
+    if label_path is not None and label_path.exists():
+        with open(label_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) < 7:  # class_id + at least 3 points (6 coords)
+                    continue
+
+                class_id = int(parts[0])
+                if not 0 <= class_id < num_classes:
+                    print(f"Skipped polygon of class {class_id} in {label_path}: "
+                          f"the model has {num_classes} class(es)", file=sys.stderr)
+                    continue
+                coords = list(map(float, parts[1:]))
+
+                # Convert normalized coords to pixel coords
+                points = [[int(coords[i] * img_width), int(coords[i + 1] * img_height)]
+                          for i in range(0, len(coords) - 1, 2)]
+                cv2.fillPoly(channels[class_id], [np.array(points, dtype=np.int32)], 1)
+
+    return np.stack(channels, axis=-1)
+
+
+class YOLOSegmentationDataset(Dataset):
+    """Dataset that reads PolySeg labels and converts them to multilabel masks"""
+
+    def __init__(self, data_yaml_path, num_classes, split='train', transform=None):
         self.transform = transform
+        self.num_classes = num_classes
 
         # Parse data.yaml
-        with open(data_yaml_path, 'r') as f:
+        with open(data_yaml_path, 'r', encoding='utf-8') as f:
             data_config = yaml.safe_load(f)
 
         self.base_path = Path(data_config.get('path', Path(data_yaml_path).parent))
-        self.num_classes = data_config.get('nc', 1)
-        self.class_names = data_config.get('names', {})
 
         # Get split file path
         split_file = data_config.get(split, f'splits/{split}.txt')
@@ -64,18 +100,11 @@ class YOLOSegmentationDataset(Dataset):
         self.labels = []
 
         if split_path.exists():
-            with open(split_path, 'r') as f:
+            with open(split_path, 'r', encoding='utf-8') as f:
                 for line in f:
                     line = line.strip()
                     if line:
-                        # Handle relative/absolute paths
-                        if line.startswith('./'):
-                            img_path = self.base_path / line[2:]
-                        elif line.startswith('/'):
-                            img_path = Path(line)
-                        else:
-                            img_path = self.base_path / line
-
+                        img_path = resolve_split_image(self.base_path, line)
                         if img_path.exists():
                             # Find corresponding label file
                             label_path = self.base_path / 'labels' / (img_path.stem + '.txt')
@@ -87,61 +116,24 @@ class YOLOSegmentationDataset(Dataset):
     def __len__(self):
         return len(self.images)
 
-    def yolo_to_mask(self, label_path, img_height, img_width):
-        """Convert YOLO polygon format to binary mask"""
-        mask = np.zeros((img_height, img_width), dtype=np.uint8)
-
-        if label_path is None or not label_path.exists():
-            return mask
-
-        with open(label_path, 'r') as f:
-            for line in f:
-                parts = line.strip().split()
-                if len(parts) < 7:  # class_id + at least 3 points (6 coords)
-                    continue
-
-                class_id = int(parts[0])
-                coords = list(map(float, parts[1:]))
-
-                # Convert normalized coords to pixel coords
-                points = []
-                for i in range(0, len(coords), 2):
-                    x = int(coords[i] * img_width)
-                    y = int(coords[i + 1] * img_height)
-                    points.append([x, y])
-
-                if len(points) >= 3:
-                    pts = np.array(points, dtype=np.int32)
-                    cv2.fillPoly(mask, [pts], class_id + 1)  # class_id + 1 (0 is background)
-
-        return mask
-
     def __getitem__(self, idx):
         # Load image
         img_path = self.images[idx]
-        image = cv2.imread(str(img_path))
+        image = read_image(str(img_path))
+        if image is None:
+            raise RuntimeError(f"Could not load image: {img_path}")
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         h, w = image.shape[:2]
 
-        # Load/create mask
-        label_path = self.labels[idx]
-        mask = self.yolo_to_mask(label_path, h, w)
+        mask = labels_to_mask(self.labels[idx], h, w, self.num_classes)
 
-        # Convert mask to binary (for single class) or keep multi-class
-        if self.num_classes == 1:
-            mask = (mask > 0).astype(np.uint8)
-
-        # Apply transforms
+        # Apply transforms; ToTensorV2(transpose_mask=True) gives a (C, H, W) mask
         if self.transform:
             transformed = self.transform(image=image, mask=mask)
             image = transformed['image']
             mask = transformed['mask']
 
-        # Ensure mask has correct shape for loss function
-        if len(mask.shape) == 2:
-            mask = mask.unsqueeze(0).float()
-
-        return image, mask
+        return image, mask.float()
 
 
 def get_transforms(img_size, is_train=True):
@@ -155,32 +147,33 @@ def get_transforms(img_size, is_train=True):
             A.ShiftScaleRotate(shift_limit=0.1, scale_limit=0.1, rotate_limit=15, p=0.5),
             A.RandomBrightnessContrast(p=0.3),
             A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-            ToTensorV2(),
+            ToTensorV2(transpose_mask=True),
         ])
     else:
         return A.Compose([
             A.Resize(img_size, img_size),
             A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-            ToTensorV2(),
+            ToTensorV2(transpose_mask=True),
         ])
 
 
 def load_model(architecture="Unet", encoder="resnet34", weights_path=None, classes=1):
     """Create the model and load its weights. Returns (model, device, error)."""
-    device = get_device()
-    model_class = getattr(smp, architecture)
-    model = model_class(
-        encoder_name=encoder,
-        encoder_weights=None,
-        in_channels=3,
-        classes=classes
-    )
+    if not weights_path or not Path(weights_path).exists():
+        return None, None, f"Weights file not found: {weights_path}"
 
-    # Load custom weights
-    if weights_path and Path(weights_path).exists():
+    device = get_device()
+    try:
+        model_class = getattr(smp, architecture)
+        model = model_class(
+            encoder_name=encoder,
+            encoder_weights=None,
+            in_channels=3,
+            classes=classes
+        )
         model.load_state_dict(torch.load(weights_path, map_location=device))
-    else:
-        return None, device, f"Weights file not found: {weights_path}"
+    except Exception as e:  # wrong architecture/encoder/classes for these weights
+        return None, device, f"Could not load weights {weights_path}: {e}"
 
     model.to(device)
     model.eval()
@@ -188,12 +181,12 @@ def load_model(architecture="Unet", encoder="resnet34", weights_path=None, class
 
 
 def detect(image_path, architecture="Unet", encoder="resnet34", weights_path=None,
-           conf_threshold=0.5, classes=1):
+           conf_threshold=0.5, classes=1, img_size=512):
     """Run SMP model inference on image"""
     model, device, error = load_model(architecture, encoder, weights_path, classes)
     if error:
         return {"success": False, "error": error}
-    return run_model(model, device, image_path, conf_threshold, classes)
+    return run_model(model, device, image_path, conf_threshold, classes, img_size)
 
 
 def read_image(image_path):
@@ -210,7 +203,7 @@ def read_image(image_path):
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
-def run_model(model, device, image_path, conf_threshold=0.5, classes=1):
+def run_model(model, device, image_path, conf_threshold=0.5, classes=1, img_size=512):
     """Run a loaded model on one image"""
 
     # Load image
@@ -221,8 +214,8 @@ def run_model(model, device, image_path, conf_threshold=0.5, classes=1):
     h, w = image.shape[:2]
     image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
-    # Prepare input with same transforms as training
-    transform = get_transforms(512, is_train=False)
+    # Same input size and normalization as validation during training
+    transform = get_transforms(img_size, is_train=False)
     transformed = transform(image=image_rgb)
     image_tensor = transformed['image'].unsqueeze(0)
 
@@ -283,29 +276,57 @@ def run_model(model, device, image_path, conf_threshold=0.5, classes=1):
     return result
 
 
+def class_count(data_config):
+    """Number of model classes for a data.yaml: nc, or more when class ids have gaps
+    (ids of deleted classes are not reused)."""
+    names = data_config.get('names') or {}
+    highest = max((int(i) for i in names), default=-1) if isinstance(names, dict) else -1
+    return max(int(data_config.get('nc', 1)), highest + 1)
+
+
 def train(dataset_path, output_path, architecture="Unet", encoder="resnet34",
-          classes=1, epochs=10, batch_size=4, learning_rate=1e-4, img_size=512):
-    """Train SMP model with YOLO format dataset"""
+          classes=None, epochs=10, batch_size=4, learning_rate=1e-4, img_size=512,
+          num_workers=2):
+    """Train SMP model on a PolySeg dataset (data.yaml + splits/*.txt + labels/)
+
+    classes defaults to the class count of data.yaml. Each class gets its own output
+    channel (multilabel masks, sigmoid per channel), which is what detect expects.
+    """
+    try:
+        with open(dataset_path, 'r', encoding='utf-8') as f:
+            nc = class_count(yaml.safe_load(f) or {})
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
+        return {"success": False, "error": f"Could not read {dataset_path}: {e}"}
+    if classes is None:
+        classes = nc
+    elif classes != nc:
+        return {"success": False,
+                "error": f"--classes {classes} does not match the {nc} class(es) of "
+                         f"{dataset_path}; set the classes setting to {nc}"}
 
     device = get_device()
     print(f"Using device: {device}")
 
     # Create datasets
     train_dataset = YOLOSegmentationDataset(
-        dataset_path, split='train', img_size=img_size,
+        dataset_path, classes, split='train',
         transform=get_transforms(img_size, is_train=True)
     )
     val_dataset = YOLOSegmentationDataset(
-        dataset_path, split='val', img_size=img_size,
+        dataset_path, classes, split='val',
         transform=get_transforms(img_size, is_train=False)
     )
 
     if len(train_dataset) == 0:
         return {"success": False, "error": "No training images found"}
 
-    # Create dataloaders
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=4)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=4) if len(val_dataset) > 0 else None
+    # Create dataloaders (num_workers 0 loads in the main process: no /dev/shm needed)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True,
+                              num_workers=num_workers)
+    val_loader = None
+    if len(val_dataset) > 0:
+        val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False,
+                                num_workers=num_workers)
 
     # Create model
     model_class = getattr(smp, architecture)
@@ -322,7 +343,8 @@ def train(dataset_path, output_path, architecture="Unet", encoder="resnet34",
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     # Loss: combination of Dice and BCE
-    dice_loss = smp.losses.DiceLoss(smp.losses.BINARY_MODE, from_logits=True)
+    mode = smp.losses.BINARY_MODE if classes == 1 else smp.losses.MULTILABEL_MODE
+    dice_loss = smp.losses.DiceLoss(mode, from_logits=True)
     bce_loss = smp.losses.SoftBCEWithLogitsLoss()
 
     def criterion(pred, target):
@@ -393,7 +415,7 @@ def train(dataset_path, output_path, architecture="Unet", encoder="resnet34",
     }
 
 
-def serve(architecture, encoder, weights_path, conf_threshold, classes):
+def serve(architecture, encoder, weights_path, conf_threshold, classes, img_size=512):
     """Serve mode, PolySeg protocol v1 (README "Serve mode").
 
     Loads the model once, then answers JSON-line requests on stdin with
@@ -437,7 +459,8 @@ def serve(architecture, encoder, weights_path, conf_threshold, classes):
             print(f"smp plugin: ignored request type {request.get('type')!r}", file=sys.stderr)
             continue
         try:
-            result = run_model(model, device, request.get("image", ""), conf_threshold, classes)
+            result = run_model(model, device, request.get("image", ""), conf_threshold, classes,
+                               img_size)
         except Exception as e:  # one bad image must not end the session
             result = {"success": False, "error": str(e)}
         if result.get("success"):
@@ -449,7 +472,26 @@ def serve(architecture, encoder, weights_path, conf_threshold, classes):
     return 0
 
 
-def main():
+def multiple_of_32(value):
+    """argparse type: SMP encoders need input sizes divisible by 32."""
+    size = int(value)
+    if size <= 0 or size % 32 != 0:
+        raise argparse.ArgumentTypeError(f"must be a positive multiple of 32, got {value}")
+    return size
+
+
+def positive_int(value):
+    """argparse type: an integer of at least 1 (e.g. a class count)."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be an integer >= 1, got {value}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be an integer >= 1, got {value}")
+    return number
+
+
+def build_parser():
     parser = argparse.ArgumentParser(description='SMP Plugin for PolySeg')
     parser.add_argument('action', choices=['detect', 'train', 'serve'],
                        help='Action to perform')
@@ -462,44 +504,55 @@ def main():
                        help='Model architecture')
     parser.add_argument('--encoder', default='resnet34',
                        help='Encoder backbone (e.g., resnet34, efficientnet-b0, timm-mobilenetv3_large_100)')
-    parser.add_argument('--weights', help='Path to model weights')
+    parser.add_argument('--weights', '--model', dest='weights', help='Path to model weights')
     parser.add_argument('--conf', type=float, default=0.5,
                        help='Confidence threshold')
-    parser.add_argument('--classes', type=int, default=1,
-                       help='Number of segmentation classes')
+    parser.add_argument('--classes', type=positive_int, default=None,
+                       help='Number of classes, one output channel each '
+                            '(detect/serve default: 1, train default: from data.yaml)')
     parser.add_argument('--epochs', type=int, default=10,
                        help='Training epochs')
     parser.add_argument('--batch-size', type=int, default=4,
                        help='Batch size for training')
     parser.add_argument('--lr', type=float, default=1e-4,
                        help='Learning rate')
-    parser.add_argument('--img-size', type=int, default=512,
-                       help='Image size for training')
+    parser.add_argument('--img-size', type=multiple_of_32, default=512,
+                       help='Model input size; detect must use the size the model was trained with')
+    parser.add_argument('--num-workers', type=int, default=2,
+                       help='DataLoader worker processes for training (0: none, for containers '
+                            'with a small /dev/shm)')
+    return parser
 
-    args = parser.parse_args()
+
+def fail(message):
+    """Print the error reply and exit non-zero."""
+    print(json.dumps({"success": False, "error": message}))
+    sys.exit(1)
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
 
     if args.action == 'detect':
         if not args.image:
-            print(json.dumps({"success": False, "error": "--image required for detect"}))
+            fail("--image required for detect")
+
+        try:
+            result = detect(args.image, args.architecture, args.encoder, args.weights,
+                            args.conf, 1 if args.classes is None else args.classes, args.img_size)
+        except Exception as e:  # report every failure in the documented error format
+            result = {"success": False, "error": str(e)}
+        print(json.dumps(result, indent=2))
+        if not result.get("success", False):
             sys.exit(1)
 
-        result = detect(
-            args.image,
-            args.architecture,
-            args.encoder,
-            args.weights,
-            args.conf,
-            args.classes
-        )
-        print(json.dumps(result, indent=2))
-
     elif args.action == 'serve':
-        sys.exit(serve(args.architecture, args.encoder, args.weights, args.conf, args.classes))
+        sys.exit(serve(args.architecture, args.encoder, args.weights, args.conf,
+                       1 if args.classes is None else args.classes, args.img_size))
 
     elif args.action == 'train':
         if not args.dataset or not args.output:
-            print(json.dumps({"success": False, "error": "--dataset and --output required for train"}))
-            sys.exit(1)
+            fail("--dataset and --output required for train")
 
         result = train(
             args.dataset,
@@ -510,7 +563,8 @@ def main():
             args.epochs,
             args.batch_size,
             args.lr,
-            args.img_size
+            args.img_size,
+            args.num_workers
         )
         print(json.dumps(result, indent=2))
         if not result.get("success", False):
