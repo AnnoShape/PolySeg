@@ -1098,6 +1098,8 @@ void MainWindow::LoadImageAtIndex(int index)
 
   disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
+  // Stamped before reading: a write by another program in between shows up as a change.
+  label_stamp_ = FileStamp::Capture(Labels().LabelPath(imagePath));
   segcore::NormalizedParseReport parse_report;
   if (auto segments = Labels().ReadLabels(imagePath, qimg.width(), qimg.height(), &parse_report))
   {
@@ -1106,7 +1108,6 @@ void MainWindow::LoadImageAtIndex(int index)
     project_core_.GetAnnotations(current_artifact_id_).LoadSegments(*segments);
   }
   unreadable_label_lines_ = static_cast<int>(parse_report.diagnostics.size());
-  label_stamp_ = FileStamp::Capture(Labels().LabelPath(imagePath));
   label_reload_pending_ = false;
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
