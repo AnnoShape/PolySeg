@@ -160,8 +160,9 @@ class AIPluginManager : public QObject
   // settings do not allow it (plugin disabled, the mode changed, invalid
   // serve_args).
   bool SessionStart(bool serve, PluginServeStart* start, QString* error) const;
-  // Writes the plugin's detections for one image to its .meta file (nothing
-  // without valid detections). False with the reason in `error`.
+  // Writes the plugin's detections for one image to its .meta file. Without
+  // valid detections (a successful but empty result) an existing .meta is
+  // removed instead. False with the reason in `error`.
   bool WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections, QString* error);
   // Approve, start and timeout hooks shared by batch and serve auto-detect.
   BatchDetectController::Hooks SessionHooks(bool serve);

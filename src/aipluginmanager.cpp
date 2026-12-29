@@ -1025,9 +1025,19 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
 bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections,
                                           QString* error)
 {
+  // A successful run with nothing to show replaces the detections of an earlier
+  // run: the stale .meta is removed. Failed runs never get here and keep it.
+  const auto remove_stale_meta = [this, &image_path]()
+  {
+    if (Labels().DeleteMeta(image_path))
+    {
+      spdlog::info("Removed stale .meta (no detections now): {}", image_path.toStdString());
+    }
+  };
   if (detections.isEmpty())
   {
     spdlog::info("No detections for: {}", image_path.toStdString());
+    remove_stale_meta();
     return true;
   }
   // Save detections to .meta file (temporary, unreviewed)
@@ -1073,6 +1083,7 @@ bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJson
   if (segments.empty())
   {
     spdlog::info("No valid detections for: {}", image_path.toStdString());
+    remove_stale_meta();
     return true;
   }
   // Native label format (6 decimals), like every other label file PolySeg writes
