@@ -244,6 +244,7 @@ add_executable(pluginservesession_tests
     pluginservesession_test.cpp
     batchdetectcontroller_test.cpp
     oneshotpluginsession_test.cpp
+    trainingrun_test.cpp
 )
 
 target_link_libraries(pluginservesession_tests PRIVATE
