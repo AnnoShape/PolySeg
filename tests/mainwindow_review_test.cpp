@@ -16,6 +16,7 @@
 #include <QTest>
 #include <QTimer>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -153,11 +154,32 @@ TEST_F(MainWindowRejectTest, RejectOnReviewedImageRemovesMetaWithoutAsking)
 {
   ASSERT_TRUE(WriteFile(MetaPath(), kLabel));
   OpenWindow();
+  // Opens the AI review of the only unreviewed image, which shows the .meta detections.
+  window_->NextUnreviewedImage();
+  ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
 
   Reject(QMessageBox::No);
 
   for (const std::string& title : boxes_) EXPECT_NE(title, "Reject & Clear");
   EXPECT_FALSE(QFile::exists(MetaPath()));
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 0);
+}
+
+TEST_F(MainWindowRejectTest, ConfirmedRejectWithMetaAndApprovedLabelDeletesMeta)
+{
+  ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
+  ASSERT_TRUE(WriteFile(MetaPath(), kLabel));
+  OpenWindow();
+  ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
+
+  Reject(QMessageBox::Yes);
+
+  ASSERT_FALSE(boxes_.empty());
+  EXPECT_EQ(boxes_.front(), "Reject & Clear");
+  EXPECT_EQ(std::count(boxes_.begin(), boxes_.end(), "Reject & Clear"), 1);
+  EXPECT_FALSE(QFile::exists(MetaPath()));
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 0);
+  EXPECT_TRUE(ReadFile(LabelPath()).trimmed().isEmpty());
 }
 
 TEST_F(MainWindowRejectTest, DeclinedRejectWithMetaAndApprovedLabelKeepsBoth)

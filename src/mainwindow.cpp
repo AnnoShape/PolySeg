@@ -1485,15 +1485,18 @@ void MainWindow::RejectCurrentAnnotations()
   if (!has_meta ||
       labels.GetLabelState(current_image_path_) == LabelStore::LabelState::kAnnotated)
   {
-    const QString question =
-        has_meta ? QString("This image already has approved labels.\n\n"
-                           "Reject the AI detections and delete all %1 polygons?")
-                 : QString("This image has no AI detections to reject.\n\n"
-                           "Delete all %1 polygons?");
+    // With a .meta the review moves on to the next image, so the deletion cannot be undone.
+    QString question = has_meta ? QString("This image already has approved labels.\n\n"
+                                          "Reject the AI detections and delete all %1 polygons?\n"
+                                          "This cannot be undone.")
+                                : QString("This image has no AI detections to reject.\n\n"
+                                          "Delete all %1 polygons?\nUndo restores them.");
+    question = question.arg(ui->label->GetAnnotationCount());
+    const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet();
+    if (set != nullptr && set->GetInProgress() != nullptr)
+      question += "\nThe polygon being drawn is discarded.";
     const QMessageBox::StandardButton answer = QMessageBox::question(
-        this, "Reject & Clear",
-        question.arg(ui->label->GetAnnotationCount()) + "\nUndo restores them.",
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        this, "Reject & Clear", question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes) return;
   }
 

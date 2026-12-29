@@ -101,6 +101,21 @@ TEST_F(AnnotationSetTest, DeleteAllSegmentsWithoutSegmentsAddsNoHistory)
   EXPECT_FALSE(set_.CanUndo());
 }
 
+TEST_F(AnnotationSetTest, RepeatedDeleteAllSegmentsNeedsOneUndo)
+{
+  Segment loaded;
+  loaded.class_id = 0;
+  loaded.points = {{0, 0}, {10, 0}, {5, 10}};
+  set_.LoadSegments({loaded});
+
+  set_.DeleteAllSegments();
+  set_.DeleteAllSegments();
+  set_.Undo();
+
+  EXPECT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_FALSE(set_.CanUndo());
+}
+
 // --- Point editing ---
 
 TEST_F(AnnotationSetTest, MovePointUpdatesPosition)

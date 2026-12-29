@@ -464,6 +464,14 @@ TEST_F(PolygonCanvasTest, DeleteAllPolygonsKeepsUndoHistory)
   EXPECT_EQ(spy.count(), 1);
 }
 
+TEST_F(PolygonCanvasTest, DeleteAllPolygonsWithoutAnnotationSetDoesNothing)
+{
+  QSignalSpy spy(canvas_, &PolygonCanvas::PolygonsChanged);
+  canvas_->DeleteAllPolygons();
+
+  EXPECT_EQ(spy.count(), 0);
+}
+
 TEST_F(PolygonCanvasTest, KeyPressDeleteCallsDeleteSegment)
 {
   canvas_->SetAnnotationSet(&mock_);
