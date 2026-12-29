@@ -1,3 +1,5 @@
+#include "imagelistmodel.h"
+
 #include <gtest/gtest.h>
 
 #include <QColor>
@@ -7,7 +9,6 @@
 #include <QTemporaryDir>
 #include <QVector>
 
-#include "imagelistmodel.h"
 #include "labelstore.h"
 
 namespace
@@ -193,8 +194,8 @@ class ImageListFilterModelTest : public ::testing::Test
     fake_.states["cam_a_002.png"] = ImageState::kPendingReview;
     fake_.states["cam_b_001.png"] = ImageState::kAnnotated;
     fake_.states["cam_b_002.png"] = ImageState::kReviewedEmpty;
-    model_.SetImages({"cam_a_001.png", "cam_a_002.png", "cam_b_001.png", "cam_b_002.png",
-                      "cam_b_003.png"});
+    model_.SetImages(
+        {"cam_a_001.png", "cam_a_002.png", "cam_b_001.png", "cam_b_002.png", "cam_b_003.png"});
     filter_.setSourceModel(&model_);
   }
 
@@ -223,8 +224,7 @@ TEST_F(ImageListFilterModelTest, FiltersByState)
 TEST_F(ImageListFilterModelTest, FiltersByNameIgnoringCase)
 {
   filter_.SetNameFilter("CAM_B");
-  EXPECT_EQ(ShownNames(filter_),
-            (QStringList{"cam_b_001.png", "cam_b_002.png", "cam_b_003.png"}));
+  EXPECT_EQ(ShownNames(filter_), (QStringList{"cam_b_001.png", "cam_b_002.png", "cam_b_003.png"}));
   filter_.SetNameFilter("001");
   EXPECT_EQ(ShownNames(filter_), (QStringList{"cam_a_001.png", "cam_b_001.png"}));
 }

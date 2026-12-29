@@ -48,18 +48,22 @@ int ImageNavigator::PreviousUnlabeled(
 int ImageNavigator::Find(const QString& input) const
 {
   const QString wanted = input.trimmed();
-  if (wanted.isEmpty()) return kNone;
+  if (wanted.isEmpty())
+    return kNone;
 
   // QString::toInt is locale independent; it rejects "1.5", "1e3" and "12a".
   bool is_number = false;
   const int number = wanted.toInt(&is_number);
-  if (is_number && number >= 1 && number <= images_.size()) return number - 1;
+  if (is_number && number >= 1 && number <= images_.size())
+    return number - 1;
 
   const int exact = static_cast<int>(images_.indexOf(wanted));
-  if (exact >= 0) return exact;
+  if (exact >= 0)
+    return exact;
   for (int i = 0; i < images_.size(); ++i)
   {
-    if (images_[i].compare(wanted, Qt::CaseInsensitive) == 0) return i;
+    if (images_[i].compare(wanted, Qt::CaseInsensitive) == 0)
+      return i;
   }
   for (int i = 0; i < images_.size(); ++i)
   {

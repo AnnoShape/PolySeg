@@ -80,9 +80,11 @@ void ImageListModel::SetImages(const QStringList& images)
 void ImageListModel::RefreshImage(const QString& image)
 {
   const int row = RowOf(image);
-  if (row < 0) return;
+  if (row < 0)
+    return;
   const ImageState state = state_of_(images_[row]);
-  if (state == states_[row]) return;
+  if (state == states_[row])
+    return;
   states_[row] = state;
   emit dataChanged(index(row), index(row));
 }
@@ -92,7 +94,8 @@ void ImageListModel::RefreshAll()
   for (int row = 0; row < images_.size(); ++row)
   {
     const ImageState state = state_of_(images_[row]);
-    if (state == states_[row]) continue;
+    if (state == states_[row])
+      continue;
     states_[row] = state;
     emit dataChanged(index(row), index(row));
   }
@@ -110,7 +113,8 @@ int ImageListModel::rowCount(const QModelIndex& parent) const
 
 QVariant ImageListModel::data(const QModelIndex& index, int role) const
 {
-  if (!index.isValid() || index.row() >= images_.size()) return {};
+  if (!index.isValid() || index.row() >= images_.size())
+    return {};
   const int row = index.row();
   switch (role)
   {
@@ -133,7 +137,8 @@ ImageListFilterModel::ImageListFilterModel(QObject* parent) : QSortFilterProxyMo
 
 void ImageListFilterModel::SetStateFilter(std::optional<ImageState> state)
 {
-  if (state == state_filter_) return;
+  if (state == state_filter_)
+    return;
   state_filter_ = state;
   // invalidate(), not invalidateFilter(): the latter signals every hidden or shown block of
   // rows on its own, and interleaved states make thousands of blocks in a large project
@@ -143,7 +148,8 @@ void ImageListFilterModel::SetStateFilter(std::optional<ImageState> state)
 
 void ImageListFilterModel::SetNameFilter(const QString& text)
 {
-  if (text == name_filter_) return;
+  if (text == name_filter_)
+    return;
   name_filter_ = text;
   invalidate();  // see SetStateFilter
 }
@@ -156,7 +162,7 @@ bool ImageListFilterModel::filterAcceptsRow(int source_row, const QModelIndex& s
   {
     return false;
   }
-  return name_filter_.isEmpty() ||
-         index.data(ImageListModel::kNameRole).toString().contains(name_filter_,
-                                                                   Qt::CaseInsensitive);
+  return name_filter_.isEmpty() || index.data(ImageListModel::kNameRole)
+                                       .toString()
+                                       .contains(name_filter_, Qt::CaseInsensitive);
 }

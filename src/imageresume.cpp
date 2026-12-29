@@ -24,7 +24,8 @@ void Store(QSettings& settings, const QString& project_file, const QString& imag
 int Restore(const QSettings& settings, const QString& project_file, const QStringList& images)
 {
   const QString name = settings.value(SettingsKey(project_file)).toString();
-  if (name.isEmpty()) return 0;
+  if (name.isEmpty())
+    return 0;
   const int index = static_cast<int>(images.indexOf(name));
   return index >= 0 ? index : 0;
 }

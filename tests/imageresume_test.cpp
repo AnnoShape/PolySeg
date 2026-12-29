@@ -1,11 +1,11 @@
+#include "imageresume.h"
+
 #include <gtest/gtest.h>
 
 #include <QDir>
 #include <QFile>
 #include <QSettings>
 #include <QTemporaryDir>
-
-#include "imageresume.h"
 
 namespace
 {
