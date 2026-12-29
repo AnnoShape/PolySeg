@@ -55,7 +55,9 @@ void CustomPluginPage::OnBrowseScript()
                                               wizard_->GetProjectDir(), tr("All Files (*)"));
   if (!file.isEmpty())
   {
-    ui_->script_edit_->setText(file);
+    // Relative to the project when inside it: the plugin runner resolves it
+    // against the project directory, so the project can be moved.
+    ui_->script_edit_->setText(plugincommand::ToProjectPath(file, wizard_->GetProjectDir()));
   }
 }
 

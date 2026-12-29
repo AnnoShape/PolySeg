@@ -204,13 +204,14 @@ QString AIPluginManager::PluginUnavailableReason() const
     return QStringLiteral("The AI plugin is disabled.");
   }
 
+  // Even with a script something has to run it; a plugin without a script
+  // runs its command or interpreter directly.
+  if (plugin.command.trimmed().isEmpty() && plugin.interpreter.trimmed().isEmpty())
+  {
+    return QStringLiteral("No plugin command or interpreter is configured.");
+  }
   if (plugin.script_path.isEmpty())
   {
-    // A plugin without a script runs its command or interpreter directly.
-    if (plugin.command.trimmed().isEmpty() && plugin.interpreter.trimmed().isEmpty())
-    {
-      return QStringLiteral("No plugin command or interpreter is configured.");
-    }
     return {};
   }
 

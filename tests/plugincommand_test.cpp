@@ -240,6 +240,34 @@ TEST(PluginCommandTest, ScriptPathIsResolvedAgainstProject)
   EXPECT_EQ(Build(plugin, "", {}, "").arguments, QStringList{"rel/p.py"});
 }
 
+TEST(PluginCommandTest, ToProjectPathMakesScriptsInsideTheProjectRelative)
+{
+  using plugincommand::ResolveProjectPath;
+  using plugincommand::ToProjectPath;
+  EXPECT_EQ(ToProjectPath("/proj/plugins/p.py", "/proj"), "plugins/p.py");
+  EXPECT_EQ(ToProjectPath("/proj/p.py", "/proj/"), "p.py");
+  EXPECT_EQ(ToProjectPath("/other/p.py", "/proj"), "/other/p.py");
+  EXPECT_EQ(ToProjectPath("/project2/p.py", "/proj"), "/project2/p.py");
+  EXPECT_EQ(ToProjectPath("/proj", "/proj"), "/proj");
+  EXPECT_EQ(ToProjectPath("/proj/p.py", ""), "/proj/p.py");
+  EXPECT_EQ(ToProjectPath("rel/p.py", "/proj"), "rel/p.py");
+  EXPECT_EQ(ToProjectPath("", "/proj"), "");
+
+  // The relative path runs: the runner resolves it back against the project.
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  const QString script = QDir(project.path()).filePath("plugins/p.py");
+  ASSERT_TRUE(QDir(project.path()).mkpath("plugins"));
+  QFile file(script);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.close();
+  PluginConfig plugin = MakePlugin();
+  plugin.script_path = ToProjectPath(script, project.path());
+  EXPECT_EQ(plugin.script_path, "plugins/p.py");
+  EXPECT_EQ(ResolveProjectPath(plugin.script_path, project.path()), script);
+  EXPECT_EQ(Build(plugin, "", {}, project.path()).arguments, QStringList{script});
+}
+
 TEST(PluginCommandTest, NoProgramIsAnError)
 {
   PluginConfig plugin = MakePlugin();

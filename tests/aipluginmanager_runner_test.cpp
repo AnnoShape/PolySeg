@@ -6,6 +6,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -23,6 +24,7 @@
 
 #include "aipluginmanager.h"
 #include "fakeservesession.h"
+#include "plugincommand.h"
 #include "pluginrunner.h"
 #include "plugintrust.h"
 #include "polygoncanvas.h"
@@ -1462,6 +1464,13 @@ TEST_F(AIPluginManagerRunnerTest, IsPluginAvailableNeedsExistingScriptOrCommand)
   UpdatePlugin([](PluginConfig& plugin) { plugin.interpreter.clear(); });
   EXPECT_FALSE(manager_.IsPluginAvailable());
   EXPECT_TRUE(manager_.PluginUnavailableReason().contains("No plugin command"));
+
+  // An existing script still needs a command or interpreter to run it
+  UpdatePlugin([](PluginConfig& plugin) { plugin.script_path = "plugin.py"; });
+  ASSERT_TRUE(QFileInfo(project_ + "/plugin.py").isFile());
+  EXPECT_FALSE(manager_.IsPluginAvailable());
+  EXPECT_TRUE(manager_.PluginUnavailableReason().contains("No plugin command"));
+  EXPECT_FALSE(plugincommand::Build(config_.GetPluginConfig(), "", {}, project_).IsValid());
 
   UpdatePlugin(
       [](PluginConfig& plugin)
