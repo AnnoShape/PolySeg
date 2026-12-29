@@ -2,7 +2,7 @@
 
 #include <QApplication>
 #include <QFile>
-#include <QMessageBox>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QTextStream>
 
@@ -10,6 +10,27 @@
 #include <cmath>
 
 #include "logger.h"
+
+QStringList MetadataImporter::SplitValues(const QString& line)
+{
+  // Space and tab both separate columns.
+  static const QRegularExpression kWhitespace("[ \\t]+");
+  return line.split(kWhitespace, Qt::SkipEmptyParts);
+}
+
+double MetadataImporter::ParseValue(const QString& token, bool* ok)
+{
+  // QString::toDouble always uses '.', whatever the UI locale. Columns are separated by
+  // whitespace only, so a single ',' inside a token can only be a decimal comma.
+  const double value = token.toDouble(ok);
+  if (*ok || token.count(',') != 1 || token.contains('.'))
+  {
+    return value;
+  }
+  QString dotted = token;
+  dotted.replace(',', '.');
+  return dotted.toDouble(ok);
+}
 
 QImage MetadataImporter::ImportMetadataFile(const QString& filepath,
                                           const ImportSettings& settings)
@@ -43,7 +64,7 @@ bool MetadataImporter::ParseHeader(const QString& filepath, int& width, int& hei
     }
 
     QString firstLine = stream.readLine().trimmed();
-    QStringList parts = firstLine.split(' ', Qt::SkipEmptyParts);
+    QStringList parts = SplitValues(firstLine);
 
     return ValidateHeader(parts, width, height);
 }
@@ -121,7 +142,7 @@ QImage MetadataImporter::ProcessDataStream(const QString& filepath,
             return QImage();
         }
 
-        QStringList values = line.split(' ', Qt::SkipEmptyParts);
+        QStringList values = SplitValues(line);
         if (values.size() != width)
         {
             spdlog::warn("Row {} has {} values, expected {}", current_row, values.size(), width);
@@ -144,7 +165,7 @@ QImage MetadataImporter::ProcessDataStream(const QString& filepath,
                 if (col_in_crop)
                 {
                     bool ok;
-                    double value = values[col].toDouble(&ok);
+                    double value = ParseValue(values[col], &ok);
                     if (!ok)
                     {
                         spdlog::warn("Invalid numeric value at row {} col {}: {}", current_row, col,
@@ -320,7 +341,7 @@ bool MetadataImporter::ParseHeaderWithError(const QString& filepath, int& width,
     }
 
     QString firstLine = stream.readLine().trimmed();
-    QStringList parts = firstLine.split(' ', Qt::SkipEmptyParts);
+    QStringList parts = SplitValues(firstLine);
 
     if (parts.size() != 2)
     {
@@ -409,7 +430,7 @@ QImage MetadataImporter::ProcessDataStreamWithError(const QString& filepath,
             return QImage();
         }
 
-        QStringList values = line.split(' ', Qt::SkipEmptyParts);
+        QStringList values = SplitValues(line);
         if (values.size() != width)
         {
             error.type = ImportError::DATA_MISMATCH;
@@ -439,7 +460,7 @@ QImage MetadataImporter::ProcessDataStreamWithError(const QString& filepath,
                 if (col_in_crop)
                 {
                     bool ok;
-                    double value = values[col].toDouble(&ok);
+                    double value = ParseValue(values[col], &ok);
                     if (!ok)
                     {
                         error.type = ImportError::INVALID_NUMERIC_DATA;

@@ -93,6 +93,18 @@ public:
     static bool ParseHeader(const QString& filepath, int& width, int& height);
 
     /**
+     * @brief Split a data line into values (columns separated by spaces or tabs)
+     */
+    static QStringList SplitValues(const QString& line);
+
+    /**
+     * @brief Parse one value; accepts '.' or a decimal comma, independent of the locale
+     * @param token Value text
+     * @param ok [out] true if the token is a number
+     */
+    static double ParseValue(const QString& token, bool* ok);
+
+    /**
      * @brief Parse header with detailed error reporting
      * @param filepath Path to metadata file
      * @param width [out] File width in pixels
