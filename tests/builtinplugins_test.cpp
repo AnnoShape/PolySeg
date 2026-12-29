@@ -321,10 +321,7 @@ TEST(BuiltinPluginsTest, DetectAndServeArgumentsAreAcceptedByTheScripts)
   }
 }
 
-// Disabled until the example scripts take the PolySeg dataset arguments (PS-946):
-// the scripts here still lack --num-workers, and Detectron2 trains from --images/--labels
-// instead of --data. Enable it once they are on the target branch.
-TEST(BuiltinPluginsTest, DISABLED_TrainArgumentsAreAcceptedByTheScripts)
+TEST(BuiltinPluginsTest, TrainArgumentsAreAcceptedByTheScripts)
 {
   for (const QString& id : {QStringLiteral("smp"), QStringLiteral("detectron2")})
   {
