@@ -51,9 +51,10 @@ class MainWindow : public QMainWindow
   QVector<QColor> BuildClassColorTable() const;
   // Rich text guideline of the current class (status bar class field tooltip).
   QString ClassGuidelineTooltip() const;
+  // Page of Help > Keyboard Shortcuts, built from the menus and their current shortcuts.
+  QString KeyboardShortcutsHtml() const;
 
  public slots:
-  void Load();
   void Save();
   void ExportDataset();
 
@@ -177,8 +178,9 @@ class MainWindow : public QMainWindow
   void ClearShownImage();
   void UpdateStatusBar();
   void LoadShortcuts();
-  void SaveShortcuts();
   void ApplyShortcuts();
+  // Actions whose keys are customizable, by their name in the shortcut settings.
+  QMap<QString, QAction*> ShortcutActionMap() const;
   void AddToRecentProjects(const QString& projectPath);
   void UpdateRecentProjectsMenu();
   void LoadLastProject();

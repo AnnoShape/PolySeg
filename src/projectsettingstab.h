@@ -19,10 +19,8 @@ class ProjectSettingsTab;
  *
  * Manages:
  * - Project name
- * - Auto-save settings
  * - Annotation classes (add/edit/remove/reorder)
  * - Class guidelines (description and example images of the selected class)
- * - Custom folder paths (images, labels)
  */
 class ProjectSettingsTab : public BaseSettingsTab
 {
@@ -60,8 +58,6 @@ class ProjectSettingsTab : public BaseSettingsTab
   void OnRemoveClass();
   void OnMoveClassUp();
   void OnMoveClassDown();
-  void OnBrowseImagesFolder();
-  void OnBrowseLabelsFolder();
   void OnClassRowChanged();
   void OnAddExampleImages();
   void OnRemoveExampleImage();

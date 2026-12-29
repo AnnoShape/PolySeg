@@ -617,6 +617,12 @@
             </item>
             <item>
              <widget class="QPushButton" name="compare_models_button_">
+              <property name="enabled">
+               <bool>false</bool>
+              </property>
+              <property name="toolTip">
+               <string>Not available yet: comparing models needs detection through the AI plugin, which the comparison dialog does not run.</string>
+              </property>
               <property name="text">
                <string>Compare Models...</string>
               </property>

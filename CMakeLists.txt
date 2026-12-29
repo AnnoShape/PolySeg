@@ -98,6 +98,7 @@ set(POLYSEG_SOURCES
     src/importexportsettingstab.cpp
     src/settingsdialog.cpp
     src/shortcuteditdialog.cpp
+    src/shortcuthelp.cpp
     src/shortcutssettingstab.cpp
     src/aipluginmanager.cpp
     src/datasetexportrequest.cpp

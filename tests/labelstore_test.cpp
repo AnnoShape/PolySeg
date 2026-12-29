@@ -613,6 +613,7 @@ TEST_F(LabelStoreTest, StatisticsCountClassesAndImages)
   EXPECT_EQ(stats.class_image_counts.value(0).size(), 1);
   EXPECT_EQ(stats.class_image_counts.value(2).size(), 2);
   EXPECT_TRUE(stats.class_image_counts.value(2).contains("b.jpg"));
+  EXPECT_EQ(stats.TotalPolygons(), 3);
 }
 
 TEST_F(LabelStoreTest, StatisticsSkipLinesWithoutClassId)
@@ -624,6 +625,7 @@ TEST_F(LabelStoreTest, StatisticsSkipLinesWithoutClassId)
   EXPECT_EQ(stats.class_polygon_counts.value(2, 0), 1);
   EXPECT_EQ(stats.class_polygon_counts.size(), 1);
   EXPECT_EQ(stats.labeled_images, 1);
+  EXPECT_EQ(stats.TotalPolygons(), 1);
 }
 
 TEST_F(LabelStoreTest, StatisticsFindUpperCaseExtensions)

@@ -68,6 +68,7 @@
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "settingsdialog.h"
+#include "shortcuthelp.h"
 #include "shortcutssettingstab.h"
 #include "ui_mainwindow.h"
 #include "viewfiltersummary.h"
@@ -404,23 +405,6 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
   return QMainWindow::eventFilter(obj, event);
 }
 
-void MainWindow::Load()
-{
-  const auto home = qgetenv("HOME");
-  auto filename = QFileDialog::getOpenFileName(this, tr("Open Image"), home,
-                                               tr("Image Files (*.png *.jpg *.bmp)"));
-
-  if (filename.isEmpty())
-  {
-    spdlog::info("Active image is not selected");
-    return;
-  }
-
-  auto pixmap = QPixmap(filename);
-  ui->label->setPixmap(pixmap, filename);  // the canvas sizes itself for the current zoom
-  current_image_path_ = filename;
-}
-
 void MainWindow::Increase()
 {
   ui->label->Increase();
@@ -710,7 +694,7 @@ void MainWindow::Save()
   QFileInfo fileInfo(current_image_path_);
   QString txt_path = fileInfo.absolutePath() + "/" + fileInfo.completeBaseName() + ".txt";
 
-  // Można też pozwolić użytkownikowi wybrać lokalizację
+  // The user picks the file; the default is a .txt next to the image
   QString filename = QFileDialog::getSaveFileName(this, tr("Save Annotations"), txt_path,
                                                   tr("Text Files (*.txt)"));
 
@@ -1290,8 +1274,9 @@ void MainWindow::ScanProjectImages()
   project_config_.PruneImageSplits(project_directory_ + "/images");
   project_config_.UpdateImageSplits(labeled_images);
 
-  int totalPolygons = 0;  // TODO: count from label files
-  project_config_.UpdateStatistics(image_list_.size(), labeled, totalPolygons);
+  // statistics.total_polygons of the project file; reads each label file once per scan.
+  const int total_polygons = Labels().ComputeStatistics(image_list_).TotalPolygons();
+  project_config_.UpdateStatistics(image_list_.size(), labeled, total_polygons);
 
   spdlog::info("Found {} images, {} labeled", image_list_.size(), labeled);
 
@@ -2207,6 +2192,18 @@ void MainWindow::PastePolygon()
 // Help Menu
 // ============================================================================
 
+QString MainWindow::KeyboardShortcutsHtml() const
+{
+  QSet<const QAction*> customizable;
+  for (const QAction* action : ShortcutActionMap())
+  {
+    customizable.insert(action);
+  }
+  QList<shortcuthelp::Section> sections = shortcuthelp::MenuSections(menuBar(), customizable);
+  sections += shortcuthelp::FixedSections();
+  return shortcuthelp::BuildHtml(sections);
+}
+
 void MainWindow::ShowKeyboardShortcuts()
 {
   QDialog* dialog = new QDialog(this);
@@ -2217,96 +2214,7 @@ void MainWindow::ShowKeyboardShortcuts()
 
   QTextEdit* text = new QTextEdit();
   text->setReadOnly(true);
-
-  QString html = R"(
-<html>
-<body>
-<h2>Keyboard Shortcuts</h2>
-
-<h3>File Operations</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Ctrl+N</b></td><td>New Project</td></tr>
-<tr><td><b>Ctrl+O</b></td><td>Open Project</td></tr>
-<tr><td><b>Ctrl+S</b></td><td>Save</td></tr>
-</table>
-
-<h3>Drawing & Editing</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Click</b></td><td>Add point to polygon</td></tr>
-<tr><td><b>Enter</b></td><td>Finish polygon</td></tr>
-<tr><td><b>Esc</b></td><td>Cancel drawing / Deselect</td></tr>
-<tr><td><b>Del</b></td><td>Delete selected polygon</td></tr>
-<tr><td><b>Drag point</b></td><td>Move point</td></tr>
-<tr><td><b>Ctrl+Click</b></td><td>Insert/Remove point</td></tr>
-<tr><td><b>Ctrl+Shift+Click</b></td><td>Move the nearest vertex here (drawn or selected polygon)</td></tr>
-</table>
-
-<h3>Undo/Redo & Clipboard</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Ctrl+Z</b></td><td>Undo</td></tr>
-<tr><td><b>Ctrl+Y</b></td><td>Redo</td></tr>
-<tr><td><b>Ctrl+C</b></td><td>Copy selected polygon</td></tr>
-<tr><td><b>Ctrl+V</b></td><td>Paste polygon</td></tr>
-</table>
-
-<h3>Navigation</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Right Arrow</b></td><td>Next image (auto-finishes polygon)</td></tr>
-<tr><td><b>Left Arrow</b></td><td>Previous image (auto-finishes polygon)</td></tr>
-<tr><td><b>Home</b></td><td>First image</td></tr>
-<tr><td><b>End</b></td><td>Last image</td></tr>
-<tr><td><b>Ctrl+L</b></td><td>Next image without a label file</td></tr>
-<tr><td><b>Ctrl+Shift+L</b></td><td>Previous image without a label file</td></tr>
-</table>
-
-<h3>AI Detection</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Ctrl+D</b></td><td>Auto Detect (single image)</td></tr>
-<tr><td><b>Ctrl+Shift+D</b></td><td>Batch Detect All</td></tr>
-<tr><td><b>Ctrl+U</b></td><td>Next Unreviewed</td></tr>
-<tr><td><b>Ctrl+Enter</b></td><td>Approve & Save</td></tr>
-<tr><td><b>Ctrl+Backspace</b></td><td>Reject & Clear</td></tr>
-</table>
-
-<h3>View</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Ctrl+Wheel</b></td><td>Zoom to cursor</td></tr>
-<tr><td><b>Ctrl+=</b></td><td>Zoom In</td></tr>
-<tr><td><b>Ctrl+-</b></td><td>Zoom Out</td></tr>
-<tr><td><b>Ctrl+0</b></td><td>Reset Zoom</td></tr>
-<tr><td><b>F</b></td><td>Fit to Window</td></tr>
-<tr><td><b>Space+Drag / Middle Drag</b></td><td>Pan</td></tr>
-<tr><td><b>H</b></td><td>Hide/show all polygons</td></tr>
-<tr><td><b>Shift+F</b></td><td>Fill polygons (opacity in View menu)</td></tr>
-<tr><td><b>O</b></td><td>Outlines only (hide vertices of unselected polygons)</td></tr>
-<tr><td><b>C</b></td><td>Show current class only</td></tr>
-</table>
-
-<h3>Edge Assist (thermal images)</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Ctrl+I</b></td><td>Show/hide isotherms</td></tr>
-<tr><td><b>Ctrl+G</b></td><td>Snap vertices to thermal edge (toggle)</td></tr>
-<tr><td><b>Shift+Click / Shift+Drag</b></td><td>Snap this vertex (inverts the toggle for one click)</td></tr>
-<tr><td><b>Ctrl+W</b></td><td>Livewire edges between vertices (toggle)</td></tr>
-<tr><td><b>Ctrl+Shift+F</b></td><td>Fit selected polygon to edges (preview, undoable)</td></tr>
-<tr><td><b>(unassigned)</b></td><td>Fit all polygons to edges (Edge Assist menu, preview, undoable)</td></tr>
-</table>
-
-<h3>Classes</h3>
-<table width='100%' cellpadding='4'>
-<tr><td width='30%'><b>Tab</b></td><td>Next Class</td></tr>
-<tr><td><b>Shift+Tab</b></td><td>Previous Class</td></tr>
-<tr><td><b>1-9</b></td><td>Quick Select Class (first 9 classes)</td></tr>
-<tr><td><b>%GUIDELINE_KEY%</b></td><td>Show/hide the guideline of the current class</td></tr>
-</table>
-
-</body>
-</html>
-)";
-
-  html.replace("%GUIDELINE_KEY%",
-               ui->actionShowClassGuideline->shortcut().toString(QKeySequence::NativeText));
-  text->setHtml(html);
+  text->setHtml(KeyboardShortcutsHtml());
   layout->addWidget(text);
 
   QPushButton* close_button = new QPushButton("Close");
@@ -2400,24 +2308,9 @@ void MainWindow::LoadShortcuts()
   settings.endGroup();
 }
 
-void MainWindow::SaveShortcuts()
+QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
 {
-  QSettings settings("PolySeg", "PolySeg");
-  settings.beginGroup("Shortcuts");
-
-  settings.clear();
-  for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)
-  {
-    settings.setValue(it.key(), it.value());
-  }
-
-  settings.endGroup();
-  settings.sync();
-}
-
-void MainWindow::ApplyShortcuts()
-{
-  // Map action names to UI actions
+  // Keys are the action names of the shortcut settings (ShortcutsSettingsTab::DefaultShortcuts).
   QMap<QString, QAction*> action_map;
   action_map["New Project"] = ui->actionNewProject;
   action_map["Open Project"] = ui->actionOpenProject;
@@ -2456,8 +2349,12 @@ void MainWindow::ApplyShortcuts()
   action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
   action_map["Fit All Polygons to Edges"] = ui->actionFitAllToEdges;
   action_map["Temperature Statistics"] = ui->actionTemperatureStatistics;
+  return action_map;
+}
 
-  // Apply shortcuts
+void MainWindow::ApplyShortcuts()
+{
+  const QMap<QString, QAction*> action_map = ShortcutActionMap();
   for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)
   {
     if (action_map.contains(it.key()))

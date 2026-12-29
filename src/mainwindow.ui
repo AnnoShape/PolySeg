@@ -334,21 +334,6 @@
     <string>C</string>
    </property>
   </action>
-  <action name="actionAddClass">
-   <property name="text">
-    <string>Add Class</string>
-   </property>
-  </action>
-  <action name="actionEditClass">
-   <property name="text">
-    <string>Edit Class</string>
-   </property>
-  </action>
-  <action name="actionRemoveClass">
-   <property name="text">
-    <string>Remove Class</string>
-   </property>
-  </action>
   <action name="actionNewProject">
    <property name="text">
     <string>New Project...</string>
@@ -363,11 +348,6 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+O</string>
-   </property>
-  </action>
-  <action name="actionLoad">
-   <property name="text">
-    <string>Load</string>
    </property>
   </action>
   <action name="actionNextImage">
@@ -447,14 +427,6 @@
    </property>
    <property name="toolTip">
     <string>Stop Training - Stop the training that runs in the background</string>
-   </property>
-  </action>
-  <action name="actionConfigurePlugin">
-   <property name="text">
-    <string>Configure Plugin...</string>
-   </property>
-   <property name="toolTip">
-    <string>Configure Plugin - Setup AI model settings</string>
    </property>
   </action>
   <action name="actionProjectSettings">

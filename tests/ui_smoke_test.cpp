@@ -22,6 +22,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -59,6 +61,7 @@
 #include "projectsettingstab.h"
 #include "settingsdialog.h"
 #include "shortcuteditdialog.h"
+#include "shortcuthelp.h"
 #include "shortcutssettingstab.h"
 #include "wizardpages/configurationpage.h"
 #include "wizardpages/customconfigurationpage.h"
@@ -249,6 +252,27 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
   EXPECT_EQ(config.GetAnnotationType(), AnnotationType::BoundingBox);
 }
 
+// Labels are saved after every edit; the auto-save group was never read or written (PS-910).
+TEST(ProjectSettingsTabTest, HasNoAutoSaveSettings)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  EXPECT_EQ(tab.findChild<QWidget*>("auto_save_group_"), nullptr);
+  EXPECT_EQ(tab.findChild<QCheckBox*>("auto_save_checkbox_"), nullptr);
+  EXPECT_EQ(tab.findChild<QSpinBox*>("auto_save_interval_spinbox_"), nullptr);
+}
+
+// The images/ and labels/ folders are fixed (MainWindow, LabelStore); the editable custom
+// paths were never saved (PS-910).
+TEST(ProjectSettingsTabTest, HasNoCustomFolderPaths)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  EXPECT_EQ(tab.findChild<QWidget*>("paths_group_"), nullptr);
+  EXPECT_EQ(tab.findChild<QLineEdit*>("images_folder_edit_"), nullptr);
+  EXPECT_EQ(tab.findChild<QLineEdit*>("labels_folder_edit_"), nullptr);
+}
+
 TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -312,6 +336,18 @@ TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
   EXPECT_EQ(config.GetPluginConfig().startup_timeout_s, 60);
   EXPECT_EQ(config.GetPluginConfig().image_timeout_s, 5);
   EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_val_ratio, 0.30);
+}
+
+// ModelComparisonDialog only shows a placeholder instead of running detection (PS-910).
+TEST(AIModelSettingsTabTest, CompareModelsIsDisabledWithReason)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ASSERT_GE(config.GetModelVersions().size(), 2);
+  AIModelSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+  auto* button = Child<QPushButton>(&tab, "compare_models_button_");
+  EXPECT_FALSE(button->isEnabled());
+  EXPECT_TRUE(button->toolTip().contains("Not available yet"));
 }
 
 TEST(ImportExportSettingsTabTest, RoundTripKeepsConfig)
@@ -478,6 +514,121 @@ TEST(MainWindowShortcutsTest, StoredShortcutsWinOverDefaults)
             QKeySequence(ShortcutsSettingsTab::DefaultShortcuts().value("Open Project")));
 
   QSettings("PolySeg", "PolySeg").clear();
+}
+
+// Help > Keyboard Shortcuts used to be a fixed table that ignored keys changed by the user
+// (PS-910); it is generated from the actions now.
+TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  QSettings("PolySeg", "PolySeg").setValue("Shortcuts/Save", "Ctrl+Alt+K");
+  MainWindow window(nullptr, false);
+
+  const auto row = [](const QKeySequence& keys, const QString& description)
+  { return "<b>" + keys.toString(QKeySequence::NativeText) + "</b></td><td>" + description; };
+  QString html = window.KeyboardShortcutsHtml();
+  EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+Alt+K"), "Save"))) << html.toStdString();
+  EXPECT_FALSE(html.contains(row(QKeySequence("Ctrl+S"), "Save")));
+  EXPECT_TRUE(
+      html.contains(row(Child<QAction>(&window, "actionOpenProject")->shortcut(), "Open Project")));
+  // A menu action outside the shortcut map, and a map entry without a default key.
+  EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+E"), "Snap to Edges")));
+  EXPECT_TRUE(html.contains("<b>(unassigned)</b></td><td>Fit All Polygons to Edges"));
+  // Keys that no action carries.
+  EXPECT_TRUE(html.contains("<b>Ctrl+Shift+Click</b>"));
+
+  // A key changed while the window is open shows up the next time the page is built.
+  Child<QAction>(&window, "actionUndo")->setShortcut(QKeySequence("Alt+U"));
+  html = window.KeyboardShortcutsHtml();
+  EXPECT_TRUE(html.contains(row(QKeySequence("Alt+U"), "Undo"))) << html.toStdString();
+
+  QSettings("PolySeg", "PolySeg").clear();
+}
+
+TEST(ShortcutHelpTest, CleanTextDropsMnemonicsAndEllipsis)
+{
+  EXPECT_EQ(shortcuthelp::CleanText("&Open Project..."), "Open Project");
+  EXPECT_EQ(shortcuthelp::CleanText("Approve && Save"), "Approve & Save");
+  EXPECT_EQ(shortcuthelp::CleanText(QString("Export") + QChar(0x2026)), "Export");
+  EXPECT_EQ(shortcuthelp::CleanText("Plain"), "Plain");
+}
+
+TEST(ShortcutHelpTest, MenuSectionsListKeyedAndCustomizableActionsOnce)
+{
+  QMenuBar bar;
+  QMenu* file = bar.addMenu("&File");
+  QAction* save = file->addAction("&Save");
+  save->setShortcut(QKeySequence("Ctrl+S"));
+  file->addSeparator();
+  file->addAction("No key");  // neither a key nor customizable: not listed
+  QAction* unassigned = file->addAction("Statistics...");
+  QAction* hidden = file->addAction("Hidden");
+  hidden->setShortcut(QKeySequence("Ctrl+H"));
+  hidden->setVisible(false);
+  QMenu* review = file->addMenu("Review");
+  QAction* approve = review->addAction("Approve");
+  approve->setShortcut(QKeySequence("Ctrl+Return"));
+  QMenu* edit = bar.addMenu("Edit");
+  edit->addAction(save);  // already listed under File
+  edit->addMenu("Empty");
+
+  const QList<shortcuthelp::Section> sections = shortcuthelp::MenuSections(&bar, {unassigned});
+  ASSERT_EQ(sections.size(), 2);
+  EXPECT_EQ(sections[0].title, "File");
+  ASSERT_EQ(sections[0].rows.size(), 2);
+  EXPECT_EQ(sections[0].rows[0].keys, QKeySequence("Ctrl+S").toString(QKeySequence::NativeText));
+  EXPECT_EQ(sections[0].rows[0].description, "Save");
+  EXPECT_EQ(sections[0].rows[1].keys, "");
+  EXPECT_EQ(sections[0].rows[1].description, "Statistics");
+  EXPECT_EQ(sections[1].title, "File > Review");
+  ASSERT_EQ(sections[1].rows.size(), 1);
+  EXPECT_EQ(sections[1].rows[0].description, "Approve");
+}
+
+TEST(ShortcutHelpTest, BuildHtmlEscapesAndMarksUnassigned)
+{
+  const QString html =
+      shortcuthelp::BuildHtml({{"Edit <b>", {{"Ctrl+<", "Approve & Save"}, {"", "Fit"}}}});
+  EXPECT_TRUE(html.contains("<h3>Edit &lt;b&gt;</h3>"));
+  EXPECT_TRUE(html.contains("<b>Ctrl+&lt;</b></td><td>Approve &amp; Save"));
+  EXPECT_TRUE(html.contains("<b>(unassigned)</b></td><td>Fit"));
+}
+
+TEST(ShortcutHelpTest, FixedSectionsHaveKeysAndDescriptions)
+{
+  const QList<shortcuthelp::Section> sections = shortcuthelp::FixedSections();
+  ASSERT_FALSE(sections.isEmpty());
+  for (const shortcuthelp::Section& section : sections)
+  {
+    EXPECT_FALSE(section.rows.isEmpty()) << section.title.toStdString();
+    for (const shortcuthelp::Row& row : section.rows)
+    {
+      EXPECT_FALSE(row.keys.isEmpty());
+      EXPECT_FALSE(row.description.isEmpty());
+    }
+  }
+}
+
+// An action defined in mainwindow.ui but added to no menu, toolbar or widget can never be
+// triggered (actionLoad, actionAddClass, ... were such leftovers, PS-910).
+TEST(MainWindowActionsTest, EveryUiActionIsReachable)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+
+  // Tab and Shift+Tab are handled in MainWindow::keyPressEvent; these two actions only hold
+  // the "Next Class"/"Previous Class" entries of the shortcut map.
+  const QStringList key_handled = {"actionNextClass", "actionPreviousClass"};
+  int checked = 0;
+  for (const QAction* action : window.findChildren<QAction*>())
+  {
+    if (!action->objectName().startsWith("action") || key_handled.contains(action->objectName()))
+      continue;
+    ++checked;
+    EXPECT_FALSE(action->associatedObjects().isEmpty())
+        << action->objectName().toStdString() << " is in no menu, toolbar or widget";
+  }
+  EXPECT_GT(checked, 20);
 }
 
 // ---------------------------------------------------------------------------
@@ -1384,6 +1535,8 @@ TEST(SummaryPageTest, ListsSelectedPlugin)
   page->initializePage();
   EXPECT_TRUE(Child<QTextEdit>(page, "summary_text_")->toPlainText().contains("Detectron2"));
   EXPECT_TRUE(page->validatePage());
+  // The "Run test detection" checkbox was ignored and is gone (PS-910).
+  EXPECT_EQ(page->findChild<QCheckBox*>("test_detection_checkbox_"), nullptr);
 }
 
 // The *_Detectron2 / *_SMP pages are compiled but not added to the wizard.
