@@ -25,10 +25,10 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
-#include <QTextEdit>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolTip>
 
@@ -507,9 +507,8 @@ TEST_F(MainWindowProjectStateTest, OpenProjectShowsWhyItFailed)
   DriveDialogs([&]() { window_->OpenProjectPath(broken_dir); });
   EXPECT_EQ(message_boxes_, QStringList{"Error"});
   ASSERT_EQ(message_texts_.size(), 1);
-  EXPECT_TRUE(message_texts_.first().contains("Invalid JSON in " +
-                                              QDir::toNativeSeparators(broken_dir) +
-                                              "/Broken.polyseg at line 3"))
+  EXPECT_TRUE(message_texts_.first().contains(
+      "Invalid JSON in " + QDir::toNativeSeparators(broken_dir) + "/Broken.polyseg at line 3"))
       << message_texts_.first().toStdString();
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
 }

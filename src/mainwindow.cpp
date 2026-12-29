@@ -1186,9 +1186,8 @@ void MainWindow::OpenProject()
 void MainWindow::OpenProjectFile()
 {
   const auto home = qgetenv("HOME");
-  const QString project_file =
-      QFileDialog::getOpenFileName(this, "Open PolySeg Project File", home,
-                                   "PolySeg Projects (*.polyseg);;All Files (*)");
+  const QString project_file = QFileDialog::getOpenFileName(
+      this, "Open PolySeg Project File", home, "PolySeg Projects (*.polyseg);;All Files (*)");
   if (!project_file.isEmpty())
   {
     OpenProjectPath(project_file);
@@ -2506,7 +2505,7 @@ void MainWindow::OpenRecentProject()
     QMessageBox::warning(this, "Error", "Project file not found:\n" + projectFile);
     return;
   }
-  
+
   OpenProjectInNewWindow(projectFile);
 }
 
@@ -2529,8 +2528,7 @@ void MainWindow::LoadLastProject()
     // The window stays without a project, so no later save can replace the
     // unreadable file with a default configuration. Startup is not blocked.
     spdlog::warn("Failed to load last project: {}", lastProject.toStdString());
-    statusBar()->showMessage("The last project could not be opened: " + error,
-                             kSaveErrorTimeoutMs);
+    statusBar()->showMessage("The last project could not be opened: " + error, kSaveErrorTimeoutMs);
     return;
   }
 
@@ -2552,8 +2550,9 @@ bool MainWindow::LoadProjectFile(const QString& project_file, QString* error)
     // Opened at startup without asking: a newer project needs the warning of Open Project.
     if (error != nullptr)
     {
-      *error = QString("%1 was written by a newer PolySeg (project version %2). Open it with "
-                       "File > Open Project.")
+      *error = QString(
+                   "%1 was written by a newer PolySeg (project version %2). Open it with "
+                   "File > Open Project.")
                    .arg(QDir::toNativeSeparators(project_file), config.GetVersion());
     }
     return false;
