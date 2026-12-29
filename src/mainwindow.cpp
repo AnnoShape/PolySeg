@@ -151,6 +151,23 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ai_plugin_manager_, &AIPluginManager::AutoDetectRunning, auto_detect_indicator_,
           &QWidget::setVisible);
 
+  // The same for a training, which may run for hours; Stop asks first
+  training_indicator_ = new QWidget(this);
+  auto* training_layout = new QHBoxLayout(training_indicator_);
+  training_layout->setContentsMargins(0, 0, 0, 0);
+  training_layout->addWidget(new QLabel("Training running...", training_indicator_));
+  auto* training_stop = new QPushButton("Stop", training_indicator_);
+  training_stop->setObjectName("trainingStopButton");
+  training_stop->setFocusPolicy(Qt::NoFocus);
+  training_layout->addWidget(training_stop);
+  statusBar()->addPermanentWidget(training_indicator_);
+  training_indicator_->hide();
+  connect(training_stop, &QPushButton::clicked, this, &MainWindow::StopTraining);
+  connect(ai_plugin_manager_, &AIPluginManager::TrainingRunning, training_indicator_,
+          &QWidget::setVisible);
+  connect(ai_plugin_manager_, &AIPluginManager::TrainingRunning, ui->actionStopTraining,
+          &QAction::setEnabled);
+
   status_left_->setText("Ready");
   status_center_->setText("No project loaded");
   status_right_->setText("No class selected");
@@ -262,6 +279,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionAutoDetect, &QAction::triggered, this, &MainWindow::RunAutoDetect);
   connect(ui->actionBatchDetect, &QAction::triggered, this, &MainWindow::RunBatchDetect);
   connect(ui->actionTrainModel, &QAction::triggered, this, &MainWindow::RunTrainModel);
+  connect(ui->actionStopTraining, &QAction::triggered, this, &MainWindow::StopTraining);
   connect(ui->actionProjectSettings, &QAction::triggered, this, &MainWindow::ShowProjectSettings);
   connect(ui->actionProjectStatistics, &QAction::triggered, this, &MainWindow::ShowProjectStatistics);
 
@@ -1360,6 +1378,17 @@ void MainWindow::RunTrainModel()
   ai_plugin_manager_->RunTrainModel();
 }
 
+void MainWindow::StopTraining()
+{
+  if (ai_plugin_manager_->IsTrainingRunning() &&
+      ai_plugin_manager_->Ask({"Stop Training",
+                               "Stop the running training? Its progress is lost.",
+                               "Stop Training", "Keep Running"}))
+  {
+    ai_plugin_manager_->StopTraining();
+  }
+}
+
 void MainWindow::RunBatchDetect()
 {
   // The batch skips approved images; save the current annotations first so
@@ -1816,7 +1845,18 @@ void MainWindow::UpdateTemperatureStatsCsv(const QString& label_path, bool label
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+  // A training may have run for hours: closing kills it only when the user agrees
+  if (ai_plugin_manager_->IsTrainingRunning() &&
+      !ai_plugin_manager_->Ask({"Training Running",
+                                "A training is running. Closing the window stops it and its "
+                                "progress is lost.",
+                                "Stop Training and Close", "Keep Window Open"}))
+  {
+    event->ignore();
+    return;
+  }
   // The window is not deleted on close: no plugin may keep running behind it
+  ai_plugin_manager_->StopTraining();
   ai_plugin_manager_->StopPlugins();
   if (batch_progress_ != nullptr)
   {

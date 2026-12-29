@@ -100,6 +100,8 @@ class MainWindow : public QMainWindow
   // The end of the batch: its report in the progress window, or hides it.
   void ShowBatchReport(const BatchDetectSummary& summary, const QString& report);
   void RunTrainModel();
+  // Asks, then stops the training that runs in the background.
+  void StopTraining();
   void ShowPluginWizard();
 
   // Meta file review
@@ -237,6 +239,8 @@ class MainWindow : public QMainWindow
   QProgressDialog* batch_progress_ = nullptr;
   // Status bar indicator with Cancel, visible while a serve auto-detect runs
   QWidget* auto_detect_indicator_ = nullptr;
+  // Status bar indicator with Stop, visible while a training runs
+  QWidget* training_indicator_ = nullptr;
 
   // Non-modal guideline window, created on first use
   ClassGuidelineWindow* guideline_window_ = nullptr;

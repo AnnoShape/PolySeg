@@ -13,6 +13,7 @@
 #include "batchdetectcontroller.h"
 #include "labelstore.h"
 #include "plugincommand.h"
+#include "trainingrun.h"
 
 class IPluginRunner;
 class IPluginServeSession;
@@ -26,6 +27,17 @@ class AIPluginManager : public QObject
   Q_OBJECT
 
  public:
+  // A yes/no question for the user; `accept` and `reject` label the buttons.
+  struct Question
+  {
+    QString title;
+    QString text;
+    QString accept;
+    QString reject;
+  };
+  // Returns true when the user chose `accept`.
+  using QuestionHandler = std::function<bool(const Question&)>;
+
   explicit AIPluginManager(QObject* parent = nullptr);
   ~AIPluginManager();
 
@@ -47,6 +59,10 @@ class AIPluginManager : public QObject
   // (QProcessPluginServeSession, OneShotPluginSession). Cancels a running batch.
   void SetServeSession(std::unique_ptr<IPluginServeSession> session);
   void SetOneShotSession(std::unique_ptr<IPluginServeSession> session);
+  // Asks the training questions (restart, stop, close); the default shows a
+  // modal message box. Null restores the default.
+  void SetQuestionHandler(QuestionHandler handler);
+  bool Ask(const Question& question) const;
 
   // Plugin availability: enabled, and either the script exists or there is
   // no script and a command or interpreter is set (a binary or wrapper).
@@ -82,7 +98,12 @@ class AIPluginManager : public QObject
   // Training. Rescans images/ and the label files, updates the split
   // assignments (ProjectConfig::PruneImageSplits(), UpdateImageSplits()) and
   // writes splits/*.txt and data.yaml before the plugin is started.
+  // While a training runs it asks whether to stop it and start a new one.
   void RunTrainModel();
+  bool IsTrainingRunning() const { return training_->IsRunning(); }
+  // Kills a running training (no question); TrainingComplete(false) and
+  // TrainingRunning(false) are emitted before it returns.
+  void StopTraining();
   // Writes <project>/data.yaml (trainingdataset::DataYaml()) atomically;
   // `val_count` and `test_count` are the images in splits/val.txt and
   // splits/test.txt. Returns false and the reason in `error` when it cannot be
@@ -112,6 +133,8 @@ class AIPluginManager : public QObject
   void BatchFinished(const BatchDetectSummary& summary, const QString& report);
   // A serve auto-detect started (true) or ended (false), for a lasting indicator.
   void AutoDetectRunning(bool running);
+  // A training started (true) or ended (false), for a lasting indicator.
+  void TrainingRunning(bool running);
 
  private:
   // Shows why the plugin cannot run and returns false when it is unavailable.
@@ -146,6 +169,7 @@ class AIPluginManager : public QObject
   void RunServeAutoDetect(const QString& image_path);
   void OnServeAutoDetectFinished(const BatchDetectSummary& summary);
   void OnBatchFinished(const BatchDetectSummary& summary);
+  void OnTrainingFinished(const TrainingRun::Result& result);
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
   // Adds the plugin's detections to the canvas. `modal`: messages and the
   // summary in message boxes (the blocking auto-detect); otherwise non-modal
@@ -173,7 +197,9 @@ class AIPluginManager : public QObject
   QString last_failure_;  // Reason of the last failed image.
   // OnPluginConfigChanged() came while a batch ran: applied when it finishes.
   bool plugin_config_changed_ = false;
-  QProcess* training_process_;
+  TrainingRun* training_;
+  QString training_project_;  // Project directory of the running training.
+  QuestionHandler question_handler_;
 };
 
 #endif  // AIPLUGINMANAGER_H

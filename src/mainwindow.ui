@@ -116,6 +116,7 @@
     <addaction name="actionBatchDetect"/>
     <addaction name="separator"/>
     <addaction name="actionTrainModel"/>
+    <addaction name="actionStopTraining"/>
     <addaction name="separator"/>
     <widget class="QMenu" name="menuReview">
      <property name="title">
@@ -435,6 +436,17 @@
    </property>
    <property name="toolTip">
     <string>Train Model - Train AI model with current annotations</string>
+   </property>
+  </action>
+  <action name="actionStopTraining">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Stop Training...</string>
+   </property>
+   <property name="toolTip">
+    <string>Stop Training - Stop the training that runs in the background</string>
    </property>
   </action>
   <action name="actionConfigurePlugin">
