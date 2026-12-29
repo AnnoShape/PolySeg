@@ -109,7 +109,7 @@ class PythonEnvironmentManager : public QObject
   /**
    * @brief Check if a project has a virtual environment
    * @param project_dir Project directory path
-   * @return true if .venv exists and appears valid
+   * @return true if .venv has an interpreter and pip
    */
   static bool HasProjectVenv(const QString& project_dir);
 
@@ -122,7 +122,8 @@ class PythonEnvironmentManager : public QObject
    * @brief Create the virtual environment of a project (GetVenvPath) with `python -m venv`
    * @param python Interpreter that creates it; empty: the detected one, else python3
    *
-   * Emits venvCreationProgress and venvCreationFinished. An existing environment is kept.
+   * Emits venvCreationProgress and venvCreationFinished. An existing environment is kept;
+   * one this call created is removed again when the creation fails.
    */
   void CreateProjectVenv(const QString& project_dir, const QString& python = QString());
 
@@ -230,6 +231,11 @@ class PythonEnvironmentManager : public QObject
   void StartOperation(OperationType operation, const QString& program, const QStringList& args);
   void RunPip(const QStringList& pip_args, const QString& venv_path);
   void OnProcessOutput();
+  // Emits the complete lines of `text` as progress of the running operation; an unfinished
+  // last line is kept in `partial_line`, or emitted too once the process has ended.
+  void EmitProgressLines(const QString& text, QString* partial_line, bool process_ended);
+  // VenvCreation: removes the environment unless it was there before the operation.
+  void RemoveIncompleteVenv();
   void OnProcessFinished(int exit_code, QProcess::ExitStatus exit_status);
   void OnProcessFailedToStart();
   // Ends the running operation: emits its finished signal.
@@ -243,9 +249,11 @@ class PythonEnvironmentManager : public QObject
   QProcess* current_process_;
   OperationType current_operation_;
   QString current_venv_path_;
-  bool venv_existed_ = false;      // VenvCreation: the directory was there before
-  QString stdout_text_;            // Output of the running operation
+  bool venv_existed_ = false;  // VenvCreation: the directory was there before
+  QString stdout_text_;        // Output of the running operation
   QString stderr_text_;
+  QString stdout_partial_line_;  // Output after the last newline, not yet emitted
+  QString stderr_partial_line_;
 };
 
 #endif  // PYTHONENVIRONMENTMANAGER_H

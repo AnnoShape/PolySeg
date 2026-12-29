@@ -7,6 +7,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -98,6 +99,58 @@ TEST_F(PythonEnvironmentManagerTest, VenvFailureReportsStderr)
   EXPECT_TRUE(venv_->error.contains("ensurepip")) << venv_->error.toStdString();
 }
 
+TEST_F(PythonEnvironmentManagerTest, FailedVenvIsRemovedAndRetryRecreatesIt)
+{
+  // ensurepip fails after bin/python3 exists (Ubuntu without python3-venv).
+  QFile marker(project_.filePath("venv-fails"));
+  ASSERT_TRUE(marker.open(QIODevice::WriteOnly));
+  marker.close();
+  manager_.CreateProjectVenv(project_.path(), FAKE_PYTHON);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return venv_.has_value(); }, kTimeoutMs));
+  EXPECT_FALSE(venv_->success);
+  EXPECT_FALSE(QFileInfo::exists(Venv()));
+  EXPECT_FALSE(PythonEnvironmentManager::HasProjectVenv(project_.path()));
+
+  // The next setup creates it instead of reporting "already exists".
+  ASSERT_TRUE(marker.remove());
+  venv_.reset();
+  manager_.CreateProjectVenv(project_.path(), FAKE_PYTHON);
+  EXPECT_TRUE(manager_.IsBusy());
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return venv_.has_value(); }, kTimeoutMs));
+  EXPECT_TRUE(venv_->success) << venv_->error.toStdString();
+  EXPECT_TRUE(PythonEnvironmentManager::HasProjectVenv(project_.path()));
+}
+
+TEST_F(PythonEnvironmentManagerTest, FailedVenvKeepsAnExistingDirectory)
+{
+  ASSERT_TRUE(QDir().mkpath(Venv()));
+  QFile own(QDir(Venv()).filePath("kept.txt"));
+  ASSERT_TRUE(own.open(QIODevice::WriteOnly));
+  own.close();
+  QFile marker(project_.filePath("venv-fails"));
+  ASSERT_TRUE(marker.open(QIODevice::WriteOnly));
+  marker.close();
+
+  manager_.CreateProjectVenv(project_.path(), FAKE_PYTHON);
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return venv_.has_value(); }, kTimeoutMs));
+  EXPECT_FALSE(venv_->success);
+  EXPECT_TRUE(QFile::exists(QDir(Venv()).filePath("kept.txt")));
+}
+
+TEST_F(PythonEnvironmentManagerTest, VenvWithoutPipIsNotAProjectVenv)
+{
+  ASSERT_TRUE(QDir().mkpath(QDir(Venv()).filePath("bin")));
+  QFile python(PythonEnvironmentManager::GetVenvPythonPath(Venv()));
+  ASSERT_TRUE(python.open(QIODevice::WriteOnly));
+  python.close();
+  EXPECT_FALSE(PythonEnvironmentManager::HasProjectVenv(project_.path()));
+
+  QFile pip(PythonEnvironmentManager::GetVenvPipPath(Venv()));
+  ASSERT_TRUE(pip.open(QIODevice::WriteOnly));
+  pip.close();
+  EXPECT_TRUE(PythonEnvironmentManager::HasProjectVenv(project_.path()));
+}
+
 TEST_F(PythonEnvironmentManagerTest, MissingInterpreterFailsToStart)
 {
   manager_.CreateProjectVenv(project_.path(), project_.filePath("no/python3"));
@@ -120,9 +173,21 @@ TEST_F(PythonEnvironmentManagerTest, InstallsRequirementsWithTheVenvPip)
   ASSERT_TRUE(log.open(QIODevice::ReadOnly));
   const QString call = QString::fromUtf8(log.readAll());
   EXPECT_TRUE(call.startsWith("install ")) << call.toStdString();
-  EXPECT_TRUE(call.contains("-r " + project_.filePath("requirements.txt") +
-                            " --no-build-isolation"))
+  EXPECT_TRUE(
+      call.contains("-r " + project_.filePath("requirements.txt") + " --no-build-isolation"))
       << call.toStdString();
+}
+
+TEST_F(PythonEnvironmentManagerTest, ProgressKeepsLinesSplitAcrossChunksWhole)
+{
+  CreateVenv();
+  manager_.InstallRequirements(WriteRequirements("split\n"), Venv());
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return install_.has_value(); }, kTimeoutMs));
+  EXPECT_TRUE(install_->success) << install_->error_message.toStdString();
+  EXPECT_TRUE(progress_.contains("Downloading partial-package.whl"))
+      << progress_.join('|').toStdString();
+  EXPECT_FALSE(progress_.contains("Downloading part"));
+  EXPECT_TRUE(progress_.contains("Last line without newline")) << progress_.join('|').toStdString();
 }
 
 TEST_F(PythonEnvironmentManagerTest, PipFailureReportsStderr)

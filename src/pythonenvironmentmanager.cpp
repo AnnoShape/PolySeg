@@ -175,13 +175,13 @@ QString PythonEnvironmentManager::GetVenvActivateCommand(const QString& venv_pat
 
 bool PythonEnvironmentManager::HasProjectVenv(const QString& project_dir)
 {
-  QString venv_path = GetVenvPath(project_dir);
-  QString python_path = GetVenvPythonPath(venv_path);
-  return QFile::exists(python_path);
+  // pip too: `python -m venv` without ensurepip (Debian/Ubuntu without python3-venv)
+  // leaves an interpreter that cannot install anything.
+  const QString venv_path = GetVenvPath(project_dir);
+  return QFile::exists(GetVenvPythonPath(venv_path)) && QFile::exists(GetVenvPipPath(venv_path));
 }
 
-void PythonEnvironmentManager::CreateProjectVenv(const QString& project_dir,
-                                                 const QString& python)
+void PythonEnvironmentManager::CreateProjectVenv(const QString& project_dir, const QString& python)
 {
   const QString venv_path = GetVenvPath(project_dir);
   if (HasProjectVenv(project_dir) && !IsBusy())
@@ -230,9 +230,9 @@ void PythonEnvironmentManager::InstallPackages(const QStringList& packages,
 void PythonEnvironmentManager::RunPip(const QStringList& pip_args, const QString& venv_path)
 {
   // pip as a module of the environment's interpreter: no dependency on the pip script.
-  const QStringList args = QStringList{"-m", "pip", "install", "--disable-pip-version-check",
-                                       "--progress-bar", "off"} +
-                           pip_args;
+  const QStringList args =
+      QStringList{"-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", "off"} +
+      pip_args;
   if (RejectIfBusy(OperationType::Installation))
   {
     return;
@@ -241,8 +241,7 @@ void PythonEnvironmentManager::RunPip(const QStringList& pip_args, const QString
   StartOperation(OperationType::Installation, GetVenvPythonPath(venv_path), args);
 }
 
-void PythonEnvironmentManager::VerifyImports(const QStringList& modules,
-                                             const QString& venv_path)
+void PythonEnvironmentManager::VerifyImports(const QStringList& modules, const QString& venv_path)
 {
   if (RejectIfBusy(OperationType::Verification))
   {
@@ -259,16 +258,26 @@ void PythonEnvironmentManager::Cancel()
     // No finished signal: the caller stopped the operation itself.
     current_process_->disconnect(this);
     current_process_->kill();
-    current_process_->waitForFinished(5000);
+    // SIGKILL ends it at once; the short wait only reaps it, so that the environment below
+    // is removed after the process that writes it is gone.
+    current_process_->waitForFinished(1000);
     current_process_->deleteLater();
     current_process_ = nullptr;
   }
-  if (current_operation_ == OperationType::VenvCreation && !venv_existed_)
+  if (current_operation_ == OperationType::VenvCreation)
   {
-    // A half-created environment (python without pip) would look valid next time.
-    QDir(current_venv_path_).removeRecursively();
+    RemoveIncompleteVenv();
   }
   current_operation_ = OperationType::None;
+}
+
+void PythonEnvironmentManager::RemoveIncompleteVenv()
+{
+  if (!venv_existed_)
+  {
+    // A half-created environment (python without pip) would be kept by the next setup.
+    QDir(current_venv_path_).removeRecursively();
+  }
 }
 
 bool PythonEnvironmentManager::IsBusy() const
@@ -325,6 +334,8 @@ void PythonEnvironmentManager::StartOperation(OperationType operation, const QSt
   current_operation_ = operation;
   stdout_text_.clear();
   stderr_text_.clear();
+  stdout_partial_line_.clear();
+  stderr_partial_line_.clear();
   current_process_ = new QProcess(this);
   connect(current_process_, &QProcess::readyReadStandardOutput, this,
           &PythonEnvironmentManager::OnProcessOutput);
@@ -356,18 +367,30 @@ void PythonEnvironmentManager::OnProcessOutput()
   stdout_text_ = (stdout_text_ + out).right(kMaxKept);
   stderr_text_ = (stderr_text_ + err).right(kMaxKept);
 
-  for (const QString& text : {out, err})
+  EmitProgressLines(out, &stdout_partial_line_, false);
+  EmitProgressLines(err, &stderr_partial_line_, false);
+}
+
+void PythonEnvironmentManager::EmitProgressLines(const QString& text, QString* partial_line,
+                                                 bool process_ended)
+{
+  // A chunk can end inside a line: its start waits in `partial_line` for the rest.
+  QStringList lines = (*partial_line + text).split('\n');
+  *partial_line = process_ended ? QString() : lines.takeLast();
+  for (const QString& line : lines)
   {
-    for (const QString& line : text.split('\n', Qt::SkipEmptyParts))
+    const QString message = line.trimmed();
+    if (message.isEmpty())
     {
-      if (current_operation_ == OperationType::VenvCreation)
-      {
-        emit venvCreationProgress(line.trimmed());
-      }
-      else if (current_operation_ == OperationType::Installation)
-      {
-        emit installationProgress(line.trimmed(), -1);
-      }
+      continue;
+    }
+    if (current_operation_ == OperationType::VenvCreation)
+    {
+      emit venvCreationProgress(message);
+    }
+    else if (current_operation_ == OperationType::Installation)
+    {
+      emit installationProgress(message, -1);
     }
   }
 }
@@ -375,6 +398,8 @@ void PythonEnvironmentManager::OnProcessOutput()
 void PythonEnvironmentManager::OnProcessFinished(int exit_code, QProcess::ExitStatus exit_status)
 {
   OnProcessOutput();
+  EmitProgressLines(QString(), &stdout_partial_line_, true);
+  EmitProgressLines(QString(), &stderr_partial_line_, true);
   const bool success = exit_status == QProcess::NormalExit && exit_code == 0;
   QString error;
   if (!success)
@@ -414,13 +439,18 @@ void PythonEnvironmentManager::FinishOperation(bool success, const QString& erro
       const QString python = GetVenvPythonPath(current_venv_path_);
       if (success && !QFile::exists(python))
       {
+        RemoveIncompleteVenv();
         emit venvCreationFinished(false, QString(),
                                   QString("The environment has no interpreter %1").arg(python));
       }
       else
       {
-        emit venvCreationFinished(success, success ? current_venv_path_ : QString(),
-                                  error_message);
+        if (!success)
+        {
+          // E.g. ensurepip missing: bin/python3 exists, pip does not.
+          RemoveIncompleteVenv();
+        }
+        emit venvCreationFinished(success, success ? current_venv_path_ : QString(), error_message);
       }
       break;
     }
