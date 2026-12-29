@@ -264,9 +264,48 @@ TEST_F(PluginServeSessionTest, FailureQuotesLastStderrLinesAfterOverlongLine)
   const QString tail = reason.section("Plugin stderr (last lines):\n", 1);
   EXPECT_EQ(tail.split('\n').size(), 20) << tail.toStdString();
   EXPECT_TRUE(probe_->log_lines.contains("fake plugin: real cause"));
+  EXPECT_TRUE(probe_->log_lines.contains("fake plugin: unfinished"));
   // 100 KiB in parts of 64 KiB
   EXPECT_TRUE(probe_->log_lines.contains(QString(64 * 1024, 'x')));
   EXPECT_TRUE(probe_->log_lines.contains(QString(36 * 1024, 'x')));
+}
+
+TEST_F(PluginServeSessionTest, BlankStderrLinesDoNotPushOutCause)
+{
+  session_->Start(FakeStart("blank_stderr_exit"));
+  ASSERT_TRUE(WaitForFailure());
+
+  EXPECT_TRUE(probe_->failures[0].endsWith("fake plugin: real cause"))
+      << probe_->failures[0].toStdString();
+  EXPECT_FALSE(probe_->log_lines.contains(QString()));
+}
+
+// The unfinished last stderr line is logged too, and a LogLine slot restarting the session
+// voids the failure being reported: the new plugin is neither killed nor charged with it.
+TEST_F(PluginServeSessionTest, RestartFromLogLineDuringFailureKeepsNewPlugin)
+{
+  bool restarted = false;
+  QObject::connect(session_.get(), &IPluginServeSession::LogLine,
+                   [this, &restarted](const QString& line)
+                   {
+                     if (line == "fake plugin: unfinished" && !restarted)
+                     {
+                       restarted = true;
+                       session_->Start(FakeStart("ok"));
+                     }
+                   });
+  session_->Start(FakeStart("noisy_exit"));
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return probe_->ready_count > 0; }, kWaitLimitMs));
+
+  EXPECT_TRUE(restarted);
+  EXPECT_TRUE(probe_->failures.isEmpty()) << probe_->failures.join('|').toStdString();
+  EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
+
+  // A later failure quotes only the new plugin's stderr
+  session_->Start(FakeStart("exit_before_ready"));
+  ASSERT_TRUE(WaitForFailure());
+  EXPECT_FALSE(probe_->failures[0].contains("noise")) << probe_->failures[0].toStdString();
+  EXPECT_FALSE(probe_->failures[0].contains("unfinished")) << probe_->failures[0].toStdString();
 }
 
 TEST_F(PluginServeSessionTest, FailsWhenProgramCannotStart)

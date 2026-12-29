@@ -184,6 +184,10 @@ void QProcessPluginServeSession::ReadStderr()
       bytes = stderr_lines_.TakeOverlongPart();
     }
     const QString line = QString::fromUtf8(bytes).trimmed();
+    if (line.isEmpty())
+    {
+      continue;  // Blank lines (or a lone CR) would push the cause out of the tail
+    }
     AppendToStderrTail(line);
     emit LogLine(line);
   }
@@ -321,13 +325,25 @@ void QProcessPluginServeSession::OnTimeout()
 
 void QProcessPluginServeSession::Fail(const QString& reason)
 {
+  // A LogLine slot may stop or restart the session (or delete it): then this failure is void
+  const QPointer<QProcessPluginServeSession> alive(this);
+  const QProcess* const failing = process_;
   ReadStderr();
-  QString message = reason;
+  if (!alive || process_ != failing)
+  {
+    return;
+  }
   const QString unfinished = QString::fromUtf8(stderr_lines_.TakeRemainder()).trimmed();
   if (!unfinished.isEmpty())
   {
     AppendToStderrTail(unfinished);
+    emit LogLine(unfinished);
+    if (!alive || process_ != failing)
+    {
+      return;
+    }
   }
+  QString message = reason;
   if (!stderr_tail_.isEmpty())
   {
     message += "\n\nPlugin stderr (last lines):\n" + stderr_tail_.join('\n');
