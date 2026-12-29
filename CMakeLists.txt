@@ -105,6 +105,7 @@ set(POLYSEG_SOURCES
     src/classlookup.cpp
     src/imagelistmodel.cpp
     src/imageresume.cpp
+    src/imagelistdock.cpp
     src/pluginwizard.cpp
     src/builtinplugins.cpp
     src/plugincommand.cpp
@@ -169,6 +170,7 @@ set(POLYSEG_HEADERS
     src/classlookup.h
     src/imagelistmodel.h
     src/imageresume.h
+    src/imagelistdock.h
     src/pluginwizard.h
     src/builtinplugins.h
     src/plugincommand.h

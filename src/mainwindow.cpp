@@ -57,8 +57,11 @@
 #include "edgeassistdialogs.h"
 #include "filestamp.h"
 #include "imageextensions.h"
+#include "imagelistdock.h"
+#include "imagelistmodel.h"
 #include "imagenavigator.h"
 #include "imageremoval.h"
+#include "imageresume.h"
 #include "importedimagename.h"
 #include "labelstore.h"
 #include "logger.h"
@@ -299,6 +302,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   // eventFilter). The scroll area must never take focus, otherwise it scrolls on arrow keys.
   ui->scrollArea->setFocusPolicy(Qt::NoFocus);
   qApp->installEventFilter(this);
+
+  SetupImageListDock();
 
   // Load keyboard shortcuts
   LoadShortcuts();
@@ -949,6 +954,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   }
   const bool label_written = labels.WriteLabelText(current_image_path_, text, kind, &error);
   label_edits_unsaved_ = !label_written;
+  image_list_model_->RefreshImage(current_image_path_);
   if (label_written)
   {
     label_stamp_ = FileStamp::Capture(labels.LabelPath(current_image_path_));
@@ -1146,6 +1152,7 @@ void MainWindow::LoadImageAtIndex(int index)
         kSaveErrorTimeoutMs);
   }
 
+  OnImageShown();
   ui->label->setFocus();
 }
 
@@ -1215,6 +1222,75 @@ void MainWindow::LastImage()
 {
   if (!BeginImageNavigation()) return;
   LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Last());
+}
+
+void MainWindow::NavigateToImage(int index)
+{
+  if (index != current_image_index_ && BeginImageNavigation())
+    LoadImageAtIndex(index);
+  // The row the user activated is already selected in the list: when no other image is shown
+  // (same image, refused or failed load) the list must mark the shown image again.
+  image_list_dock_->SetCurrentImage(current_image_index_);
+}
+
+void MainWindow::GoToImage()
+{
+  if (image_list_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+  bool ok = false;
+  const QString input = QInputDialog::getText(
+      this, "Go to Image", QString("Image number (1-%1) or file name:").arg(image_list_.size()),
+      QLineEdit::Normal, QString(), &ok);
+  if (!ok || input.trimmed().isEmpty())
+    return;
+  if (!GoToImageInput(input))
+  {
+    QMessageBox::information(this, "Go to Image", "No image matches \"" + input.trimmed() + "\".");
+  }
+}
+
+bool MainWindow::GoToImageInput(const QString& input)
+{
+  const int index = ImageNavigator(image_list_, current_image_index_).Find(input);
+  if (index == ImageNavigator::kNone)
+    return false;
+  NavigateToImage(index);
+  return true;
+}
+
+void MainWindow::SetupImageListDock()
+{
+  // States come from the label files of the open project; the model caches them
+  image_list_model_ = new ImageListModel(
+      [this](const QString& image) { return ImageStateFromLabels(Labels(), image); }, this);
+  image_list_dock_ = new ImageListDock(image_list_model_, this);
+  addDockWidget(Qt::LeftDockWidgetArea, image_list_dock_);
+  connect(image_list_dock_, &ImageListDock::ImageActivated, this, &MainWindow::NavigateToImage);
+
+  go_to_image_action_ = new QAction("Go to Image...", this);
+  go_to_image_action_->setObjectName("actionGoToImage");
+  connect(go_to_image_action_, &QAction::triggered, this, &MainWindow::GoToImage);
+  ui->menuView->insertAction(ui->actionProjectStatistics, go_to_image_action_);
+  ui->menuView->insertAction(ui->actionProjectStatistics, image_list_dock_->toggleViewAction());
+  ui->menuView->insertSeparator(ui->actionProjectStatistics);
+
+  // Batch detection writes .meta files for many images; a single detection for the shown one
+  connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, image_list_model_,
+          &ImageListModel::RefreshAll);
+  connect(ai_plugin_manager_, &AIPluginManager::DetectionComplete, this,
+          [this]() { image_list_model_->RefreshImage(current_image_path_); });
+}
+
+void MainWindow::OnImageShown()
+{
+  image_list_dock_->SetCurrentImage(current_image_index_);
+  if (project_file_path_.isEmpty())
+    return;
+  QSettings settings("PolySeg", "PolySeg");
+  imageresume::Store(settings, project_file_path_, image_list_[current_image_index_]);
 }
 
 void MainWindow::UpdateWindowTitle()
@@ -1591,6 +1667,9 @@ void MainWindow::ScanProjectImages()
   // Update AI plugin manager with project info
   ai_plugin_manager_->SetProjectDirectory(project_directory_);
   ai_plugin_manager_->SetImageList(&image_list_);
+
+  image_list_model_->SetImages(image_list_);
+  image_list_dock_->SetCurrentImage(current_image_index_);
 }
 
 void MainWindow::ReplaceImageMissingFromList()
@@ -1623,6 +1702,7 @@ void MainWindow::ClearShownImage()
   }
   current_image_path_.clear();
   current_image_index_ = -1;
+  image_list_dock_->SetCurrentImage(-1);
   ui->label->update();
 }
 
@@ -1901,6 +1981,7 @@ void MainWindow::ApproveCurrentAnnotations()
   // an empty label file (reviewed, no objects). The save reports its errors.
   if (!SaveCurrentImageLabels(LabelStore::SaveKind::kExplicit)) return;
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
+  image_list_model_->RefreshImage(current_image_path_);
   statusBar()->showMessage("Annotations approved and saved!", 3000);
   NextUnreviewedImage();
 }
@@ -1949,6 +2030,7 @@ void MainWindow::RejectCurrentAnnotations()
     return;
   }
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
+  image_list_model_->RefreshImage(current_image_path_);
   statusBar()->showMessage("AI detections rejected. Canvas cleared.", 3000);
   NextUnreviewedImage();
 }
@@ -2844,6 +2926,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Previous Image"] = ui->actionPreviousImage;
   action_map["First Image"] = ui->actionFirstImage;
   action_map["Last Image"] = ui->actionLastImage;
+  action_map["Go to Image"] = go_to_image_action_;
   action_map["Next Unlabeled"] = ui->actionNextUnlabeled;
   action_map["Previous Unlabeled"] = ui->actionPreviousUnlabeled;
   action_map["Auto Detect"] = ui->actionAutoDetect;
@@ -3044,10 +3127,11 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   ScanProjectImages();
   UpdateWindowTitle();
 
-  // Load first image if available
+  // Resume at the image shown last in this project (the first one if it is gone)
   if (!image_list_.isEmpty())
   {
-    LoadImageAtIndex(0);
+    LoadImageAtIndex(
+        imageresume::Restore(QSettings("PolySeg", "PolySeg"), project_file, image_list_));
   }
 }
 

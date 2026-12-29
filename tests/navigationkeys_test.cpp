@@ -1,12 +1,14 @@
+#include "navigationkeys.h"
+
 #include <gtest/gtest.h>
 
 #include <QComboBox>
+#include <QDockWidget>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMainWindow>
 #include <QWidget>
-
-#include "navigationkeys.h"
 
 TEST(NavigationKeysTest, TextAndListWidgetsKeepTheirKeys)
 {
@@ -30,4 +32,23 @@ TEST(NavigationKeysTest, WidgetsOutsideTheWindowAreIgnored)
   auto* label = new QLabel(&other);
   EXPECT_EQ(RouteNavigationKey(label, &window), NavigationKeyRoute::kIgnore);
   EXPECT_EQ(RouteNavigationKey(nullptr, &window), NavigationKeyRoute::kIgnore);
+}
+
+TEST(NavigationKeysTest, FloatingDockBelongsToItsMainWindow)
+{
+  QMainWindow window;
+  auto* dock = new QDockWidget(&window);
+  window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+  auto* content = new QWidget();
+  auto* list = new QListWidget(content);
+  auto* label = new QLabel(content);
+  dock->setWidget(content);
+
+  dock->setFloating(true);
+  ASSERT_TRUE(dock->isWindow());
+  EXPECT_EQ(RouteNavigationKey(list, &window), NavigationKeyRoute::kWidget);
+  EXPECT_EQ(RouteNavigationKey(label, &window), NavigationKeyRoute::kNavigate);
+
+  QMainWindow other;
+  EXPECT_EQ(RouteNavigationKey(list, &other), NavigationKeyRoute::kIgnore);
 }
