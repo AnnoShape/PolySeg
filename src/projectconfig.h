@@ -23,6 +23,9 @@ struct ProjectClass
   QString description;
   // Example images, relative to the project directory (guidelines/class_<id>/...).
   QStringList example_images;
+  // Keys of the class entry this version does not know (a newer PolySeg or
+  // another tool wrote them); written back unchanged.
+  QJsonObject unknown_keys;
 
   QJsonObject ToJson() const;
   static ProjectClass FromJson(const QJsonObject& json);
@@ -110,6 +113,7 @@ struct ModelVersion
   QDateTime timestamp;
   int training_images_count;
   QString notes;
+  QJsonObject unknown_keys;  // Keys this version does not know, written back unchanged
 
   ModelVersion();
   QJsonObject ToJson() const;
@@ -129,9 +133,26 @@ enum class AnnotationType
 class ProjectConfig
 {
  public:
+  // Major "version" of the project file format this build writes and fully
+  // understands. A file with a higher major version was written by a newer
+  // PolySeg: it still loads (unknown keys are kept, the version is written back
+  // unchanged), but callers ask the user first (see IsNewerMajorVersion()).
+  static constexpr int kSupportedMajorVersion = 1;
+
   ProjectConfig();
 
-  bool LoadFromFile(const QString& filepath);
+  // Project files a user may mean by `path`: the file itself when it is a
+  // *.polyseg file, or the *.polyseg files directly inside a folder (any name;
+  // "<folder name>.polyseg" first, then by name). Empty when there is none.
+  static QStringList FindProjectFiles(const QString& path);
+  // Major number of a "version" value ("1.0" -> 1, "2" -> 2); 0 when it does
+  // not start with a number.
+  static int MajorVersion(const QString& version);
+
+  // Returns false and leaves the config unchanged when the file cannot be read
+  // or is not a JSON object; `error` then receives a message for the user
+  // (file path, and line, column and offset for invalid JSON).
+  bool LoadFromFile(const QString& filepath, QString* error = nullptr);
   // Writes the project file atomically (see atomicfile.h). Returns false on
   // failure, keeping the previous file; `error` receives the reason.
   bool SaveToFile(const QString& filepath, QString* error = nullptr);
@@ -160,6 +181,8 @@ class ProjectConfig
   void SetAnnotationType(AnnotationType type) { annotation_type_ = type; }
 
   QString GetVersion() const { return version_; }
+  // True when the loaded file was written by a newer major format version.
+  bool IsNewerMajorVersion() const { return MajorVersion(version_) > kSupportedMajorVersion; }
 
   // Project directory management
   QString GetProjectDirectory() const { return project_directory_; }
@@ -298,6 +321,12 @@ class ProjectConfig
 
   // Edge assist parameters (opaque here; owned by EdgeAssistSettings)
   QJsonObject edge_assist_settings_;
+
+  // Keys of the loaded file this version does not know: top level, and per
+  // section object ("plugin", "crop_config", ...). Written back unchanged on
+  // save, so a newer PolySeg or another tool does not lose its data.
+  QJsonObject unknown_keys_;
+  QMap<QString, QJsonObject> unknown_section_keys_;
 
   QJsonObject ToJson() const;
   void FromJson(const QJsonObject& json);

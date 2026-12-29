@@ -60,6 +60,52 @@ int NormalizeTimeoutS(const QJsonValue& value, int default_s)
   return static_cast<int>(std::min(seconds, static_cast<double>(PluginConfig::kMaxTimeoutS)));
 }
 
+// Keys written by ToJson() (also those written only when set) per object. A
+// loaded key that is not listed is kept as unknown and written back unchanged,
+// so a key listed here that a later save omits is really removed.
+const QStringList kProjectKeys = {
+    "version",        "name",         "annotation_type", "modified",           "classes",
+    "plugin",         "statistics",   "crop_config",     "import_path_config", "image_extensions",
+    "export_options", "split_config", "image_splits",    "model_versions",     "edge_assist"};
+const QStringList kClassKeys = {"id", "index", "name", "color", "description", "example_images"};
+const QStringList kModelVersionKeys = {"name", "path", "timestamp", "training_images_count",
+                                       "notes"};
+// Section objects of the project file whose unknown keys are kept.
+const QMap<QString, QStringList> kSectionKeys = {
+    {"plugin",
+     {"enabled", "name", "interpreter", "env_setup", "command", "script_path", "detect_args",
+      "train_args", "serve_args", "startup_timeout_s", "image_timeout_s", "settings", "plugin_id",
+      "architecture", "backbone", "pretrained_model_id", "model_source", "use_project_venv"}},
+    {"statistics", {"total_images", "labeled_images", "total_polygons"}},
+    {"crop_config", {"enabled", "x", "y", "width", "height"}},
+    {"import_path_config", {"base_path", "skip_folders"}},
+    {"export_options", {"format", "precision"}},
+    {"split_config",
+     {"enabled", "target_train_ratio", "target_val_ratio", "target_test_ratio", "hash_salt"}},
+};
+
+// The keys of `json` that are not in `known`.
+QJsonObject UnknownKeys(const QJsonObject& json, const QStringList& known)
+{
+  QJsonObject unknown;
+  for (auto it = json.begin(); it != json.end(); ++it)
+  {
+    if (!known.contains(it.key()))
+      unknown.insert(it.key(), it.value());
+  }
+  return unknown;
+}
+
+// Adds the `unknown` keys to `obj`; a key `obj` already has keeps its value.
+void AddUnknownKeys(QJsonObject* obj, const QJsonObject& unknown)
+{
+  for (auto it = unknown.begin(); it != unknown.end(); ++it)
+  {
+    if (!obj->contains(it.key()))
+      obj->insert(it.key(), it.value());
+  }
+}
+
 }  // namespace
 
 PluginConfig::PluginConfig()
@@ -318,6 +364,7 @@ QJsonObject ModelVersion::ToJson() const
   obj["timestamp"] = timestamp.toString(Qt::ISODate);
   obj["training_images_count"] = training_images_count;
   obj["notes"] = notes;
+  AddUnknownKeys(&obj, unknown_keys);
   return obj;
 }
 
@@ -329,6 +376,7 @@ ModelVersion ModelVersion::FromJson(const QJsonObject& json)
   mv.timestamp = QDateTime::fromString(json["timestamp"].toString(), Qt::ISODate);
   mv.training_images_count = json["training_images_count"].toInt(0);
   mv.notes = json["notes"].toString();
+  mv.unknown_keys = UnknownKeys(json, kModelVersionKeys);
   return mv;
 }
 
@@ -343,6 +391,7 @@ QJsonObject ProjectClass::ToJson() const
     obj["description"] = description;
   if (!example_images.isEmpty())
     obj["example_images"] = QJsonArray::fromStringList(example_images);
+  AddUnknownKeys(&obj, unknown_keys);
   return obj;
 }
 
@@ -359,6 +408,7 @@ ProjectClass ProjectClass::FromJson(const QJsonObject& json)
     if (image.isString())
       pc.example_images.append(image.toString());
   }
+  pc.unknown_keys = UnknownKeys(json, kClassKeys);
   return pc;
 }
 
@@ -380,23 +430,82 @@ void ProjectConfig::SetImageExtensions(const QStringList& extensions)
   image_extensions_ = imageextensions::Parse(extensions.join(','));
 }
 
-bool ProjectConfig::LoadFromFile(const QString& filepath)
+QStringList ProjectConfig::FindProjectFiles(const QString& path)
 {
+  const QFileInfo info(path);
+  if (info.isFile())
+  {
+    if (info.suffix().compare("polyseg", Qt::CaseInsensitive) == 0)
+      return {path};
+    return {};
+  }
+  if (!info.isDir())
+    return {};
+
+  const QDir dir(path);
+  QStringList files;
+  const QString conventional = dir.dirName() + ".polyseg";
+  for (const QString& name : dir.entryList({"*.polyseg"}, QDir::Files, QDir::Name))
+  {
+    if (name == conventional)
+      files.prepend(dir.filePath(name));
+    else
+      files.append(dir.filePath(name));
+  }
+  return files;
+}
+
+int ProjectConfig::MajorVersion(const QString& version)
+{
+  bool ok = false;
+  const int major = version.trimmed().section('.', 0, 0).toInt(&ok);
+  return (ok && major > 0) ? major : 0;
+}
+
+bool ProjectConfig::LoadFromFile(const QString& filepath, QString* error)
+{
+  const QString shown_path = QDir::toNativeSeparators(filepath);
+  const auto fail = [&](const QString& reason)
+  {
+    spdlog::error("Cannot load project: {}", reason.toStdString());
+    if (error != nullptr)
+      *error = reason;
+    return false;
+  };
+
   QFile file(filepath);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
   {
-    spdlog::error("Failed to open project file: {}", filepath.toStdString());
-    return false;
+    return fail(QString("Cannot open %1: %2").arg(shown_path, file.errorString()));
   }
 
-  QByteArray data = file.readAll();
+  const QByteArray data = file.readAll();
   file.close();
-
-  QJsonDocument doc = QJsonDocument::fromJson(data);
-  if (doc.isNull() || !doc.isObject())
+  if (data.trimmed().isEmpty())
   {
-    spdlog::error("Invalid JSON in project file");
-    return false;
+    return fail(QString("%1 is empty.").arg(shown_path));
+  }
+
+  QJsonParseError parse_error;
+  const QJsonDocument doc = QJsonDocument::fromJson(data, &parse_error);
+  if (parse_error.error != QJsonParseError::NoError)
+  {
+    // Line and column of the offset (bytes, counted from 1) for a text editor.
+    const int offset = parse_error.offset;
+    const QByteArray before = data.left(offset);
+    const int line = static_cast<int>(before.count('\n')) + 1;
+    const int column = offset - static_cast<int>(before.lastIndexOf('\n') + 1) + 1;
+    return fail(QString("Invalid JSON in %1 at line %2, column %3 (offset %4): %5")
+                    .arg(shown_path)
+                    .arg(line)
+                    .arg(column)
+                    .arg(offset)
+                    .arg(parse_error.errorString()));
+  }
+  if (!doc.isObject())
+  {
+    return fail(QString("%1 is not a PolySeg project file: its JSON root is not an object.")
+                    .arg(shown_path));
   }
 
   FromJson(doc.object());
@@ -619,7 +728,16 @@ QJsonObject ProjectConfig::ToJson() const
 
   // Edge assist parameters (only when set, so older project files keep their content)
   if (!edge_assist_settings_.isEmpty()) obj["edge_assist"] = edge_assist_settings_;
-  
+
+  // Keys of the loaded file this version does not know, written back unchanged.
+  for (auto it = unknown_section_keys_.begin(); it != unknown_section_keys_.end(); ++it)
+  {
+    QJsonObject section = obj[it.key()].toObject();
+    AddUnknownKeys(&section, it.value());
+    obj[it.key()] = section;
+  }
+  AddUnknownKeys(&obj, unknown_keys_);
+
   spdlog::info("ToJson: Serializing {} model versions", model_versions_.size());
 
   return obj;
@@ -627,7 +745,9 @@ QJsonObject ProjectConfig::ToJson() const
 
 void ProjectConfig::FromJson(const QJsonObject& json)
 {
-  version_ = json["version"].toString("1.0");
+  // A numeric version (2 instead of "2.0") still counts for the major version check.
+  const QJsonValue version = json["version"];
+  version_ = version.isDouble() ? QString::number(version.toDouble()) : version.toString("1.0");
   project_name_ = json["name"].toString("Untitled Project");
 
   QString anno_type = json["annotation_type"].toString("polygon");
@@ -711,6 +831,15 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   
   // Edge assist parameters (absent in older projects)
   edge_assist_settings_ = json["edge_assist"].toObject();
+
+  unknown_keys_ = UnknownKeys(json, kProjectKeys);
+  unknown_section_keys_.clear();
+  for (auto it = kSectionKeys.begin(); it != kSectionKeys.end(); ++it)
+  {
+    const QJsonObject unknown = UnknownKeys(json[it.key()].toObject(), it.value());
+    if (!unknown.isEmpty())
+      unknown_section_keys_.insert(it.key(), unknown);
+  }
 
   spdlog::info("FromJson: Loaded {} model versions", model_versions_.size());
   spdlog::info("Loaded project: {} with {} classes", project_name_.toStdString(),

@@ -384,13 +384,17 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsE
 // Project file (.polyseg) load/save contract (PS-024).
 //
 // Decisions documented by these tests:
-// - Unknown keys are dropped on save: ProjectConfig serializes only the fields
-//   it knows, at the top level and inside every section. The exception is
-//   plugin "settings", a free-form string map that keeps every key.
+// - Unknown keys are kept on save (PS-907): keys this version does not know,
+//   at the top level, inside every section object and inside class and model
+//   version entries, are written back unchanged. Plugin "settings" is a
+//   free-form string map that keeps every key anyway.
+// - "version" is written back as loaded. A newer major version still loads;
+//   IsNewerMajorVersion() lets the caller ask the user first.
 // - "modified" is written on every save and ignored on load.
 // - Model version timestamps are stored with second precision.
 // - A file that cannot be opened or is not a JSON object makes LoadFromFile
-//   return false and leaves the config unchanged. Any JSON object loads:
+//   return false, leaves the config unchanged and reports the reason (path,
+//   and line, column and offset for invalid JSON). Any JSON object loads:
 //   missing keys and values of the wrong type fall back to the defaults.
 // - Plugin "interpreter" (PS-004) replaces the legacy "env_setup" shell
 //   snippet. On load, "source X/bin/activate" (or ". X/bin/activate") becomes
@@ -692,7 +696,7 @@ TEST_F(ProjectConfigTest, PolygonAnnotationTypeIsSavedAsPolygon)
   EXPECT_EQ(ReadJsonObject(path)["annotation_type"].toString(), "polygon");
 }
 
-TEST_F(ProjectConfigTest, UnknownKeysAreDroppedOnSaveExceptPluginSettings)
+TEST_F(ProjectConfigTest, UnknownKeysAreKeptOnSave)
 {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
@@ -700,23 +704,180 @@ TEST_F(ProjectConfigTest, UnknownKeysAreDroppedOnSaveExceptPluginSettings)
   const QString out = dir.filePath("out.polyseg");
   WriteBytes(in, R"({
     "name": "With extras",
-    "future_feature": {"a": 1},
+    "future_feature": {"a": [1, 2]},
     "crop_config": {"enabled": true, "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 90},
+    "statistics": {"total_images": 5, "reviewed_images": 3},
+    "split_config": {"enabled": true, "hash_salt": "s", "strategy": "stratified"},
     "classes": [{"id": 0, "index": 0, "name": "leg", "color": "#112233", "alias": "l"}],
+    "model_versions": [{"name": "m", "path": "models/m.pt", "metrics": {"map": 0.5}}],
     "plugin": {"enabled": true, "settings": {"custom_flag": "on"}, "gpu": 1}
   })");
 
   ProjectConfig config;
   ASSERT_TRUE(config.LoadFromFile(in));
+  // Edits of known fields are saved next to the kept keys.
+  config.GetCropConfig().height = 40;
+  config.UpdateClass(0, "foot", QColor("#445566"));
   ASSERT_TRUE(config.SaveToFile(out));
 
   const QJsonObject json = ReadJsonObject(out);
-  EXPECT_FALSE(json.contains("future_feature"));
-  EXPECT_FALSE(json["crop_config"].toObject().contains("rotation"));
-  EXPECT_FALSE(json["classes"].toArray().at(0).toObject().contains("alias"));
-  EXPECT_FALSE(json["plugin"].toObject().contains("gpu"));
+  EXPECT_EQ(json["future_feature"].toObject(), (QJsonObject{{"a", QJsonArray{1, 2}}}));
+  EXPECT_EQ(json["crop_config"].toObject()["rotation"].toInt(), 90);
+  EXPECT_EQ(json["crop_config"].toObject()["height"].toInt(), 40);
+  EXPECT_EQ(json["statistics"].toObject()["reviewed_images"].toInt(), 3);
+  EXPECT_EQ(json["split_config"].toObject()["strategy"].toString(), "stratified");
+  const QJsonObject cls = json["classes"].toArray().at(0).toObject();
+  EXPECT_EQ(cls["alias"].toString(), "l");
+  EXPECT_EQ(cls["name"].toString(), "foot");
+  EXPECT_EQ(json["model_versions"].toArray().at(0).toObject()["metrics"].toObject()["map"], 0.5);
+  EXPECT_EQ(json["plugin"].toObject()["gpu"].toInt(), 1);
   EXPECT_EQ(json["plugin"].toObject()["settings"].toObject()["custom_flag"].toString(), "on");
-  EXPECT_EQ(json["crop_config"].toObject()["height"].toInt(), 4);
+
+  // A second round trip writes the same document.
+  ProjectConfig reloaded;
+  ASSERT_TRUE(reloaded.LoadFromFile(out));
+  const QString again = dir.filePath("again.polyseg");
+  ASSERT_TRUE(reloaded.SaveToFile(again));
+  EXPECT_EQ(WithoutModified(ReadJsonObject(again)), WithoutModified(json));
+}
+
+// Keys this version writes only when set are known keys: clearing the value
+// removes them, they do not come back as "unknown" keys of the loaded file.
+TEST_F(ProjectConfigTest, ClearedOptionalKeysAreNotWrittenBack)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString in = dir.filePath("in.polyseg");
+  const QString out = dir.filePath("out.polyseg");
+  WriteBytes(in, R"({
+    "edge_assist": {"radius": 3},
+    "image_extensions": ["png"],
+    "classes": [{"id": 0, "name": "leg", "color": "#112233", "description": "Lower limb"}],
+    "plugin": {"serve_args": "serve", "startup_timeout_s": 300}
+  })");
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(in));
+  config.SetEdgeAssistSettings({});
+  config.SetImageExtensions({});
+  config.GetPluginConfig().serve_args.clear();
+  config.GetPluginConfig().startup_timeout_s = PluginConfig().startup_timeout_s;
+  ProjectClass* cls = config.GetClass(0);
+  ASSERT_NE(cls, nullptr);
+  cls->description.clear();
+  ASSERT_TRUE(config.SaveToFile(out));
+
+  const QJsonObject json = ReadJsonObject(out);
+  EXPECT_FALSE(json.contains("edge_assist"));
+  EXPECT_FALSE(json.contains("image_extensions"));
+  EXPECT_FALSE(json["plugin"].toObject().contains("serve_args"));
+  EXPECT_FALSE(json["plugin"].toObject().contains("startup_timeout_s"));
+  EXPECT_FALSE(json["classes"].toArray().at(0).toObject().contains("description"));
+}
+
+TEST_F(ProjectConfigTest, MajorVersionParsesLeadingNumber)
+{
+  EXPECT_EQ(ProjectConfig::MajorVersion("1.0"), 1);
+  EXPECT_EQ(ProjectConfig::MajorVersion("2"), 2);
+  EXPECT_EQ(ProjectConfig::MajorVersion(" 10.4.1 "), 10);
+  EXPECT_EQ(ProjectConfig::MajorVersion(""), 0);
+  EXPECT_EQ(ProjectConfig::MajorVersion("v2"), 0);
+  EXPECT_EQ(ProjectConfig::MajorVersion("-1"), 0);
+}
+
+// A project of a newer major version loads, is flagged, and keeps its version
+// and its unknown keys on save: never silently downgraded to this version.
+TEST_F(ProjectConfigTest, NewerMajorVersionIsFlaggedAndNotDowngraded)
+{
+  ProjectConfig current;
+  ASSERT_TRUE(LoadFromBytes(&current, R"({"version": "1.7"})"));
+  EXPECT_FALSE(current.IsNewerMajorVersion());
+  ProjectConfig missing;
+  ASSERT_TRUE(LoadFromBytes(&missing, "{}"));
+  EXPECT_FALSE(missing.IsNewerMajorVersion());
+  EXPECT_FALSE(ProjectConfig().IsNewerMajorVersion());
+
+  ProjectConfig numeric;
+  ASSERT_TRUE(LoadFromBytes(&numeric, R"({"version": 2})"));
+  EXPECT_TRUE(numeric.IsNewerMajorVersion());
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("newer.polyseg");
+  WriteBytes(path, R"({"version": "2.1", "name": "Future", "layers": [{"id": 1}]})");
+  ProjectConfig newer;
+  ASSERT_TRUE(newer.LoadFromFile(path));
+  EXPECT_TRUE(newer.IsNewerMajorVersion());
+  EXPECT_EQ(newer.GetVersion(), "2.1");
+  ASSERT_TRUE(newer.SaveToFile(path));
+  const QJsonObject json = ReadJsonObject(path);
+  EXPECT_EQ(json["version"].toString(), "2.1");
+  EXPECT_EQ(json["layers"].toArray().at(0).toObject()["id"].toInt(), 1);
+}
+
+TEST_F(ProjectConfigTest, LoadErrorsNameFileAndPosition)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ProjectConfig config;
+  QString error;
+
+  const QString missing = dir.filePath("missing.polyseg");
+  EXPECT_FALSE(config.LoadFromFile(missing, &error));
+  EXPECT_TRUE(error.startsWith("Cannot open " + QDir::toNativeSeparators(missing)))
+      << error.toStdString();
+
+  const QString empty = dir.filePath("empty.polyseg");
+  WriteBytes(empty, "  \n");
+  EXPECT_FALSE(config.LoadFromFile(empty, &error));
+  EXPECT_EQ(error, QDir::toNativeSeparators(empty) + " is empty.");
+
+  // Trailing comma: Qt reports the offset after the "}" that ends the object
+  // (offset 23), shown as line 4, column 2.
+  const QString invalid = dir.filePath("invalid.polyseg");
+  WriteBytes(invalid, "{\n  \"a\": 1,\n  \"b\": 2,\n}\n");
+  EXPECT_FALSE(config.LoadFromFile(invalid, &error));
+  EXPECT_TRUE(error.startsWith("Invalid JSON in " + QDir::toNativeSeparators(invalid) +
+                               " at line 4, column 2 (offset 23): "))
+      << error.toStdString();
+
+  const QString array = dir.filePath("array.polyseg");
+  WriteBytes(array, "[1, 2]");
+  EXPECT_FALSE(config.LoadFromFile(array, &error));
+  EXPECT_TRUE(error.contains("JSON root is not an object")) << error.toStdString();
+  EXPECT_TRUE(error.contains(QDir::toNativeSeparators(array))) << error.toStdString();
+
+  // Without an error pointer the failure is only returned.
+  EXPECT_FALSE(config.LoadFromFile(array));
+}
+
+// Open Project: a folder with a project file of any name (renamed or copied
+// project folder), or the project file itself.
+TEST_F(ProjectConfigTest, FindProjectFilesInFolderOrFile)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString renamed = root.filePath("MyProject_v2");
+  ASSERT_TRUE(QDir().mkpath(renamed));
+  const QString file = renamed + "/MyProject.polyseg";
+  ASSERT_TRUE(ProjectConfig().SaveToFile(file));
+  WriteBytes(renamed + "/notes.txt", "x");
+
+  EXPECT_EQ(ProjectConfig::FindProjectFiles(renamed), QStringList{file});
+  EXPECT_EQ(ProjectConfig::FindProjectFiles(file), QStringList{file});
+  EXPECT_TRUE(ProjectConfig::FindProjectFiles(renamed + "/notes.txt").isEmpty());
+  EXPECT_TRUE(ProjectConfig::FindProjectFiles(root.filePath("missing")).isEmpty());
+  EXPECT_TRUE(ProjectConfig::FindProjectFiles(root.path()).isEmpty());  // not recursive
+
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(ProjectConfig::FindProjectFiles(renamed).first()));
+
+  // Several candidates: the conventional "<folder>.polyseg" first, then by name.
+  const QString conventional = renamed + "/MyProject_v2.polyseg";
+  const QString backup = renamed + "/A_backup.polyseg";
+  ASSERT_TRUE(ProjectConfig().SaveToFile(conventional));
+  ASSERT_TRUE(ProjectConfig().SaveToFile(backup));
+  EXPECT_EQ(ProjectConfig::FindProjectFiles(renamed), (QStringList{conventional, backup, file}));
 }
 
 TEST_F(ProjectConfigTest, ModelVersionTimestampIsStoredWithSecondPrecision)
@@ -1073,8 +1234,10 @@ TEST_F(ProjectConfigTest, EmptyObjectLoadsDefaults)
 TEST_F(ProjectConfigTest, WrongValueTypesFallBackToDefaults)
 {
   ProjectConfig config;
+  // A numeric "version" is not a wrong type: it counts as that version (see
+  // NewerMajorVersionIsFlaggedAndNotDowngraded).
   ASSERT_TRUE(LoadFromBytes(&config, R"({
-    "version": 2,
+    "version": true,
     "name": 5,
     "annotation_type": true,
     "classes": {"id": 1},
