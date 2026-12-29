@@ -1039,6 +1039,60 @@ TEST_F(AIPluginManagerRunnerTest, LeavingServeModeStopsLoadedServePlugin)
   EXPECT_EQ(serve_->stop_count, 2);
 }
 
+// Serve mode left during the last image of a serve batch: the batch finishes without reading
+// the settings again, then the loaded plugin is stopped.
+TEST_F(AIPluginManagerRunnerTest, ConfigChangeDuringBatchStopsServePluginAtBatchEnd)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args.clear(); });
+  manager_.OnPluginConfigChanged();
+  EXPECT_EQ(serve_->stop_count, 0);  // Not while its request runs
+  serve_->EmitResult(Detections(kOneDetection));
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_TRUE(QFile::exists(project_ + "/labels/img.meta"));
+  EXPECT_EQ(serve_->stop_count, 1);
+}
+
+// A one-shot batch never reads the serve settings: a loaded serve plugin (e.g. of an earlier
+// batch) is stopped when it ends, if the plugin was disabled meanwhile.
+TEST_F(AIPluginManagerRunnerTest, PluginDisabledDuringOneShotBatchStopsServePluginAtEnd)
+{
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.enabled = false; });
+  manager_.OnPluginConfigChanged();
+  EXPECT_EQ(serve_->stop_count, 0);
+  one_shot_->EmitResult();
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(serve_->stop_count, 1);
+}
+
+TEST_F(AIPluginManagerRunnerTest, ProjectChangeCancelsRunningBatch)
+{
+  const QStringList images{"img.png"};
+  manager_.SetImageList(&images);
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  manager_.SetProjectDirectory(project_ + "/other");
+
+  EXPECT_FALSE(manager_.IsBatchRunning());
+  EXPECT_EQ(one_shot_->stop_count, 1);
+  EXPECT_EQ(serve_->stop_count, 1);
+  one_shot_->EmitResult(Detections(kOneDetection));
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
+}
+
 TEST_F(AIPluginManagerRunnerTest, StopPluginsCancelsBatchAndStopsSessions)
 {
   const QStringList images{"img.png"};

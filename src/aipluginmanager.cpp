@@ -151,8 +151,15 @@ void AIPluginManager::StopPlugins()
 
 void AIPluginManager::OnPluginConfigChanged()
 {
-  // A running batch checks the settings before its next image itself
-  if (project_config_ == nullptr || IsBatchRunning())
+  if (IsBatchRunning())
+  {
+    // It checks the settings before its next image itself; a serve plugin it leaves loaded at
+    // the end (the change came during its last image, or a one-shot batch) is stopped then
+    plugin_config_changed_ = true;
+    return;
+  }
+  plugin_config_changed_ = false;
+  if (project_config_ == nullptr)
   {
     return;
   }
@@ -837,6 +844,10 @@ void AIPluginManager::RunBatchDetect()
 
 void AIPluginManager::OnBatchFinished(const BatchDetectSummary& summary)
 {
+  if (plugin_config_changed_)
+  {
+    OnPluginConfigChanged();
+  }
   const int processed = summary.succeeded + summary.failed;
   const int skipped = batch_skipped_ + summary.skipped;
   const int total_images = summary.total + batch_skipped_;
