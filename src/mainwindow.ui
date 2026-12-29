@@ -111,6 +111,7 @@
     <addaction name="actionPaste"/>
     <addaction name="separator"/>
     <addaction name="actionDelete"/>
+    <addaction name="actionChangeSelectedClass"/>
    </widget>
    <widget class="QMenu" name="menuTools">
     <property name="title">
@@ -649,6 +650,17 @@
    </property>
    <property name="shortcut">
     <string>Del</string>
+   </property>
+  </action>
+  <action name="actionChangeSelectedClass">
+   <property name="text">
+    <string>Change Class of Selected</string>
+   </property>
+   <property name="toolTip">
+    <string>Change Class of Selected (Shift+C) - Move the selected polygon to the current class</string>
+   </property>
+   <property name="shortcut">
+    <string>Shift+C</string>
    </property>
   </action>
   <action name="actionKeyboardShortcuts">

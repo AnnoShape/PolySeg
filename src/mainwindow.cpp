@@ -263,6 +263,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionCopy, &QAction::triggered, this, &MainWindow::CopyPolygon);
   connect(ui->actionPaste, &QAction::triggered, this, &MainWindow::PastePolygon);
   connect(ui->actionDelete, &QAction::triggered, [this]() { ui->label->DeleteSelectedPolygon(); });
+  connect(ui->actionChangeSelectedClass, &QAction::triggered, this,
+          &MainWindow::ChangeSelectedClassToCurrent);
 
   // Connect polygon canvas signal to auto-save and status update
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
@@ -337,11 +339,20 @@ MainWindow::~MainWindow()
 
 void MainWindow::keyPressEvent(QKeyEvent* event)
 {
-  // Number keys 1-9 for quick class selection
+  // Number keys 1-9 for quick class selection; Ctrl+1-9 also moves the selected polygon to
+  // that class. Plain digits never re-classify: a finished polygon stays selected, and
+  // choosing the class of the next one must not change it.
   if (event->key() >= Qt::Key_1 && event->key() <= Qt::Key_9)
   {
     int number = event->key() - Qt::Key_0;  // Convert to 1-9
-    SelectClassByNumber(number);
+    if (event->modifiers() & Qt::ControlModifier)
+    {
+      ChangeSelectedClassByNumber(number);
+    }
+    else
+    {
+      SelectClassByNumber(number);
+    }
     event->accept();
     return;
   }
@@ -493,6 +504,40 @@ void MainWindow::SelectClassByNumber(int number)
   }
 }
 
+void MainWindow::ChangeSelectedClassByNumber(int number)
+{
+  const int index = number - 1;
+  const auto& classes = project_config_.GetClasses();
+  if (index < 0 || index >= classes.size())
+  {
+    return;
+  }
+  // Re-classify before making the class current: with "current class only" switching first
+  // would hide and deselect the polygon.
+  ChangeSelectedClassTo(index);
+  OnClassSelected(index);
+}
+
+void MainWindow::ChangeSelectedClassToCurrent()
+{
+  const int index = ClassPositionById(project_config_.GetClasses(), current_class_id_);
+  if (index >= 0)
+  {
+    ChangeSelectedClassTo(index);
+  }
+}
+
+bool MainWindow::ChangeSelectedClassTo(int index)
+{
+  const auto& classes = project_config_.GetClasses();
+  if (index < 0 || index >= classes.size() ||
+      !ui->label->SetSelectedPolygonClass(classes[index].id))
+  {
+    return false;
+  }
+  statusBar()->showMessage(QString("Polygon moved to class %1").arg(classes[index].name), 3000);
+  return true;
+}
 
 void MainWindow::AddImagesToProject()
 {
@@ -2923,6 +2968,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Copy Polygon"] = ui->actionCopy;
   action_map["Paste Polygon"] = ui->actionPaste;
   action_map["Delete Selected"] = ui->actionDelete;
+  action_map["Change Class of Selected"] = ui->actionChangeSelectedClass;
   action_map["Zoom In"] = ui->actionZoomIn;
   action_map["Zoom Out"] = ui->actionZoomOut;
   action_map["Reset Zoom"] = ui->actionResetZoom;

@@ -1619,6 +1619,77 @@ TEST(PolygonCanvasFileTest, OldLabelFileLoadsAndSavesUnchanged)
   EXPECT_EQ(out.readAll(), old_text);
 }
 
+TEST(PolygonCanvasFileTest, ChangedClassOfSelectedPolygonRoundTrips)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("labels.txt");
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(320, 240));
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  const segcore::SegmentId a = set.AddSegment(0, {{10, 10}, {100, 10}, {100, 100}, {10, 100}});
+  const segcore::SegmentId b = set.AddSegment(0, {{200, 10}, {300, 10}, {300, 100}});
+
+  // Without a selection nothing changes and nothing is recorded
+  QSignalSpy spy(&canvas, &PolygonCanvas::PolygonsChanged);
+  EXPECT_FALSE(canvas.SetSelectedPolygonClass(3));
+  EXPECT_EQ(spy.count(), 0);
+
+  canvas.SelectPolygon(QPointF(250, 30));
+  ASSERT_EQ(set.GetSelectedSegmentId(), b);
+  EXPECT_TRUE(canvas.SetSelectedPolygonClass(3));
+  EXPECT_EQ(spy.count(), 1);
+  EXPECT_FALSE(canvas.SetSelectedPolygonClass(3));  // unchanged class
+  EXPECT_EQ(spy.count(), 1);
+  EXPECT_EQ(set.GetSegment(a)->class_id, 0);
+  EXPECT_EQ(set.GetSegment(b)->class_id, 3);
+
+  ASSERT_TRUE(canvas.ExportAnnotations(path));
+  segcore::AnnotationSet loaded;
+  canvas.SetAnnotationSet(&loaded);
+  canvas.LoadAnnotations(path, {});
+  ASSERT_EQ(loaded.GetSegments().size(), 2u);
+  EXPECT_EQ(loaded.GetSegments()[0].class_id, 0);
+  EXPECT_EQ(loaded.GetSegments()[1].class_id, 3);
+  EXPECT_EQ(loaded.GetSegments()[1].points.size(), 3u);
+
+  // The change is one undo step on the edited set
+  canvas.SetAnnotationSet(&set);
+  canvas.Undo();
+  EXPECT_EQ(set.GetSegment(b)->class_id, 0);
+  canvas.Redo();
+  EXPECT_EQ(set.GetSegment(b)->class_id, 3);
+  canvas.SetAnnotationSet(nullptr);
+}
+
+TEST(PolygonCanvasFileTest, PolygonHiddenByClassChangeIsNotEditedAgain)
+{
+  // With "current class only" a polygon moved to another class disappears: Delete or another
+  // class change must not act on the invisible polygon
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(200, 200));
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  const segcore::SegmentId a = set.AddSegment(0, {{10, 10}, {100, 10}, {100, 100}, {10, 100}});
+  canvas.StartNewPolygon(0, Qt::blue);
+  canvas.SetCurrentClassOnly(true);
+  canvas.SelectPolygon(QPointF(50, 50));
+  ASSERT_EQ(set.GetSelectedSegmentId(), a);
+  EXPECT_TRUE(canvas.SetSelectedPolygonClass(1));
+  EXPECT_EQ(set.GetSegment(a)->class_id, 1);
+  EXPECT_FALSE(canvas.SetSelectedPolygonClass(2));
+  canvas.DeleteSelectedPolygon();
+  ASSERT_NE(set.GetSegment(a), nullptr);
+  EXPECT_EQ(set.GetSegment(a)->class_id, 1);
+
+  // Making the new class current (what MainWindow does) keeps the polygon selected
+  set.SelectSegment(a);
+  canvas.StartNewPolygon(1, Qt::green);
+  EXPECT_EQ(set.GetSelectedSegmentId(), a);
+  canvas.SetAnnotationSet(nullptr);
+}
+
 TEST(PolygonCanvasFileTest, ImageEdgeExportsAsOne)
 {
   QTemporaryDir dir;

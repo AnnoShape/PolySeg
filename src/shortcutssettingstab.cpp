@@ -42,6 +42,7 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Copy Polygon"] = "Ctrl+C";
   defaults["Paste Polygon"] = "Ctrl+V";
   defaults["Delete Selected"] = "Del";
+  defaults["Change Class of Selected"] = "Shift+C";
   defaults["Zoom In"] = "Ctrl+=";
   defaults["Zoom Out"] = "Ctrl+-";
   defaults["Reset Zoom"] = "Ctrl+0";

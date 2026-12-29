@@ -74,6 +74,12 @@ class MainWindow : public QMainWindow
   void NextClass();
   void PreviousClass();
   void SelectClassByNumber(int number);
+  // Re-classification of the selected polygon (one undo step, auto-saved). Ctrl+1-9 picks class
+  // `number` (1-based list position) for drawing and moves the selection to it; without a
+  // selection it only selects the class, like 1-9.
+  void ChangeSelectedClassByNumber(int number);
+  // "Change Class of Selected" action: moves the selected polygon to the current class.
+  void ChangeSelectedClassToCurrent();
   void AddImagesToProject();
   // Copies `files` into the project (folder prefix, crop), rescans and reports the result.
   // AddImagesToProject without the file dialog.
@@ -196,6 +202,9 @@ class MainWindow : public QMainWindow
   // Loads the nearest image without a label file after (step > 0) or before the current one
   void GoToUnlabeledImage(int step);
   QAction* NavigationActionFor(const QKeyEvent* key) const;
+  // Moves the selected polygon to the class at list position `index`; reports it in the status
+  // bar. False if there is no selection or the class is unchanged.
+  bool ChangeSelectedClassTo(int index);
   // Writes the project file; false (status bar message) on failure.
   bool SaveProjectConfig();
   // Writes the current image's labels; false (status bar message) on failure.
