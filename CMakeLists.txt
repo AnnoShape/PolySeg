@@ -88,6 +88,7 @@ set(POLYSEG_SOURCES
     src/pluginwizard.cpp
     src/plugincommand.cpp
     src/pluginrunner.cpp
+    src/pluginserveprotocol.cpp
     src/plugintrust.cpp
     src/plugintrustdialog.cpp
     src/edgedetector.cpp
@@ -140,6 +141,7 @@ set(POLYSEG_HEADERS
     src/pluginwizard.h
     src/plugincommand.h
     src/pluginrunner.h
+    src/pluginserveprotocol.h
     src/plugintrust.h
     src/plugintrustdialog.h
     src/edgedetector.h
