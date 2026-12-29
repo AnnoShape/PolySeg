@@ -657,7 +657,7 @@
     <string>Change Class of Selected</string>
    </property>
    <property name="toolTip">
-    <string>Change Class of Selected (Shift+C) - Move the selected polygon to the current class</string>
+    <string>Change Class of Selected - Move the selected polygon to the current class</string>
    </property>
    <property name="shortcut">
     <string>Shift+C</string>

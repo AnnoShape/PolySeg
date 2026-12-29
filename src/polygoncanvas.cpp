@@ -949,11 +949,14 @@ void PolygonCanvas::DeleteSelectedPolygon()
 
 bool PolygonCanvas::SetSelectedPolygonClass(int class_id)
 {
-  if (annotation_set_ == nullptr) return false;
+  if (annotation_set_ == nullptr)
+    return false;
   DeselectIfHidden();
   const auto sel_id = annotation_set_->GetSelectedSegmentId();
-  if (sel_id == segcore::kInvalidSegmentId) return false;
-  if (!annotation_set_->SetSegmentClass(sel_id, class_id)) return false;
+  if (sel_id == segcore::kInvalidSegmentId)
+    return false;
+  if (!annotation_set_->SetSegmentClass(sel_id, class_id))
+    return false;
   // Not deselected here if "current class only" now hides it: the caller makes class_id the
   // current class next, and every selection edit drops a hidden selection first anyway.
   emit PolygonsChanged();

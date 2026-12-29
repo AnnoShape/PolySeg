@@ -830,8 +830,7 @@ TEST_F(MainWindowGuidelineTest, ChangeClassActionUsesCurrentClass)
   auto* action = window_->findChild<QAction*>("actionChangeSelectedClass");
   ASSERT_NE(action, nullptr);
   EXPECT_EQ(action->shortcut(), QKeySequence("Shift+C"));
-  EXPECT_EQ(ShortcutsSettingsTab::DefaultShortcuts().value("Change Class of Selected"),
-            "Shift+C");
+  EXPECT_EQ(ShortcutsSettingsTab::DefaultShortcuts().value("Change Class of Selected"), "Shift+C");
 
   window_->SelectClassByNumber(2);
   action->trigger();  // nothing selected: nothing changes
