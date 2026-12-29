@@ -1166,6 +1166,8 @@ bool AIPluginManager::SaveToMetaFile(const QString& image_path)
 
 void AIPluginManager::LoadFromMetaFile(const QString& image_path)
 {
+  // The shared .meta may hold the other image's detections
+  if (LabelsBlocked(image_path, true)) return;
   QString meta_path = Labels().ReadableMetaPath(image_path);
 
   if (!QFile::exists(meta_path))

@@ -352,6 +352,14 @@ TEST_F(AIPluginManagerTest, BlockedImageMetaFilesAreNotTouched)
   manager_.SetCanvas(&canvas);
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
 
+  QImage image(32, 24, QImage::Format_RGB32);
+  image.fill(Qt::black);
+  canvas.setPixmap(QPixmap::fromImage(image), image_path_);
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  manager_.LoadFromMetaFile(image_path_);
+  EXPECT_FALSE(canvas.HasAnnotations());
+
   EXPECT_FALSE(manager_.PromoteMetaToApproved(image_path_));
   EXPECT_FALSE(manager_.SaveToMetaFile(image_path_));
   manager_.DeleteMetaFile(image_path_);

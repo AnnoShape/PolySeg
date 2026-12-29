@@ -2258,7 +2258,12 @@ void MainWindow::NextUnreviewedImage()
 
     LoadImageAtIndex(idx);
 
-    if (has_meta)
+    if (IsLabelBlocked(image_path))
+    {
+      // Its .meta may hold the other image's detections (PS-905)
+      statusBar()->showMessage(LabelStemCollisionSaveError(image_path), kSaveErrorTimeoutMs);
+    }
+    else if (has_meta)
     {
       ai_plugin_manager_->LoadFromMetaFile(image_path);
       statusBar()->showMessage(
