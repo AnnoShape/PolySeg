@@ -1,37 +1,40 @@
 # Custom Plugins Directory
 
-This directory is for **your personal custom plugins**. Files here are ignored by git.
+This directory is for your personal plugins. Everything here except this file and
+`.gitignore` is ignored by git.
 
 ## Quick Start
 
-1. **Copy an example plugin:**
+1. Copy an example plugin:
    ```bash
-   cp ../examples/plugins/model_plugin.py ./my_custom_plugin.py
+   cp ../examples/plugins/smp_plugin.py ./my_custom_plugin.py
    ```
+2. Edit the detection and model loading code. Keep the JSON reply format described in the
+   main README.
+3. Configure it in PolySeg: **AI Tools > Plugin Wizard...** or **File > Project Settings...**
+   (AI/Model tab). Set **Script Path** to the absolute path of `my_custom_plugin.py`; a
+   relative path is resolved against the project directory, not this one.
 
-2. **Edit to use your model:**
-   - Modify detection logic
-   - Change model loading
-   - Adjust JSON output format
+## Example Plugins
 
-3. **Configure in PolySeg:**
-   - Tools → Configure Plugin
-   - Set script path to `plugins/my_custom_plugin.py`
-   - Add custom settings (model path, confidence, etc.)
+[`../examples/plugins/`](../examples/plugins/) contains:
 
-## Official Example Plugins
-
-See `examples/plugins/` for ready-to-use plugins:
-- `detectron2_plugin.py` - Detectron2 Mask R-CNN
-- `smp_plugin.py` - Segmentation Models PyTorch (500+ models)
+- [`detectron2_plugin.py`](../examples/plugins/detectron2_plugin.py) - Detectron2 Mask R-CNN
+- [`smp_plugin.py`](../examples/plugins/smp_plugin.py) - Segmentation Models PyTorch
+- [`requirements/`](../examples/plugins/requirements/) - pip requirements for both
+- [`thermal/`](../examples/plugins/thermal/) - plugin configurations for the thermal leg
+  segmentation methods (M1, M2)
 
 ## Documentation
 
-- **Plugin Development:** `../docs/PLUGIN_DEVELOPMENT.md`
-- **JSON Protocol:** `../docs/PLUGIN_ARCHITECTURE.md`
-- **Available Plugins:** `../docs/AVAILABLE_PLUGINS.md`
+The plugin protocol (command line, JSON reply, serve mode, variables) is documented in the
+main [README](../README.md):
+
+- [AI Plugin System](../README.md#ai-plugin-system)
+- [Available Plugins](../README.md#available-plugins)
+- [Creating Custom Plugins](../README.md#creating-custom-plugins)
 
 ## License
 
-Your custom plugins can use any license. PolySeg communicates via subprocess, 
-so there's no license contamination.
+Your plugins can use any license. PolySeg runs them as separate processes, see
+[Plugin Licensing](../README.md#plugin-licensing).
