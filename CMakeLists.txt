@@ -103,6 +103,8 @@ set(POLYSEG_SOURCES
     src/aipluginmanager.cpp
     src/datasetexportrequest.cpp
     src/classlookup.cpp
+    src/imagelistmodel.cpp
+    src/imageresume.cpp
     src/pluginwizard.cpp
     src/builtinplugins.cpp
     src/plugincommand.cpp
@@ -165,6 +167,8 @@ set(POLYSEG_HEADERS
     src/aipluginmanager.h
     src/datasetexportrequest.h
     src/classlookup.h
+    src/imagelistmodel.h
+    src/imageresume.h
     src/pluginwizard.h
     src/builtinplugins.h
     src/plugincommand.h

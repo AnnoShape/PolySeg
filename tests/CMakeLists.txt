@@ -12,6 +12,8 @@ set(POLYSEG_TEST_SOURCES
     viewtransform_test.cpp
     viewfiltersummary_test.cpp
     classlookup_test.cpp
+    imagelistmodel_test.cpp
+    imageresume_test.cpp
     projectconfig_export_test.cpp
     plugincommand_test.cpp
     pluginserveprotocol_test.cpp
