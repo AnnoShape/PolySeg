@@ -83,9 +83,11 @@ class AIPluginManager : public QObject
   // assignments (ProjectConfig::PruneImageSplits(), UpdateImageSplits()) and
   // writes splits/*.txt and data.yaml before the plugin is started.
   void RunTrainModel();
-  // Writes <project>/data.yaml (trainingdataset::DataYaml()) atomically.
-  // Returns false and the reason in `error` when it cannot be written.
-  bool WriteDataYaml(QString* error = nullptr) const;
+  // Writes <project>/data.yaml (trainingdataset::DataYaml()) atomically;
+  // `val_count` and `test_count` are the images in splits/val.txt and
+  // splits/test.txt. Returns false and the reason in `error` when it cannot be
+  // written.
+  bool WriteDataYaml(int val_count, int test_count, QString* error = nullptr) const;
 
   // Model registration
   void PromptModelRegistration();

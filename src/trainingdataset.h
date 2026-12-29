@@ -19,12 +19,23 @@ namespace trainingdataset
 // characters and the byte order mark.
 QString YamlQuote(const QString& text);
 
+// Which split files list at least one image.
+struct SplitPresence
+{
+  bool val = true;
+  bool test = true;
+};
+
 // data.yaml for `project_dir`: path, train/val/test split files
-// (splits/*.txt) and the classes. Label files keep the project's class ids,
+// (splits/*.txt) and the classes. YOLO-style trainers stop on an empty
+// validation set, so with an empty val split (`splits.val` false, e.g. splits
+// disabled) `val:` names splits/train.txt; an empty test split is left out,
+// test is optional. Label files keep the project's class ids,
 // which may have gaps after a class was removed, so `nc` is the highest id + 1
 // and `names` has an entry for every id 0..nc-1; an id without a class is
 // named "_unused_<id>". Names and the path are quoted with YamlQuote().
-QByteArray DataYaml(const QString& project_dir, const QVector<ProjectClass>& classes);
+QByteArray DataYaml(const QString& project_dir, const QVector<ProjectClass>& classes,
+                    const SplitPresence& splits = {});
 
 }  // namespace trainingdataset
 

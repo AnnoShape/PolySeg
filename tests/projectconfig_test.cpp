@@ -334,6 +334,21 @@ TEST_F(ProjectConfigTest, PruneImageSplitsRemovesMissingImagesOnly)
   EXPECT_EQ(config.GetImageSplit("kept.png"), "test");
 }
 
+// An images/ that is not there (unmounted drive) keeps every assignment.
+TEST_F(ProjectConfigTest, PruneImageSplitsKeepsAllWhenImagesDirIsMissing)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+
+  ProjectConfig config;
+  config.SetImageSplit("a.png", "test");
+  config.SetImageSplit("b.png", "val");
+  config.PruneImageSplits(dir.filePath("images"));
+
+  EXPECT_EQ(config.GetImageSplit("a.png"), "test");
+  EXPECT_EQ(config.GetImageSplit("b.png"), "val");
+}
+
 TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsError)
 {
   QTemporaryDir dir;

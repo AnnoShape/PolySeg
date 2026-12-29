@@ -1398,8 +1398,8 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelListsExistingLabeledImagesOnly)
   EXPECT_EQ(config_.GetImageFiles(), QStringList{"img.png"});
 }
 
-// PS-944: with splits disabled, every labeled image goes to train.txt and val/test are empty
-// (data.yaml always names the three files).
+// PS-944: with splits disabled, every labeled image goes to train.txt and val/test are empty;
+// data.yaml validates on train.txt and has no test entry.
 TEST_F(AIPluginManagerRunnerTest, RunTrainModelWithoutSplitsWritesAllToTrain)
 {
   config_.SetImageSplit("img.png", "test");  // left from an earlier configuration
@@ -1413,7 +1413,11 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelWithoutSplitsWritesAllToTrain)
   EXPECT_TRUE(QFile::exists(project_ + "/splits/val.txt"));
   EXPECT_TRUE(ReadFile("splits/val.txt").isEmpty());
   EXPECT_TRUE(ReadFile("splits/test.txt").isEmpty());
-  EXPECT_TRUE(ReadFile("data.yaml").contains("train: splits/train.txt\n"));
+  const QByteArray yaml = ReadFile("data.yaml");
+  EXPECT_TRUE(yaml.contains("train: splits/train.txt\n"));
+  EXPECT_TRUE(yaml.contains("\nval: splits/train.txt"));
+  EXPECT_FALSE(yaml.contains("val.txt"));
+  EXPECT_FALSE(yaml.contains("test:"));
 }
 
 TEST_F(AIPluginManagerRunnerTest, RunTrainModelReportsSplitFileFailure)

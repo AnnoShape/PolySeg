@@ -72,7 +72,8 @@ QString YamlQuote(const QString& text)
   return quoted;
 }
 
-QByteArray DataYaml(const QString& project_dir, const QVector<ProjectClass>& classes)
+QByteArray DataYaml(const QString& project_dir, const QVector<ProjectClass>& classes,
+                    const SplitPresence& splits)
 {
   QMap<int, QString> names;
   int nc = 0;
@@ -87,8 +88,14 @@ QByteArray DataYaml(const QString& project_dir, const QVector<ProjectClass>& cla
   yaml += "# Dataset Configuration\n";
   yaml += "path: " + YamlQuote(project_dir) + "\n";
   yaml += "train: splits/train.txt\n";
-  yaml += "val: splits/val.txt\n";
-  yaml += "test: splits/test.txt\n\n";
+  // An empty val split would stop the trainer: validate on the training images instead.
+  yaml += splits.val ? QStringLiteral("val: splits/val.txt\n")
+                     : QStringLiteral("val: splits/train.txt  # no validation images\n");
+  if (splits.test)
+  {
+    yaml += "test: splits/test.txt\n";
+  }
+  yaml += "\n";
   yaml += "# Classes (label class ids; ids without a class are named _unused_<id>)\n";
   yaml += nc == 0 ? QStringLiteral("names: {}\n") : QStringLiteral("names:\n");
   for (int id = 0; id < nc; ++id)

@@ -798,6 +798,12 @@ void ProjectConfig::UpdateImageSplits(const QStringList& all_images)
 
 void ProjectConfig::PruneImageSplits(const QString& images_dir)
 {
+  // A missing images/ (e.g. an unmounted drive) does not mean every image was deleted.
+  if (!QFileInfo(images_dir).isDir())
+  {
+    spdlog::warn("Images directory {} not found; split assignments kept", images_dir.toStdString());
+    return;
+  }
   for (auto it = image_splits_.begin(); it != image_splits_.end();)
   {
     if (QFileInfo::exists(images_dir + "/" + it.key()))

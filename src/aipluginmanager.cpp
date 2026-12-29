@@ -579,11 +579,14 @@ void AIPluginManager::ShowNonModalWarning(const QString& title, const QString& t
   emit StatusMessage(title + ": " + text.section('\n', 0, 0), 10000);
 }
 
-bool AIPluginManager::WriteDataYaml(QString* error) const
+bool AIPluginManager::WriteDataYaml(int val_count, int test_count, QString* error) const
 {
   QString data_yaml_path = project_directory_ + "/data.yaml";
+  trainingdataset::SplitPresence splits;
+  splits.val = val_count > 0;
+  splits.test = test_count > 0;
   const QByteArray data_yaml =
-      trainingdataset::DataYaml(project_directory_, project_config_->GetClasses());
+      trainingdataset::DataYaml(project_directory_, project_config_->GetClasses(), splits);
 
   QString yaml_error;
   if (!atomicfile::WriteFile(data_yaml_path, data_yaml, atomicfile::Mode::kText, &yaml_error))
@@ -648,7 +651,7 @@ void AIPluginManager::RunTrainModel()
 
   // A stale data.yaml (old classes) would train the wrong model.
   QString yaml_error;
-  if (!WriteDataYaml(&yaml_error))
+  if (!WriteDataYaml(split_counts.val, split_counts.test, &yaml_error))
   {
     QMessageBox::warning(nullptr, "Training Not Started",
                          "Could not write data.yaml.\n\n" + yaml_error);

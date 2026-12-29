@@ -87,6 +87,23 @@ TEST(TrainingDatasetTest, DataYamlFillsClassIdGaps)
   EXPECT_TRUE(yaml.endsWith("nc: 4\n"));
 }
 
+// YOLO-style trainers stop on an empty val split; test is optional.
+TEST(TrainingDatasetTest, DataYamlEmptySplitsFallBackToTrain)
+{
+  trainingdataset::SplitPresence splits;
+  splits.val = false;
+  splits.test = false;
+  EXPECT_TRUE(DataYaml("/p", {}, splits)
+                  .contains("train: splits/train.txt\n"
+                            "val: splits/train.txt  # no validation images\n\n"
+                            "# Classes"));
+
+  splits.val = true;
+  const QByteArray yaml = DataYaml("/p", {}, splits);
+  EXPECT_TRUE(yaml.contains("val: splits/val.txt\n\n# Classes"));
+  EXPECT_FALSE(yaml.contains("test:"));
+}
+
 TEST(TrainingDatasetTest, DataYamlWithoutClasses)
 {
   const QByteArray yaml = DataYaml("/p", {});
