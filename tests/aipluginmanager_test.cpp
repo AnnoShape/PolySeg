@@ -262,8 +262,8 @@ TEST_F(AIPluginManagerTest, WriteDataYamlListsClasses)
   QString error;
   ASSERT_TRUE(manager_.WriteDataYaml(&error)) << error.toStdString();
   const QByteArray yaml = ReadFile("data.yaml");
-  EXPECT_TRUE(yaml.contains("path: " + project_.toUtf8() + "\n"));
-  EXPECT_TRUE(yaml.contains("names:\n  0: leg\n"));
+  EXPECT_TRUE(yaml.contains("path: \"" + project_.toUtf8() + "\"\n"));
+  EXPECT_TRUE(yaml.contains("names:\n  0: \"leg\"\n"));
   EXPECT_TRUE(yaml.contains("nc: 1\n"));
 }
 

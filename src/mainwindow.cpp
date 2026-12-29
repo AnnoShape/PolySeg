@@ -1283,11 +1283,10 @@ void MainWindow::ScanProjectImages()
   const QStringList labeled_images = Labels().LabeledImages(image_list_);
   const int labeled = labeled_images.size();
 
-  // Update image splits if enabled - only for labeled images
-  if (project_config_.IsSplitEnabled())
-  {
-    project_config_.UpdateImageSplits(labeled_images);
-  }
+  // Assignments of deleted or renamed images go; new labeled images get one
+  // (splits enabled only). The others keep theirs.
+  project_config_.PruneImageSplits(project_directory_ + "/images");
+  project_config_.UpdateImageSplits(labeled_images);
 
   int totalPolygons = 0;  // TODO: count from label files
   project_config_.UpdateStatistics(image_list_.size(), labeled, totalPolygons);
@@ -1350,6 +1349,14 @@ void MainWindow::RunAutoDetect()
 
 void MainWindow::RunTrainModel()
 {
+  // The split files list the labeled images on disk: save the current
+  // annotations first so that this image is included.
+  if (!AutoSaveCurrentImage())
+  {
+    QMessageBox::critical(this, "Training Not Started",
+                          "The current annotations could not be saved.\n\n" + last_save_error_);
+    return;
+  }
   ai_plugin_manager_->RunTrainModel();
 }
 
