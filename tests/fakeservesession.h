@@ -32,7 +32,7 @@ class FakeServeSession : public IPluginServeSession
 
   QString Detect(const QString& image_path, int width, int height, int timeout_ms) override
   {
-    if (state_ != State::kReady)
+    if (state_ != State::kReady || refuse_detect)
     {
       return QString();
     }
@@ -82,7 +82,8 @@ class FakeServeSession : public IPluginServeSession
     emit Failed(reason);
   }
 
-  bool auto_ready = true;  // Start() emits Ready at once.
+  bool auto_ready = true;      // Start() emits Ready at once.
+  bool refuse_detect = false;  // Detect() returns no id although ready.
   QList<PluginServeStart> starts;
   QList<Request> requests;
   int stop_count = 0;

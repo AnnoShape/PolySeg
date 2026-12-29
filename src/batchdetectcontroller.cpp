@@ -78,7 +78,12 @@ void BatchDetectController::ProcessNext()
     return;
   }
   // First start, restart after a failure, or the start parameters changed
-  if (!hooks_.approve())
+  const bool approved = hooks_.approve();
+  if (!running_)
+  {
+    return;  // Cancelled while approving (a trust dialog runs an event loop)
+  }
+  if (!approved)
   {
     session_->Stop();
     Finish(kNotApproved);
@@ -101,7 +106,12 @@ void BatchDetectController::SendRequest()
     ProcessNext();
     return;
   }
-  if (!hooks_.approve())
+  const bool approved = hooks_.approve();
+  if (!running_)
+  {
+    return;  // Cancelled while approving
+  }
+  if (!approved)
   {
     session_->Stop();
     Finish(kNotApproved);

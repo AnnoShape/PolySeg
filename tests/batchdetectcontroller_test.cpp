@@ -4,6 +4,8 @@
 
 #include <QJsonObject>
 
+#include <functional>
+
 #include "fakeservesession.h"
 
 // BatchDetectController with a fake session: no process is started, the test
@@ -42,6 +44,10 @@ class BatchDetectControllerTest : public ::testing::Test
     hooks.approve = [this]()
     {
       ++approve_calls_;
+      if (on_approve_)
+      {
+        on_approve_();  // E.g. what happens while a modal trust dialog is open
+      }
       return approvals_left_-- > 0;
     };
     hooks.start_spec = [this](PluginServeStart* start, QString* error)
@@ -74,6 +80,7 @@ class BatchDetectControllerTest : public ::testing::Test
   PluginServeStart spec_;
   int approve_calls_ = 0;
   int approvals_left_ = 1000;
+  std::function<void()> on_approve_;
   QString handle_error_;
   QString spec_error_;  // Non-empty: start_spec fails with it.
   QStringList skip_;
@@ -169,7 +176,7 @@ TEST_F(BatchDetectControllerTest, StopsAfterThreeFailuresInARow)
   EXPECT_EQ(session_.requests.size(), 3);
   EXPECT_EQ(failed_.size(), 3);
   EXPECT_FALSE(controller_.IsRunning());
-  EXPECT_GE(session_.stop_count, 1);
+  EXPECT_EQ(session_.stop_count, 1);
   ASSERT_EQ(summaries_.size(), 1);
   EXPECT_EQ(summaries_[0].failed, 3);
   EXPECT_TRUE(summaries_[0].stop_reason.contains("3 failed images in a row"));
@@ -353,4 +360,109 @@ TEST_F(BatchDetectControllerTest, SkipsImagesApprovedDuringBatch)
   EXPECT_EQ(summaries_[0].failed, 0);
   EXPECT_EQ(progress_.last().done, 4);
   EXPECT_EQ(progress_.last().total, 4);
+}
+
+TEST_F(BatchDetectControllerTest, RefusedRequestCountsAsFailure)
+{
+  session_.refuse_detect = true;
+  Run({"a.png", "b.png", "c.png", "d.png"});
+
+  EXPECT_EQ(failed_.size(), 3);
+  EXPECT_TRUE(failed_[0].startsWith("a.png: ")) << failed_[0].toStdString();
+  EXPECT_FALSE(controller_.IsRunning());
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_EQ(summaries_[0].failed, 3);
+  EXPECT_TRUE(summaries_[0].stop_reason.contains("3 failed images in a row"));
+}
+
+TEST_F(BatchDetectControllerTest, CancelFromProgressSlotFinishesOnce)
+{
+  QObject::connect(&controller_, &BatchDetectController::Progress, &controller_,
+                   [this](int done)
+                   {
+                     if (done == 1)
+                     {
+                       controller_.Cancel();
+                     }
+                   });
+  Run({"a.png", "b.png", "c.png"});
+  session_.EmitResult();
+
+  EXPECT_EQ(session_.requests.size(), 1);
+  EXPECT_FALSE(controller_.IsRunning());
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_TRUE(summaries_[0].cancelled);
+  EXPECT_EQ(summaries_[0].succeeded, 1);
+}
+
+TEST_F(BatchDetectControllerTest, CancelFromImageFailedSlotFinishesOnce)
+{
+  QObject::connect(&controller_, &BatchDetectController::ImageFailed, &controller_,
+                   [this]() { controller_.Cancel(); });
+  Run({"a.png", "b.png"});
+  session_.EmitError("cannot read image");
+
+  EXPECT_EQ(session_.requests.size(), 1);
+  EXPECT_EQ(session_.starts.size(), 1);
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_TRUE(summaries_[0].cancelled);
+  EXPECT_EQ(summaries_[0].failed, 1);
+}
+
+// A Ready arriving after the cancel (the session was stopped meanwhile) sends nothing.
+TEST_F(BatchDetectControllerTest, CancelWhileStartingIgnoresLateReady)
+{
+  session_.auto_ready = false;
+  Run({"a.png"});
+  controller_.Cancel();
+  session_.EmitReady();
+
+  EXPECT_TRUE(session_.requests.isEmpty());
+  EXPECT_EQ(session_.stop_count, 1);
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_TRUE(summaries_[0].cancelled);
+}
+
+// approve may open a modal trust dialog: a cancel from its nested event loop must not be followed
+// by a start or a request.
+TEST_F(BatchDetectControllerTest, CancelDuringApprovalBeforeStartStartsNothing)
+{
+  on_approve_ = [this]() { controller_.Cancel(); };
+  approvals_left_ = 0;  // Denied as well: still one Finished
+  Run({"a.png"});
+
+  EXPECT_TRUE(session_.starts.isEmpty());
+  EXPECT_TRUE(session_.requests.isEmpty());
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_TRUE(summaries_[0].cancelled);
+}
+
+TEST_F(BatchDetectControllerTest, CancelDuringApprovalBeforeRequestSendsNothing)
+{
+  on_approve_ = [this]()
+  {
+    if (approve_calls_ == 2)
+    {
+      controller_.Cancel();
+    }
+  };
+  Run({"a.png"});
+
+  EXPECT_EQ(session_.starts.size(), 1);
+  EXPECT_TRUE(session_.requests.isEmpty());
+  EXPECT_TRUE(failed_.isEmpty());
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_TRUE(summaries_[0].cancelled);
+  EXPECT_EQ(summaries_[0].failed, 0);
+}
+
+TEST_F(BatchDetectControllerTest, EmptyListFinishesAtOnce)
+{
+  ASSERT_TRUE(Run({}));
+
+  EXPECT_FALSE(controller_.IsRunning());
+  EXPECT_TRUE(session_.starts.isEmpty());
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_EQ(summaries_[0].total, 0);
+  EXPECT_TRUE(summaries_[0].stop_reason.isEmpty());
 }
