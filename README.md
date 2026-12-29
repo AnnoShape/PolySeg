@@ -141,7 +141,7 @@ grayscale images to annotate. Select one file or a whole sequence:
 For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` and, unless
 **Copy the temperature files into the project** is turned off, copies the source to
 `thermal/<name>.txt` (`.asc` for ASC files). `<name>` is the folder prefix of
-[Import Path Prefix](#import-path-prefix), exactly as *Add Images* builds it,
+[Import Path Prefix](#import-path-prefix), exactly as *Import Images* builds it,
 followed by the file name without its last extension: `frame.0001.txt` and `frame.0002.txt`
 stay separate, and with a base path set so do `cam1/frame.txt` and `cam2/frame.txt`
 (`cam1_frame`, `cam2_frame`). Without a base path the plain `frame` is used; if another file
@@ -152,8 +152,8 @@ skipped (or replaced). When both names hold other files the import fails for tha
 Replace is on (the folder path name is replaced).
 An image imported before this naming (no prefix, `metadata_frame_<W>x<H>.png`) is treated as
 the image of that file: it is skipped (or replaced) under its old name and its temperature
-copy keeps the old name too, so importing again never creates a second image. Edge Assist and the thermal plugins find the copy there, also
-after the project folder is moved or synced to another machine. With a data crop the copy
+copy keeps the old name too, so importing again never creates a second image. Edge Assist and
+the thermal plugins find the copy there, also after the project folder is moved or synced to another machine. With a data crop the copy
 holds the cropped matrix, so it matches the image (for a file with a text header it is written
 as a `width height` matrix of the parsed values).
 
