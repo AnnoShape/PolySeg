@@ -191,15 +191,16 @@ void ProjectSettingsTab::OnRemoveClass()
                 .arg(usage.meta_polygons)
                 .arg(usage.meta_files);
   }
-  text += "\n\nReassign them to another class or delete them? The label files are changed "
-          "when the settings are saved.";
+  text +=
+      "\n\nReassign them to another class or delete them? The label files are changed "
+      "when the settings are saved.";
   QMessageBox box(QMessageBox::Question, "Remove Class", text, QMessageBox::Cancel, this);
   QPushButton* reassign_button =
       box.addButton("Reassign to Another Class...", QMessageBox::AcceptRole);
   reassign_button->setEnabled(classes.size() > 1);
-  QPushButton* delete_button = box.addButton(
-      QString("Delete %1 Polygon(s)").arg(usage.label_polygons + usage.meta_polygons),
-      QMessageBox::DestructiveRole);
+  QPushButton* delete_button =
+      box.addButton(QString("Delete %1 Polygon(s)").arg(usage.label_polygons + usage.meta_polygons),
+                    QMessageBox::DestructiveRole);
   box.setDefaultButton(QMessageBox::Cancel);
   box.exec();
 
@@ -223,8 +224,8 @@ void ProjectSettingsTab::OnRemoveClass()
   }
   bool ok = false;
   const QString choice = QInputDialog::getItem(
-      this, "Reassign Polygons",
-      QString("Class for the polygons of '%1':").arg(removed.name), names, 0, false, &ok);
+      this, "Reassign Polygons", QString("Class for the polygons of '%1':").arg(removed.name),
+      names, 0, false, &ok);
   const qsizetype choice_index = names.indexOf(choice);
   if (!ok || choice_index < 0)
     return;
@@ -247,9 +248,9 @@ bool ProjectSettingsTab::RemoveClassAt(int row, int target_class_id)
   if (row < 0 || row >= classes.size())
     return false;
   const int class_id = classes[row].id;
-  const bool target_valid = target_class_id == classids::kDeletePolygons ||
-                            (target_class_id != class_id &&
-                             config_.GetClass(target_class_id) != nullptr);
+  const bool target_valid =
+      target_class_id == classids::kDeletePolygons ||
+      (target_class_id != class_id && config_.GetClass(target_class_id) != nullptr);
   if (!target_valid)
     return false;
 

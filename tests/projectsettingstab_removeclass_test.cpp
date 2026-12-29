@@ -25,8 +25,8 @@ class ProjectSettingsTabRemoveClassTest : public ::testing::Test
   {
     ASSERT_TRUE(project_.isValid());
     ASSERT_TRUE(QDir().mkpath(project_.path() + "/labels"));
-    config_.AddClass("leg", QColor(Qt::red));    // id 0
-    config_.AddClass("arm", QColor(Qt::blue));   // id 1
+    config_.AddClass("leg", QColor(Qt::red));     // id 0
+    config_.AddClass("arm", QColor(Qt::blue));    // id 1
     config_.AddClass("head", QColor(Qt::green));  // id 2
     Write("a.txt", QByteArray("0") + kTriangle + "1" + kTriangle + "0" + kTriangle);
     Write("b.txt", QByteArray("1") + kTriangle);

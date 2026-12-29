@@ -853,8 +853,7 @@ TEST_F(MainWindowGuidelineTest, ClassRemapDeletesPolygonsOfOpenImage)
   ReloadWithLabel(
       "5 0.1 0.1 0.4 0.1 0.4 0.4\n"
       "2 0.5 0.5 0.9 0.5 0.9 0.9\n");
-  const classids::RewriteResult result =
-      window_->ApplyClassRemap({{5, classids::kDeletePolygons}});
+  const classids::RewriteResult result = window_->ApplyClassRemap({{5, classids::kDeletePolygons}});
   EXPECT_TRUE(result.errors.isEmpty());
   EXPECT_EQ(result.polygons_deleted, 1);
   EXPECT_EQ(Canvas()->GetAnnotationCount(), 1);
@@ -870,6 +869,51 @@ TEST_F(MainWindowGuidelineTest, EmptyClassRemapChangesNothing)
   EXPECT_EQ(result.files_changed, 0);
   EXPECT_EQ(ReadAll(label_a_), before);
   EXPECT_EQ(Canvas()->GetAnnotationCount(), 1);
+}
+
+// PS-901: an accepted settings dialog saves the project file first; the label files of removed
+// classes are rewritten only after that save succeeded.
+TEST_F(MainWindowGuidelineTest, SettingsEditsRemapLabelsAfterProjectSave)
+{
+  ReloadWithLabel("5 0.1 0.1 0.4 0.1 0.4 0.4\n");
+  ProjectConfig edited = window_->Config();
+  edited.RemoveClass(5);
+  bool saved = false;
+  DriveDialogs([&]() { saved = window_->ApplySettingsDialogEdits(edited, {{5, 2}}); });
+  EXPECT_TRUE(saved);
+  EXPECT_TRUE(message_boxes_.isEmpty());
+  EXPECT_TRUE(ReadAll(label_a_).startsWith("2 ")) << ReadAll(label_a_).toStdString();
+  EXPECT_FALSE(ReadAll(file_a_).contains("\"leg\""));
+}
+
+TEST_F(MainWindowGuidelineTest, SettingsEditsKeepLabelsWhenProjectSaveFails)
+{
+  ReloadWithLabel("5 0.1 0.1 0.4 0.1 0.4 0.4\n");
+  const QByteArray project_before = ReadAll(file_a_);
+  ProjectConfig edited = window_->Config();
+  edited.RemoveClass(5);
+
+  // A read-only project folder and file: the project file cannot be written, the labels
+  // folder below stays writable.
+  const QFileDevice::Permissions dir_permissions = QFile::permissions(dir_a_);
+  const QFileDevice::Permissions file_permissions = QFile::permissions(file_a_);
+  QFile::setPermissions(file_a_, QFileDevice::ReadOwner);
+  QFile::setPermissions(dir_a_, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  const bool permissions_enforced = !QDir().mkdir(dir_a_ + "/probe");
+  bool saved = true;
+  if (permissions_enforced)
+    DriveDialogs([&]() { saved = window_->ApplySettingsDialogEdits(edited, {{5, 2}}); });
+  QFile::setPermissions(dir_a_, dir_permissions);
+  QFile::setPermissions(file_a_, file_permissions);
+  if (!permissions_enforced)
+    GTEST_SKIP() << "directory permissions not enforced";
+
+  EXPECT_FALSE(saved);
+  EXPECT_EQ(message_boxes_, QStringList{"Label Files Not Changed"});
+  // The open image may be saved again (same polygons), but keeps the removed class id
+  EXPECT_TRUE(ReadAll(label_a_).startsWith("5 ")) << ReadAll(label_a_).toStdString();
+  EXPECT_EQ(Canvas()->GetAnnotationSet()->GetSegments().front().class_id, 5);
+  EXPECT_EQ(ReadAll(file_a_), project_before);
 }
 
 // NextClass and PreviousClass select a valid class when the current id has no class any more

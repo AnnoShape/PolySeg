@@ -137,6 +137,11 @@ class MainWindow : public QMainWindow
 
   // Settings
   void ShowProjectSettings();
+  // Applies an accepted settings dialog: saves the open image, then the project file
+  // (ApplyProjectConfigEdits), and only when that save succeeded rewrites the label files of
+  // removed classes (ApplyClassRemap). Errors of the label files are shown in a message box.
+  // Returns whether the project file was saved.
+  bool ApplySettingsDialogEdits(const ProjectConfig& config, const QMap<int, int>& class_remap);
   // Takes edits from a settings dialog: saves the project file (false when there is none or
   // the write failed), keeps the current class only if it still exists, refreshes the UI.
   bool ApplyProjectConfigEdits(const ProjectConfig& config);

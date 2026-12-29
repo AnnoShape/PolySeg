@@ -2013,9 +2013,7 @@ void MainWindow::ShowProjectSettings()
 
   if (dialog.exec() == QDialog::Accepted)
   {
-    // Label files first: the open image is saved with its classes as they were.
-    ReportClassRemapErrors(ApplyClassRemap(dialog.PendingClassRemap()));
-    const bool saved = ApplyProjectConfigEdits(dialog.GetConfig());
+    const bool saved = ApplySettingsDialogEdits(dialog.GetConfig(), dialog.PendingClassRemap());
     if (!saved)
     {
       QMessageBox::warning(this, "Settings Not Saved",
@@ -2027,6 +2025,39 @@ void MainWindow::ShowProjectSettings()
     QMessageBox::information(this, "Settings Saved",
                              "Project settings have been saved successfully.");
   }
+}
+
+bool MainWindow::ApplySettingsDialogEdits(const ProjectConfig& config,
+                                          const QMap<int, int>& class_remap)
+{
+  const bool remap_requested = !class_remap.isEmpty() && !project_directory_.isEmpty();
+  classids::RewriteResult remap_result;
+  // The open image is saved before the classes change, with its classes as they were.
+  bool remap_allowed = true;
+  if (remap_requested && !SaveOpenImageIfChanged())
+  {
+    remap_result.errors.append("The open image could not be saved, so no label file was changed: " +
+                               last_save_error_);
+    remap_allowed = false;
+  }
+  const bool saved = ApplyProjectConfigEdits(config);
+  if (remap_requested && remap_allowed)
+  {
+    // Label files are rewritten only once the project file holds the new classes: a failed
+    // save must not leave label files that no longer match the saved project.
+    if (saved)
+    {
+      remap_result = ApplyClassRemap(class_remap);
+    }
+    else
+    {
+      remap_result.errors.append(
+          "The project file could not be saved, so no label file was changed: " + last_save_error_);
+      statusBar()->showMessage(remap_result.errors.first(), kSaveErrorTimeoutMs);
+    }
+  }
+  ReportClassRemapErrors(remap_result);
+  return saved;
 }
 
 bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
@@ -2078,10 +2109,11 @@ classids::RewriteResult MainWindow::ApplyClassRemap(const QMap<int, int>& mappin
     return result;
   }
   result = classids::RewriteClassIds(Labels().LabelsDirectory(), mapping);
-  spdlog::info("Removed classes: {} label file(s) changed, {} polygon(s) reassigned, {} deleted, "
-               "{} error(s)",
-               result.files_changed, result.polygons_reassigned, result.polygons_deleted,
-               result.errors.size());
+  spdlog::info(
+      "Removed classes: {} label file(s) changed, {} polygon(s) reassigned, {} deleted, "
+      "{} error(s)",
+      result.files_changed, result.polygons_reassigned, result.polygons_deleted,
+      result.errors.size());
   // The open image shows the rewritten file; its undo history held the old class ids.
   if (current_image_index_ >= 0 && current_image_index_ < image_list_.size())
     LoadImageAtIndex(current_image_index_);
@@ -2724,9 +2756,9 @@ void MainWindow::EditShortcuts()
   // otherwise class and guideline edits made here were silently lost.
   if (dialog->exec() == QDialog::Accepted)
   {
-    ReportClassRemapErrors(ApplyClassRemap(dialog->PendingClassRemap()));
     // Without an open project there is no project file to write.
-    if (!ApplyProjectConfigEdits(dialog->GetConfig()) && !project_file_path_.isEmpty())
+    if (!ApplySettingsDialogEdits(dialog->GetConfig(), dialog->PendingClassRemap()) &&
+        !project_file_path_.isEmpty())
     {
       QMessageBox::warning(this, "Settings Not Saved",
                            "The settings apply to this session, but the project file could not "
