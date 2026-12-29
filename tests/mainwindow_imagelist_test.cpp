@@ -233,3 +233,30 @@ TEST_F(MainWindowImageListTest, RescanAddsNewImagesToTheList)
   EXPECT_EQ(Current(), "b.png");
   EXPECT_EQ(MarkedRow(), 2);
 }
+
+TEST_F(MainWindowImageListTest, ClickingAFilteredRowShowsThatImageAndFocusesTheCanvas)
+{
+  dock_->NameFilterEdit()->setText("c");
+  ASSERT_EQ(dock_->FilterModel()->rowCount(), 1);
+  QListView* view = dock_->View();
+  const QRect row = view->visualRect(dock_->FilterModel()->index(0, 0));
+  ASSERT_TRUE(row.isValid());
+  QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, row.center());
+  EXPECT_EQ(Current(), "c.png");
+  EXPECT_EQ(MarkedRow(), 2);
+  // Canvas keys (numbers, Delete, Enter) go to the canvas again, not to the list.
+  EXPECT_EQ(window_->focusWidget(), canvas_);
+}
+
+TEST_F(MainWindowImageListTest, ListKeysStayInAFloatingDock)
+{
+  dock_->setFloating(true);
+  dock_->show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(dock_));
+  QListView* view = dock_->View();
+  view->setFocus();
+  // End moves in the list; it does not switch to the last image behind it.
+  QTest::keyClick(view, Qt::Key_End);
+  EXPECT_EQ(Current(), "a.png");
+  EXPECT_EQ(view->currentIndex().row(), 2);
+}

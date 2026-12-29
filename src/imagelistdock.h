@@ -19,7 +19,7 @@ class ImageListDock : public QDockWidget
   Q_OBJECT
 
  public:
-  ImageListDock(ImageListModel* model, QWidget* parent = nullptr);
+  explicit ImageListDock(ImageListModel* model, QWidget* parent = nullptr);
 
   // Marks the image at `row` of the model as the shown one (selects and scrolls to it when the
   // filters let it through); -1 clears the mark.
