@@ -755,8 +755,9 @@ void MainWindow::AddImageFiles(const QStringList& files)
   }
   if (!stem_conflicts.isEmpty())
   {
-    message += QString("\nSkipped, the label file name is already used by another image "
-                       "(same name, other extension or case):\n%1\n")
+    message += QString(
+                   "\nSkipped, the label file name is already used by another image "
+                   "(same name, other extension or case):\n%1\n")
                    .arg(stem_conflicts.join("\n"));
   }
   if (!failed.isEmpty())
@@ -1820,16 +1821,19 @@ void MainWindow::UpdateLabelStemCollisions()
   for (const QStringList& group :
        LabelStore::FindLabelStemCollisions(image_list_, Qt::CaseSensitive))
   {
-    for (const QString& image : group) label_blocked_images_.insert(image);
+    for (const QString& image : group)
+      label_blocked_images_.insert(image);
   }
   ai_plugin_manager_->SetLabelBlockedImages(label_blocked_images_);
   ui->label->SetReadOnly(IsLabelBlocked(current_image_path_));
 
   // Warn once per change, not on every rescan of the same project state
   const QList<QStringList> groups = LabelStore::FindLabelStemCollisions(image_list_);
-  if (groups == warned_label_stem_collisions_) return;
+  if (groups == warned_label_stem_collisions_)
+    return;
   warned_label_stem_collisions_ = groups;
-  if (groups.isEmpty()) return;
+  if (groups.isEmpty())
+    return;
 
   QStringList lines;
   for (const QStringList& group : groups)
@@ -1995,8 +1999,7 @@ void MainWindow::RunAutoDetect()
 {
   if (IsLabelBlocked(current_image_path_))
   {
-    statusBar()->showMessage(LabelStemCollisionSaveError(current_image_path_),
-                             kSaveErrorTimeoutMs);
+    statusBar()->showMessage(LabelStemCollisionSaveError(current_image_path_), kSaveErrorTimeoutMs);
     return;
   }
   ai_plugin_manager_->RunAutoDetect(current_image_path_);
@@ -2193,8 +2196,7 @@ void MainWindow::RejectCurrentAnnotations()
 
   if (IsLabelBlocked(current_image_path_))
   {
-    statusBar()->showMessage(LabelStemCollisionSaveError(current_image_path_),
-                             kSaveErrorTimeoutMs);
+    statusBar()->showMessage(LabelStemCollisionSaveError(current_image_path_), kSaveErrorTimeoutMs);
     return;
   }
 

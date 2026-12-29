@@ -229,7 +229,8 @@ class MainWindowNavigationTest : public ::testing::Test
                      [&]()
                      {
                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                       if (box == nullptr) return;
+                       if (box == nullptr)
+                         return;
                        boxes << box->windowTitle() + ": " + box->text();
                        box->done(QMessageBox::Ok);
                      });
@@ -881,8 +882,9 @@ TEST_F(MainWindowNavigationTest, ExistingSharedLabelFileWarnsAndBlocksSave)
 
   ASSERT_EQ(Current(), "a.jpg");
   EXPECT_TRUE(canvas_->IsReadOnly());
-  EXPECT_EQ(ImageStatus(), "Image 1/4 - Annotated - a.jpg (20x10) [labels not saved: shared "
-                           "name with a.png]");
+  EXPECT_EQ(ImageStatus(),
+            "Image 1/4 - Annotated - a.jpg (20x10) [labels not saved: shared "
+            "name with a.png]");
   const QStringList save_boxes = RecordMessageBoxes([&]() { window_->Save(); });
   ASSERT_EQ(save_boxes.size(), 1);
   EXPECT_TRUE(save_boxes[0].startsWith("Save Failed:")) << save_boxes[0].toStdString();

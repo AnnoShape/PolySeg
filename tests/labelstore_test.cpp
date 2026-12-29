@@ -825,8 +825,7 @@ TEST(LabelStoreStemTest, CaseSensitiveFindsOnlyExactStems)
 {
   const QStringList images{"x.jpg", "X.PNG", "x.png", "b.png", "B.bmp"};
   EXPECT_EQ(LabelStore::LabelStemKey("X.PNG", Qt::CaseSensitive), "X");
-  const QList<QStringList> groups =
-      LabelStore::FindLabelStemCollisions(images, Qt::CaseSensitive);
+  const QList<QStringList> groups = LabelStore::FindLabelStemCollisions(images, Qt::CaseSensitive);
   ASSERT_EQ(groups.size(), 1);
   EXPECT_EQ(groups[0], (QStringList{"x.jpg", "x.png"}));
 }

@@ -192,7 +192,8 @@ QString LabelStore::FindLabelStemOwner(const QString& image, const QStringList& 
   const QString key = LabelStemKey(image);
   for (const QString& other : images)
   {
-    if (other != name && LabelStemKey(other) == key) return other;
+    if (other != name && LabelStemKey(other) == key)
+      return other;
   }
   return {};
 }

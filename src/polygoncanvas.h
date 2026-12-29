@@ -53,6 +53,7 @@ class PolygonCanvas : public QLabel
   // failure (the previous file is kept); `error` receives the reason.
   bool ExportAnnotations(const QString& filename, int class_id = 0, QString* error = nullptr);
   void LoadAnnotations(const QString& filepath, const QVector<QColor>& class_colors);
+  // Removes every polygon; does nothing on a read-only canvas (PS-905).
   void ClearAllPolygons();
   // Deletes all polygons as one undoable step (Undo restores them) and emits PolygonsChanged.
   void DeleteAllPolygons();

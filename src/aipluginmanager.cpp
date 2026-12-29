@@ -151,7 +151,8 @@ void AIPluginManager::SetLabelBlockedImages(const QSet<QString>& images)
 bool AIPluginManager::LabelsBlocked(const QString& image_path, bool quiet)
 {
   const QString name = QFileInfo(image_path).fileName();
-  if (!label_blocked_images_.contains(name)) return false;
+  if (!label_blocked_images_.contains(name))
+    return false;
   if (!quiet)
   {
     emit StatusMessage(
@@ -1014,7 +1015,8 @@ bool AIPluginManager::SessionStart(bool serve, PluginServeStart* start, QString*
 
 void AIPluginManager::BatchDetectOnImage(const QString& image_path)
 {
-  if (LabelsBlocked(image_path)) return;
+  if (LabelsBlocked(image_path))
+    return;
   PluginRunRequest request;
   QString error;
   if (!BuildDetectRequest(image_path, &request, &error))
@@ -1150,7 +1152,8 @@ bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJson
 
 bool AIPluginManager::SaveToMetaFile(const QString& image_path)
 {
-  if (LabelsBlocked(image_path)) return false;
+  if (LabelsBlocked(image_path))
+    return false;
   QString meta_path = Labels().MetaPath(image_path);
 
   // Use existing ExportAnnotations logic but to .meta file
@@ -1167,7 +1170,8 @@ bool AIPluginManager::SaveToMetaFile(const QString& image_path)
 void AIPluginManager::LoadFromMetaFile(const QString& image_path)
 {
   // The shared .meta may hold the other image's detections
-  if (LabelsBlocked(image_path, true)) return;
+  if (LabelsBlocked(image_path, true))
+    return;
   QString meta_path = Labels().ReadableMetaPath(image_path);
 
   if (!QFile::exists(meta_path))
@@ -1182,7 +1186,8 @@ void AIPluginManager::LoadFromMetaFile(const QString& image_path)
 
 bool AIPluginManager::PromoteMetaToApproved(const QString& image_path)
 {
-  if (LabelsBlocked(image_path)) return false;
+  if (LabelsBlocked(image_path))
+    return false;
   const QString image_name = QFileInfo(image_path).fileName();
   QString error;
   switch (Labels().PromoteMetaToApproved(image_path, &error))
@@ -1203,7 +1208,8 @@ bool AIPluginManager::PromoteMetaToApproved(const QString& image_path)
 void AIPluginManager::DeleteMetaFile(const QString& image_path)
 {
   // The .meta may hold the other image's detections
-  if (LabelsBlocked(image_path)) return;
+  if (LabelsBlocked(image_path))
+    return;
   if (Labels().DeleteMeta(image_path))
   {
     spdlog::info("Rejected meta file: {}", QFileInfo(image_path).fileName().toStdString());
