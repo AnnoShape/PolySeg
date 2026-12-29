@@ -47,6 +47,18 @@ DatasetExportOptions ExportOptionsFromJson(const QJsonObject& json)
   return options;
 }
 
+// A timeout in seconds as read from JSON: below one second (or not a number) `default_s`, longer
+// than PluginConfig::kMaxTimeoutS cut to it. Read as double, so 1e10 is cut, not refused.
+int NormalizeTimeoutS(const QJsonValue& value, int default_s)
+{
+  const double seconds = value.toDouble(0.0);
+  if (!(seconds >= 1.0))
+  {
+    return default_s;
+  }
+  return static_cast<int>(std::min(seconds, static_cast<double>(PluginConfig::kMaxTimeoutS)));
+}
+
 }  // namespace
 
 PluginConfig::PluginConfig()
@@ -152,18 +164,8 @@ PluginConfig PluginConfig::FromJson(const QJsonObject& json)
   // Longer ones are cut to the maximum (the settings tab allows no more, and milliseconds must
   // fit an int).
   const PluginConfig defaults;
-  pc.startup_timeout_s = json["startup_timeout_s"].toInt(0);
-  if (pc.startup_timeout_s < 1)
-  {
-    pc.startup_timeout_s = defaults.startup_timeout_s;
-  }
-  pc.startup_timeout_s = std::min(pc.startup_timeout_s, PluginConfig::kMaxTimeoutS);
-  pc.image_timeout_s = json["image_timeout_s"].toInt(0);
-  if (pc.image_timeout_s < 1)
-  {
-    pc.image_timeout_s = defaults.image_timeout_s;
-  }
-  pc.image_timeout_s = std::min(pc.image_timeout_s, PluginConfig::kMaxTimeoutS);
+  pc.startup_timeout_s = NormalizeTimeoutS(json["startup_timeout_s"], defaults.startup_timeout_s);
+  pc.image_timeout_s = NormalizeTimeoutS(json["image_timeout_s"], defaults.image_timeout_s);
 
   QJsonObject settings_obj = json["settings"].toObject();
   for (auto it = settings_obj.begin(); it != settings_obj.end(); ++it)

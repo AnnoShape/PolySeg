@@ -1487,6 +1487,12 @@ TEST(PluginConfigServeTest, MissingOrInvalidServeFieldsGetDefaults)
       QJsonObject{{"startup_timeout_s", 2147484}, {"image_timeout_s", 3601}});
   EXPECT_EQ(huge.startup_timeout_s, 3600);
   EXPECT_EQ(huge.image_timeout_s, 3600);
+
+  // Beyond the int range or fractional: still cut, not refused
+  const PluginConfig beyond_int =
+      PluginConfig::FromJson(QJsonObject{{"startup_timeout_s", 1e10}, {"image_timeout_s", 2.5}});
+  EXPECT_EQ(beyond_int.startup_timeout_s, 3600);
+  EXPECT_EQ(beyond_int.image_timeout_s, 2);
 }
 
 TEST(PluginConfigServeTest, WritesServeFieldsOnlyWhenSet)
