@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <memory>
 
 #include "batchdetectcontroller.h"
@@ -35,6 +36,9 @@ class AIPluginManager : public QObject
   void SetProjectDirectory(const QString& dir);
   const QString& ProjectDirectory() const { return project_directory_; }
   void SetImageList(const QStringList* list);
+  // Path of the image shown now: the detections of a serve auto-detect are
+  // applied only while its image is still shown. Unset: always applied.
+  void SetCurrentImageSource(std::function<QString()> source);
   // Runs the detection plugin processes; the default, also used for a null
   // `runner`, is a QProcessPluginRunner.
   void SetPluginRunner(std::unique_ptr<IPluginRunner> runner);
@@ -56,7 +60,9 @@ class AIPluginManager : public QObject
   // (BatchProgress, BatchFinished); the plugin's serve mode is used when
   // serve_args is set.
   void RunBatchDetect();
+  // True while a batch or a serve auto-detect runs (they share the controller).
   bool IsBatchRunning() const { return batch_->IsRunning(); }
+  bool IsAutoDetectRunning() const { return auto_detect_ && batch_->IsRunning(); }
   void CancelBatch();
   // Stops every detection plugin process: a running batch or auto-detect is
   // cancelled and a loaded serve plugin is stopped. Training is not affected.
@@ -97,6 +103,8 @@ class AIPluginManager : public QObject
   // Emitted from the event loop after the batch ended. `report` is the
   // summary for the user; empty when it was cancelled or not approved.
   void BatchFinished(const BatchDetectSummary& summary, const QString& report);
+  // A serve auto-detect started (true) or ended (false), for a lasting indicator.
+  void AutoDetectRunning(bool running);
 
  private:
   // Program and arguments for the configured plugin (see plugincommand.h).
@@ -130,7 +138,12 @@ class AIPluginManager : public QObject
   void OnServeAutoDetectFinished(const BatchDetectSummary& summary);
   void OnBatchFinished(const BatchDetectSummary& summary);
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
-  void ParseDetectionResults(const QString& json_output);
+  // Adds the detections to the canvas. `modal`: messages and the summary in
+  // message boxes (the blocking auto-detect); otherwise non-modal only, for
+  // results that arrive while the user may be drawing.
+  void ParseDetectionResults(const QString& json_output, bool modal = true);
+  // A warning that neither blocks nor takes the keyboard focus.
+  void ShowNonModalWarning(const QString& title, const QString& text);
   LabelStore Labels() const { return LabelStore(project_directory_); }
 
   ProjectConfig* project_config_;
@@ -146,8 +159,9 @@ class AIPluginManager : public QObject
   int batch_detected_ = 0;    // Images of the running batch with a .meta file.
   bool auto_detect_ = false;  // The controller runs a serve auto-detect, not a batch.
   QJsonArray auto_detect_detections_;
-  qint64 auto_detect_pixmap_key_ = 0;  // Image the running auto-detect belongs to.
-  QString last_failure_;               // Reason of the last failed image.
+  QString auto_detect_image_;  // Image the running auto-detect belongs to.
+  std::function<QString()> current_image_source_;
+  QString last_failure_;  // Reason of the last failed image.
   // OnPluginConfigChanged() came while a batch ran: applied when it finishes.
   bool plugin_config_changed_ = false;
   QProcess* training_process_;

@@ -125,6 +125,11 @@ void AIPluginManager::SetImageList(const QStringList* list)
   image_list_ = list;
 }
 
+void AIPluginManager::SetCurrentImageSource(std::function<QString()> source)
+{
+  current_image_source_ = std::move(source);
+}
+
 void AIPluginManager::SetPluginRunner(std::unique_ptr<IPluginRunner> runner)
 {
   plugin_runner_ = runner ? std::move(runner) : std::make_unique<QProcessPluginRunner>();
@@ -299,8 +304,19 @@ void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invo
   ParseDetectionResults(output);
 }
 
-void AIPluginManager::ParseDetectionResults(const QString& json_output)
+void AIPluginManager::ParseDetectionResults(const QString& json_output, bool modal)
 {
+  const auto warn = [this, modal](const QString& title, const QString& text)
+  {
+    if (modal)
+    {
+      QMessageBox::warning(nullptr, title, text);
+    }
+    else
+    {
+      ShowNonModalWarning(title, text);
+    }
+  };
   // Try to parse the output directly first
   QJsonDocument doc = QJsonDocument::fromJson(json_output.toUtf8());
 
@@ -317,7 +333,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
   if (doc.isNull() || !doc.isObject())
   {
-    QMessageBox::warning(nullptr, "Parse Error", "Plugin did not return valid JSON output.");
+    warn("Parse Error", "Plugin did not return valid JSON output.");
     return;
   }
 
@@ -325,7 +341,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
   if (!root.contains("detections") || !root["detections"].isArray())
   {
-    QMessageBox::warning(nullptr, "Parse Error", "Plugin output missing 'detections' array.");
+    warn("Parse Error", "Plugin output missing 'detections' array.");
     return;
   }
 
@@ -336,7 +352,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
   QPixmap pixmap = canvas_->GetPixmap();
   if (pixmap.isNull())
   {
-    QMessageBox::warning(nullptr, "No Image", "No image loaded.");
+    warn("No Image", "No image loaded.");
     return;
   }
 
@@ -449,7 +465,10 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
         "The plugin ran but no valid polygons were found.";
   }
 
-  QMessageBox::information(nullptr, "Detection Complete", summary);
+  if (modal)
+  {
+    QMessageBox::information(nullptr, "Detection Complete", summary);
+  }
 
   emit StatusMessage(QString("Plugin detected %1 objects").arg(added), 5000);
   emit DetectionComplete(added);
@@ -520,8 +539,9 @@ void AIPluginManager::RunServeAutoDetect(const QString& image_path)
 {
   // The detections belong to the image shown now; if another one is shown when they
   // are applied, they are dropped (OnServeAutoDetectFinished)
-  auto_detect_pixmap_key_ = canvas_->GetPixmap().cacheKey();
+  auto_detect_image_ = image_path;
   auto_detect_ = true;
+  emit AutoDetectRunning(true);
   auto_detect_detections_ = QJsonArray();
   last_failure_.clear();
   BatchDetectController::Hooks hooks = SessionHooks(true);
@@ -537,7 +557,14 @@ void AIPluginManager::RunServeAutoDetect(const QString& image_path)
 void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summary)
 {
   auto_detect_ = false;
-  if (summary.cancelled || summary.stop_reason == BatchDetectController::kNotApproved)
+  emit AutoDetectRunning(false);
+  // The result arrives while the user may be drawing: nothing below is modal or takes the focus
+  if (summary.cancelled)
+  {
+    emit StatusMessage("Auto-detect cancelled", 5000);
+    return;
+  }
+  if (summary.stop_reason == BatchDetectController::kNotApproved)
   {
     return;
   }
@@ -545,22 +572,34 @@ void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summar
   {
     const QString reason = summary.stop_reason.isEmpty() ? last_failure_ : summary.stop_reason;
     // Shown once the plugin's signal handling has returned
-    QTimer::singleShot(0, this,
-                       [reason]() { QMessageBox::warning(nullptr, "Plugin Error", reason); });
+    QTimer::singleShot(0, this, [this, reason]() { ShowNonModalWarning("Plugin Error", reason); });
     return;
   }
   const QJsonDocument output(QJsonObject{{"detections", auto_detect_detections_}});
-  const qint64 pixmap_key = auto_detect_pixmap_key_;
+  const QString image = auto_detect_image_;
   QTimer::singleShot(0, this,
-                     [this, output, pixmap_key]()
+                     [this, output, image]()
                      {
-                       if (canvas_->GetPixmap().cacheKey() != pixmap_key)
+                       // The path, not the pixmap: a reload of the same image (display mode)
+                       // keeps the detections
+                       if (current_image_source_ && current_image_source_() != image)
                        {
                          emit StatusMessage(kImageChangedMessage, 10000);
                          return;
                        }
-                       ParseDetectionResults(QString::fromUtf8(output.toJson()));
+                       ParseDetectionResults(QString::fromUtf8(output.toJson()), false);
                      });
+}
+
+void AIPluginManager::ShowNonModalWarning(const QString& title, const QString& text)
+{
+  QWidget* parent = canvas_ != nullptr ? canvas_->window() : nullptr;
+  auto* box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Close, parent);
+  box->setAttribute(Qt::WA_DeleteOnClose);
+  box->setAttribute(Qt::WA_ShowWithoutActivating);
+  box->setWindowModality(Qt::NonModal);
+  box->show();
+  emit StatusMessage(title + ": " + text.section('\n', 0, 0), 10000);
 }
 
 bool AIPluginManager::WriteDataYaml(QString* error) const

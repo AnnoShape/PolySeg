@@ -117,6 +117,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ai_plugin_manager_, &AIPluginManager::BatchProgress, this,
           &MainWindow::ShowBatchProgress);
   connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, this, &MainWindow::ShowBatchReport);
+  ai_plugin_manager_->SetCurrentImageSource([this]() { return current_image_path_; });
 
   // Setup status bar
   status_left_ = new QLabel(this);
@@ -126,6 +127,29 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   statusBar()->addWidget(status_left_, 1);
   statusBar()->addWidget(status_center_, 2);
   statusBar()->addWidget(status_right_, 1);
+
+  // Lasting indicator of a serve auto-detect, which runs in the background; its button cancels
+  // it without taking the keyboard focus from the canvas
+  auto_detect_indicator_ = new QWidget(this);
+  auto* indicator_layout = new QHBoxLayout(auto_detect_indicator_);
+  indicator_layout->setContentsMargins(0, 0, 0, 0);
+  indicator_layout->addWidget(new QLabel("Auto-detect running...", auto_detect_indicator_));
+  auto* auto_detect_cancel = new QPushButton("Cancel", auto_detect_indicator_);
+  auto_detect_cancel->setObjectName("autoDetectCancelButton");
+  auto_detect_cancel->setFocusPolicy(Qt::NoFocus);
+  indicator_layout->addWidget(auto_detect_cancel);
+  statusBar()->addPermanentWidget(auto_detect_indicator_);
+  auto_detect_indicator_->hide();
+  connect(auto_detect_cancel, &QPushButton::clicked, this,
+          [this]()
+          {
+            if (ai_plugin_manager_->IsAutoDetectRunning())
+            {
+              ai_plugin_manager_->CancelBatch();
+            }
+          });
+  connect(ai_plugin_manager_, &AIPluginManager::AutoDetectRunning, auto_detect_indicator_,
+          &QWidget::setVisible);
 
   status_left_->setText("Ready");
   status_center_->setText("No project loaded");
@@ -1314,9 +1338,21 @@ void MainWindow::ShowBatchProgress(int done, int total, const QString& image_pat
     batch_progress_->setAutoClose(false);
     batch_progress_->setAutoReset(false);
     batch_progress_->setMinimumDuration(0);
-    // Cancel and closing the dialog both stop the batch (and only hide the report at the end)
-    connect(batch_progress_, &QProgressDialog::canceled, ai_plugin_manager_,
-            &AIPluginManager::CancelBatch);
+    // Shown without taking the focus from the canvas, where Esc cancels a polygon
+    batch_progress_->setAttribute(Qt::WA_ShowWithoutActivating);
+    // Only the button stops the batch; Esc and closing the window just hide it. After the
+    // report it reads Close, and an auto-detect started since is not this window's to cancel.
+    auto* cancel_button = new QPushButton("Cancel", batch_progress_);
+    batch_progress_->setCancelButton(cancel_button);
+    connect(cancel_button, &QPushButton::clicked, this,
+            [this]()
+            {
+              const AIPluginManager* manager = ai_plugin_manager_;
+              if (manager->IsBatchRunning() && !manager->IsAutoDetectRunning())
+              {
+                ai_plugin_manager_->CancelBatch();
+              }
+            });
   }
   batch_progress_->setCancelButtonText("Cancel");
   batch_progress_->setMaximum(std::max(total, 1));

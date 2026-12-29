@@ -231,6 +231,8 @@ class MainWindow : public QMainWindow
 
   // Non-modal batch detection progress, created on first use
   QProgressDialog* batch_progress_ = nullptr;
+  // Status bar indicator with Cancel, visible while a serve auto-detect runs
+  QWidget* auto_detect_indicator_ = nullptr;
 
   // Non-modal guideline window, created on first use
   ClassGuidelineWindow* guideline_window_ = nullptr;

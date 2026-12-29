@@ -225,6 +225,29 @@ class AIPluginManagerRunnerTest : public ::testing::Test
     canvas_.SetAnnotationSet(&annotations_);
     canvas_.setPixmap(QPixmap::fromImage(QImage(image_path_)));
     manager_.SetCanvas(&canvas_);
+    shown_image_ = image_path_;
+    manager_.SetCurrentImageSource([this]() { return shown_image_; });
+  }
+
+  // Shows another image on the canvas, as navigating to it does.
+  void ShowOtherImage()
+  {
+    QImage other(16, 16, QImage::Format_RGB32);
+    other.fill(Qt::white);
+    canvas_.setPixmap(QPixmap::fromImage(other));
+    shown_image_ = project_ + "/images/other.png";
+  }
+
+  // The visible non-modal message box titled `title`, if any.
+  static QMessageBox* NonModalBox(const QString& title)
+  {
+    for (QWidget* widget : QApplication::topLevelWidgets())
+    {
+      auto* box = qobject_cast<QMessageBox*>(widget);
+      if (box != nullptr && box->isVisible() && box->windowTitle() == title)
+        return box;
+    }
+    return nullptr;
   }
 
   // Runs single image detection with `output` as the plugin's answer.
@@ -247,6 +270,7 @@ class AIPluginManagerRunnerTest : public ::testing::Test
   QTemporaryDir dir_;
   QString project_;
   QString image_path_;
+  QString shown_image_;  // What the current image source reports.
   ProjectConfig config_;
   segcore::AnnotationSet annotations_;
   PolygonCanvas canvas_{nullptr};
@@ -1116,18 +1140,27 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectUsesServeSessionInBackground)
   QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
   QSignalSpy progress(&manager_, &AIPluginManager::BatchProgress);
   QSignalSpy finished(&manager_, &AIPluginManager::BatchFinished);
+  QSignalSpy running(&manager_, &AIPluginManager::AutoDetectRunning);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
 
-  modals_.Expect();
   manager_.RunAutoDetect(image_path_);
   EXPECT_TRUE(manager_.IsBatchRunning());
+  EXPECT_TRUE(manager_.IsAutoDetectRunning());
+  ASSERT_EQ(running.count(), 1);
+  EXPECT_TRUE(running.first().first().toBool());
   ASSERT_EQ(serve_->requests.size(), 1);
   EXPECT_EQ(serve_->requests.first().image_path, image_path_);
   serve_->EmitResult(Detections(kOneDetection));
+  EXPECT_FALSE(manager_.IsAutoDetectRunning());
+  ASSERT_EQ(running.count(), 2);
+  EXPECT_FALSE(running.last().first().toBool());
   ASSERT_TRUE(QTest::qWaitFor([&]() { return done.count() == 1; }, 60000));
 
   EXPECT_TRUE(runner_->requests.isEmpty());
   EXPECT_EQ(annotations_.GetSegments().size(), 1u);
-  EXPECT_EQ(modals_.titles, QStringList{"Detection Complete"});
+  // The result arrives while the user may be drawing: a status message, no modal box
+  EXPECT_TRUE(modals_.titles.isEmpty());
+  EXPECT_EQ(status.last().first().toString(), "Plugin detected 1 objects");
   EXPECT_EQ(progress.count(), 0);
   EXPECT_EQ(finished.count(), 0);
   // The model stays loaded: the next auto-detect needs no start
@@ -1144,9 +1177,7 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectServeDropsResultForChangedImage)
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
 
   manager_.RunAutoDetect(image_path_);
-  QImage other(16, 16, QImage::Format_RGB32);
-  other.fill(Qt::white);
-  canvas_.setPixmap(QPixmap::fromImage(other));
+  ShowOtherImage();
   serve_->EmitResult(Detections(kOneDetection));
   ASSERT_TRUE(QTest::qWaitFor(
       [&]() { return status.last().first().toString().contains("image changed"); }, 60000));
@@ -1164,9 +1195,7 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectServeDropsResultWhenImageChangesBefo
 
   manager_.RunAutoDetect(image_path_);
   serve_->EmitResult(Detections(kOneDetection));
-  QImage other(16, 16, QImage::Format_RGB32);
-  other.fill(Qt::white);
-  canvas_.setPixmap(QPixmap::fromImage(other));
+  ShowOtherImage();
   ASSERT_TRUE(QTest::qWaitFor(
       [&]() { return status.last().first().toString().contains("image changed"); }, 60000));
 
@@ -1179,14 +1208,49 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectServeStartFailureShowsReason)
   AttachCanvas();
   serve_->auto_ready = false;
 
-  modals_.Expect();
   manager_.RunAutoDetect(image_path_);
   serve_->EmitFailed("Plugin was not ready within 120 s");
-  ASSERT_TRUE(QTest::qWaitFor([this]() { return !modals_.titles.isEmpty(); }, 60000));
+  ASSERT_TRUE(QTest::qWaitFor([]() { return NonModalBox("Plugin Error") != nullptr; }, 60000));
 
+  // Neither modal nor taking the focus: the next click or Enter still reaches the canvas
+  QMessageBox* box = NonModalBox("Plugin Error");
   EXPECT_FALSE(manager_.IsBatchRunning());
-  EXPECT_EQ(modals_.titles, QStringList{"Plugin Error"});
-  EXPECT_EQ(modals_.texts.first(), "Plugin failed to start: Plugin was not ready within 120 s");
+  EXPECT_FALSE(box->isModal());
+  EXPECT_TRUE(box->testAttribute(Qt::WA_ShowWithoutActivating));
+  EXPECT_EQ(box->text(), "Plugin failed to start: Plugin was not ready within 120 s");
+  EXPECT_TRUE(modals_.titles.isEmpty());
+  box->close();
+}
+
+// Reloading the same image (e.g. another display mode) gives a new pixmap but keeps the result.
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeKeepsResultWhenSameImageIsReloaded)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+
+  manager_.RunAutoDetect(image_path_);
+  canvas_.setPixmap(QPixmap::fromImage(QImage(image_path_)));
+  serve_->EmitResult(Detections(kOneDetection));
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return done.count() == 1; }, 60000));
+
+  EXPECT_EQ(annotations_.GetSegments().size(), 1u);
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectServeCancelSaysSoAndEndsIndicator)
+{
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+  AttachCanvas();
+  QSignalSpy running(&manager_, &AIPluginManager::AutoDetectRunning);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  manager_.RunAutoDetect(image_path_);
+  manager_.CancelBatch();
+
+  EXPECT_FALSE(manager_.IsAutoDetectRunning());
+  ASSERT_EQ(running.count(), 2);
+  EXPECT_FALSE(running.last().first().toBool());
+  EXPECT_EQ(status.last().first().toString(), "Auto-detect cancelled");
 }
 
 // While a serve auto-detect runs, neither another auto-detect nor a batch starts; the message says

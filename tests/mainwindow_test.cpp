@@ -27,6 +27,7 @@
 #include <QTextEdit>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QTimer>
 #include <QToolTip>
 
@@ -41,6 +42,7 @@
 #include "classguidelinewindow.h"
 #include "edgeassist.h"
 #include "fakeservesession.h"
+#include "plugintrust.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "projectsettingstab.h"
@@ -1008,6 +1010,117 @@ TEST_F(MainWindowProjectStateTest, LeavingServeModeInSettingsStopsServePlugin)
   ASSERT_TRUE(window_->ApplyProjectConfigEdits(edited));
 
   EXPECT_EQ(serve_session->stop_count, 1);
+}
+
+namespace
+{
+
+// Enables a trusted plugin (serve mode with `serve`) in the window's project, with fake sessions
+// so that nothing is started; returns the manager.
+AIPluginManager* UseFakePlugin(MainWindow* window, bool serve, FakeServeSession** serve_session,
+                               FakeServeSession** one_shot_session)
+{
+  const QString dir = window->ProjectDirectory();
+  QFile script(dir + "/plugin.py");
+  EXPECT_TRUE(script.open(QIODevice::WriteOnly));
+  script.close();
+  ProjectConfig edited = window->Config();
+  PluginConfig plugin = edited.GetPluginConfig();
+  plugin.enabled = true;
+  plugin.command = "python3";
+  plugin.script_path = "plugin.py";
+  plugin.detect_args = "{image}";
+  plugin.serve_args = serve ? "serve" : "";
+  edited.SetPluginConfig(plugin);
+  EXPECT_TRUE(window->ApplyProjectConfigEdits(edited));
+  QSettings settings("PolySeg", "PolySeg");
+  plugintrust::SettingsTrustStore(&settings).Set(
+      plugintrust::ProjectKey(dir),
+      plugintrust::Fingerprint(window->Config().GetPluginConfig(), dir));
+
+  auto* manager = window->findChild<AIPluginManager*>();
+  auto serve_fake = std::make_unique<FakeServeSession>();
+  *serve_session = serve_fake.get();
+  manager->SetServeSession(std::move(serve_fake));
+  auto one_shot_fake = std::make_unique<FakeServeSession>();
+  *one_shot_session = one_shot_fake.get();
+  manager->SetOneShotSession(std::move(one_shot_fake));
+  return manager;
+}
+
+// Starts a batch, answering its confirmation with Yes.
+void StartBatch(AIPluginManager* manager)
+{
+  QTimer yes;
+  yes.setInterval(10);
+  QObject::connect(&yes, &QTimer::timeout,
+                   []()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                       box->button(QMessageBox::Yes)->click();
+                   });
+  yes.start();
+  manager->RunBatchDetect();
+}
+
+}  // namespace
+
+// PS-012: Esc cancels a polygon on the canvas; it (and closing the progress window) must not
+// abort the batch. Only the Cancel button does, and the window does not take the focus.
+TEST_F(MainWindowProjectStateTest, OnlyCancelButtonCancelsBatch)
+{
+  FakeServeSession* serve = nullptr;
+  FakeServeSession* one_shot = nullptr;
+  AIPluginManager* manager = UseFakePlugin(window_.get(), false, &serve, &one_shot);
+  ASSERT_TRUE(QFile::remove(label_a_));  // Approved images are skipped
+  StartBatch(manager);
+  ASSERT_TRUE(manager->IsBatchRunning());
+  auto* progress = window_->findChild<QProgressDialog*>();
+  ASSERT_NE(progress, nullptr);
+  EXPECT_TRUE(progress->testAttribute(Qt::WA_ShowWithoutActivating));
+
+  QTest::keyClick(progress, Qt::Key_Escape);
+  emit progress->canceled();  // What Esc in the active window and closing it emit
+  progress->close();
+  EXPECT_TRUE(manager->IsBatchRunning());
+  EXPECT_EQ(one_shot->stop_count, 0);
+
+  auto* cancel = progress->findChild<QPushButton*>();
+  ASSERT_NE(cancel, nullptr);
+  cancel->click();
+  EXPECT_FALSE(manager->IsBatchRunning());
+  EXPECT_EQ(one_shot->stop_count, 1);
+}
+
+// Closing the report of an earlier batch while a serve auto-detect runs leaves the auto-detect
+// (and its loaded plugin) alone; the status bar indicator cancels it.
+TEST_F(MainWindowProjectStateTest, ReportCloseLeavesAutoDetectRunning)
+{
+  FakeServeSession* serve = nullptr;
+  FakeServeSession* one_shot = nullptr;
+  AIPluginManager* manager = UseFakePlugin(window_.get(), true, &serve, &one_shot);
+  emit manager->BatchProgress(0, 1, window_->CurrentImagePath());
+  BatchDetectSummary summary;
+  summary.total = 1;
+  emit manager->BatchFinished(summary, "Batch detection complete!");
+  auto* progress = window_->findChild<QProgressDialog*>();
+  ASSERT_NE(progress, nullptr);
+  auto* indicator_cancel = window_->findChild<QPushButton*>("autoDetectCancelButton");
+  ASSERT_NE(indicator_cancel, nullptr);
+  EXPECT_TRUE(indicator_cancel->parentWidget()->isHidden());
+
+  manager->RunAutoDetect(window_->CurrentImagePath());
+  ASSERT_TRUE(manager->IsAutoDetectRunning());
+  EXPECT_FALSE(indicator_cancel->parentWidget()->isHidden());
+  EXPECT_EQ(indicator_cancel->focusPolicy(), Qt::NoFocus);
+  progress->findChild<QPushButton*>()->click();  // Close
+  EXPECT_TRUE(manager->IsAutoDetectRunning());
+  EXPECT_EQ(serve->stop_count, 0);
+
+  indicator_cancel->click();
+  EXPECT_FALSE(manager->IsBatchRunning());
+  EXPECT_EQ(serve->stop_count, 1);
+  EXPECT_TRUE(indicator_cancel->parentWidget()->isHidden());
 }
 
 // ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).
