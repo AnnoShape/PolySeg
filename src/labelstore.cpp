@@ -5,8 +5,6 @@
 #include <QFileInfo>
 #include <QTextStream>
 
-#include <segcore/normalized_format_serializer.h>
-
 #include "atomicfile.h"
 
 namespace
@@ -91,12 +89,37 @@ bool LabelStore::WriteLabelText(const QString& image, const std::string& text, S
                                error);
 }
 
-std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(const QString& image,
-                                                                    int width, int height) const
+std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(
+    const QString& image, int width, int height, segcore::NormalizedParseReport* report) const
 {
   const std::string text = ReadLabelText(image);
   if (text.empty()) return std::nullopt;
-  return segcore::NormalizedFormatToSegments(text, width, height);
+  return segcore::NormalizedFormatToSegments(text, width, height, report);
+}
+
+QString LabelStore::NextBackupPath(const QString& image) const
+{
+  const QString source = LabelPath(image);
+  QString target = source + ".bak";
+  for (int i = 1; QFile::exists(target); ++i)
+  {
+    target = QString("%1.bak.%2").arg(source).arg(i);
+  }
+  return target;
+}
+
+QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
+{
+  const QString source = LabelPath(image);
+  const QString target = NextBackupPath(image);
+  QFile file(source);
+  if (!file.copy(target))
+  {
+    if (error != nullptr)
+      *error = QString("Cannot back up %1: %2").arg(source, file.errorString());
+    return {};
+  }
+  return target;
 }
 
 bool LabelStore::WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments,

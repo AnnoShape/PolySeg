@@ -40,6 +40,45 @@ std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, 
                                        int precision = kDefaultNormalizedPrecision);
 std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h);
 
+// Why a line of a normalized label file was not read exactly as written.
+enum class NormalizedLineIssue
+{
+  kTooFewPoints,          // fewer than kMinPolygonPoints coordinate pairs (e.g. a YOLO box line)
+  kInvalidClassId,        // first token is not an integer
+  kInvalidCoordinate,     // a coordinate is not a finite number
+  kCoordinateOutOfRange,  // a coordinate maps beyond kMaxPixelCoordinate
+  kOddCoordinateCount     // a trailing unpaired token; the line is read without it
+};
+
+struct NormalizedLineDiagnostic
+{
+  int line_number = 0;  // 1-based, counting every line of the text
+  NormalizedLineIssue issue = NormalizedLineIssue::kTooFewPoints;
+};
+
+// What NormalizedFormatToSegments() could not read. Blank lines are not
+// issues. A line with kOddCoordinateCount is still loaded (minus the trailing
+// token); every other issue means the whole line was skipped. Either way,
+// writing the segments back would not reproduce the file.
+struct NormalizedParseReport
+{
+  std::vector<NormalizedLineDiagnostic> diagnostics;
+
+  bool IsLossless() const { return diagnostics.empty(); }
+  // Lines left out entirely (every issue except kOddCoordinateCount).
+  int SkippedLineCount() const;
+};
+
+// Same result as the overload above; additionally fills `report` (when not
+// null) without changing what is accepted.
+std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h,
+                                                NormalizedParseReport* report);
+
+const char* NormalizedLineIssueToString(NormalizedLineIssue issue);
+// "line 2: too few points; line 5: invalid coordinate" with at most
+// `max_lines` entries, followed by "; ...and N more" when there are more.
+std::string DescribeParseReport(const NormalizedParseReport& report, int max_lines = 5);
+
 // Detection format (YOLO style): one line per polygon,
 // `class_id x_center y_center width height` of the axis-aligned bounding box of
 // its vertices, divided by the image size. Export only; there is no reader.

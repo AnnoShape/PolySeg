@@ -223,6 +223,41 @@ TEST_F(LabelStoreTest, ReadEmptyLabelFileIsNullopt)
   EXPECT_FALSE(store_.ReadLabels("img.png", 100, 100).has_value());
 }
 
+TEST_F(LabelStoreTest, ReadLabelsReportsUnreadableLines)
+{
+  WriteFile("labels/img.txt", QByteArray(kLabelText) + "0 0.5 0.5 0.2 0.3\n");
+  segcore::NormalizedParseReport report;
+  const auto segments = store_.ReadLabels("img.png", 100, 100, &report);
+  ASSERT_TRUE(segments.has_value());
+  EXPECT_EQ(segments->size(), 2u);
+  ASSERT_EQ(report.diagnostics.size(), 1u);
+  EXPECT_EQ(report.diagnostics[0].line_number, 3);
+  EXPECT_EQ(report.diagnostics[0].issue, segcore::NormalizedLineIssue::kTooFewPoints);
+}
+
+TEST_F(LabelStoreTest, BackupLabelFileNeverOverwritesABackup)
+{
+  WriteFile("labels/img.txt", "first\n");
+  QString error;
+  EXPECT_EQ(store_.NextBackupPath("img.png"), project_ + "/labels/img.txt.bak");
+  EXPECT_EQ(store_.BackupLabelFile("img.png", &error), project_ + "/labels/img.txt.bak");
+  EXPECT_EQ(store_.NextBackupPath("img.png"), project_ + "/labels/img.txt.bak.1");
+  WriteFile("labels/img.txt", "second\n");
+  EXPECT_EQ(store_.BackupLabelFile("img.png", &error), project_ + "/labels/img.txt.bak.1");
+  EXPECT_EQ(ReadFile("labels/img.txt.bak"), "first\n");
+  EXPECT_EQ(ReadFile("labels/img.txt.bak.1"), "second\n");
+  EXPECT_EQ(ReadFile("labels/img.txt"), "second\n");
+  // A backup is not a label file of another image
+  EXPECT_EQ(store_.LabeledImages({"img.png", "img.txt.png"}), QStringList{"img.png"});
+}
+
+TEST_F(LabelStoreTest, BackupOfMissingLabelFails)
+{
+  QString error;
+  EXPECT_TRUE(store_.BackupLabelFile("img.png", &error).isEmpty());
+  EXPECT_FALSE(error.isEmpty());
+}
+
 TEST_F(LabelStoreTest, WriteCreatesLabelsDirectory)
 {
   ASSERT_FALSE(QDir(project_ + "/labels").exists());

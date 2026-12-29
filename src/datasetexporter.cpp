@@ -90,23 +90,6 @@ bool IsZeroArea(const segcore::Segment& seg, int width, int height)
   return segcore::PolygonDoubleArea(seg.points) / (2.0 * extent) <= tolerance;
 }
 
-// Label lines with content: each one is meant to be a polygon.
-int CountPolygonLines(const std::string& text)
-{
-  int count = 0;
-  size_t start = 0;
-  while (start < text.size())
-  {
-    size_t end = text.find('\n', start);
-    if (end == std::string::npos)
-      end = text.size();
-    if (text.find_first_not_of(" \t\r", start) < end)
-      ++count;
-    start = end + 1;
-  }
-  return count;
-}
-
 struct LabeledImage
 {
   int id = 0;  // 1-based position in the request's image list
@@ -173,10 +156,16 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
       skip("label file is empty or cannot be read");
       continue;
     }
+    segcore::NormalizedParseReport report;
     std::vector<segcore::Segment> parsed =
-        segcore::NormalizedFormatToSegments(text, size.width(), size.height());
-    // Lines the parser dropped had fewer than kMinPolygonPoints vertices.
-    int skipped = std::max(0, CountPolygonLines(text) - static_cast<int>(parsed.size()));
+        segcore::NormalizedFormatToSegments(text, size.width(), size.height(), &report);
+    // Lines the parser could not read count as skipped polygons
+    int skipped = report.SkippedLineCount();
+    if (!report.IsLossless())
+    {
+      result->unreadable_label_lines.push_back(
+          {image, QString::fromStdString(segcore::DescribeParseReport(report, 3))});
+    }
 
     LabeledImage entry;
     for (segcore::Segment& seg : parsed)

@@ -807,6 +807,12 @@ void MainWindow::ExportDataset()
                    .arg(result.skipped_polygons)
                    .arg(segcore::kMinPolygonPoints);
   }
+  if (!result.unreadable_label_lines.isEmpty())
+  {
+    skipped += QString("\n\n%1 label file(s) have lines that could not be read:\n%2")
+                   .arg(result.unreadable_label_lines.size())
+                   .arg(FormatExportSkips(result.unreadable_label_lines, 10));
+  }
 
   if (!result.ok)
   {
@@ -881,6 +887,22 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
 
   const LabelStore labels = Labels();
   QString error;
+  if (unreadable_label_lines_ > 0)
+  {
+    // The file still holds lines the editor could not load; keep a copy before
+    // the rewrite drops them, and do not rewrite when that fails.
+    const QString backup = labels.BackupLabelFile(current_image_path_, &error);
+    if (backup.isEmpty())
+    {
+      last_save_error_ = error;
+      statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
+      return false;
+    }
+    unreadable_label_lines_ = 0;
+    spdlog::warn("Unreadable label lines kept in backup {}", backup.toStdString());
+    statusBar()->showMessage("Original label file with unreadable lines backed up to " + backup,
+                             kSaveErrorTimeoutMs);
+  }
   const bool label_written = labels.WriteLabels(current_image_path_, anns.GetSegments(),
                                                 art->width(), art->height(), kind, &error);
   if (!label_written)
@@ -984,18 +1006,34 @@ void MainWindow::LoadImageAtIndex(int index)
 
   disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
-  if (auto segments = Labels().ReadLabels(imagePath, qimg.width(), qimg.height()))
+  segcore::NormalizedParseReport parse_report;
+  if (auto segments = Labels().ReadLabels(imagePath, qimg.width(), qimg.height(), &parse_report))
   {
     // Loaded labels are the baseline: they must not be undoable (Ctrl+Z right after
     // opening an image would otherwise remove them and auto-save the loss).
     project_core_.GetAnnotations(current_artifact_id_).LoadSegments(*segments);
   }
+  unreadable_label_lines_ = static_cast<int>(parse_report.diagnostics.size());
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
   ui->label->update();
   UpdateWindowTitle();
   UpdateStatusBar();
+  if (unreadable_label_lines_ > 0)
+  {
+    const QString details = QString::fromStdString(segcore::DescribeParseReport(parse_report));
+    const QString backup = Labels().NextBackupPath(imagePath);
+    spdlog::warn("{}: {} label line(s) not read exactly ({}); backup before the next save: {}",
+                 imagePath.toStdString(), unreadable_label_lines_, details.toStdString(),
+                 backup.toStdString());
+    statusBar()->showMessage(
+        QString("Warning: %1 label line(s) could not be read (%2). The file will be backed up "
+                "to %3 before the next save.")
+            .arg(unreadable_label_lines_)
+            .arg(details, backup),
+        kSaveErrorTimeoutMs);
+  }
 
   ui->label->setFocus();
 }
@@ -1907,11 +1945,16 @@ void MainWindow::UpdateStatusBar()
         annotated = " - Annotated";
         break;
     }
+    // Persistent PS-904 marker; the load warning is only a timed message
+    const QString unreadable =
+        unreadable_label_lines_ > 0
+            ? QString(" (%1 unreadable label line(s))").arg(unreadable_label_lines_)
+            : QString();
     QPixmap pixmap = ui->label->GetPixmap();
     status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)")
                                 .arg(current_image_index_ + 1)
                                 .arg(image_list_.size())
-                                .arg(annotated)
+                                .arg(annotated + unreadable)
                                 .arg(img_name)
                                 .arg(pixmap.width())
                                 .arg(pixmap.height()));

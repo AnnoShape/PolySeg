@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include <segcore/normalized_format_serializer.h>
 #include <segcore/segment.h>
 
 // File-level access to the annotations of a project: label paths, reading and
@@ -135,9 +136,20 @@ class LabelStore
 
   // Parsed labels in pixel coordinates of a `width` x `height` image. Returns
   // std::nullopt when there is no label file or it is empty (use
-  // GetLabelState() to tell the two apart).
-  std::optional<std::vector<segcore::Segment>> ReadLabels(const QString& image, int width,
-                                                          int height) const;
+  // GetLabelState() to tell the two apart). `report`, when given, receives the
+  // lines that could not be read exactly (see NormalizedParseReport).
+  std::optional<std::vector<segcore::Segment>> ReadLabels(
+      const QString& image, int width, int height,
+      segcore::NormalizedParseReport* report = nullptr) const;
+
+  // Copies the label file of `image` to labels/<name>.txt.bak (or .txt.bak.1,
+  // .txt.bak.2, ... when that exists; a backup is never overwritten). The
+  // editor calls it before it rewrites a label file that had unreadable lines
+  // (PS-904), so those lines stay recoverable. Returns the backup path, or an
+  // empty string on failure with the reason in `error`.
+  QString BackupLabelFile(const QString& image, QString* error = nullptr) const;
+  // The path BackupLabelFile() would write now.
+  QString NextBackupPath(const QString& image) const;
   bool WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
                    int height, SaveKind kind = SaveKind::kAutoSave,
                    QString* error = nullptr) const;
