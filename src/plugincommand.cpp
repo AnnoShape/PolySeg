@@ -88,6 +88,21 @@ QString ResolveProjectPath(const QString& path, const QString& project_dir)
   return QDir::cleanPath(QDir(project_dir).filePath(path));
 }
 
+QString ToProjectPath(const QString& path, const QString& project_dir)
+{
+  if (path.isEmpty() || project_dir.isEmpty() || QDir::isRelativePath(path))
+  {
+    return path;
+  }
+  const QString relative = QDir(project_dir).relativeFilePath(path);
+  if (relative.isEmpty() || relative == QStringLiteral(".") || relative == QStringLiteral("..") ||
+      relative.startsWith(QStringLiteral("../")) || !QDir::isRelativePath(relative))
+  {
+    return path;  // outside the project, the project itself, or another drive
+  }
+  return relative;
+}
+
 QString SubstituteVariables(const QString& word, const QMap<QString, QString>& variables)
 {
   QString result;

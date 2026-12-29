@@ -15,6 +15,7 @@ class PluginWizard;
  *
  * Allows user to configure:
  * - Plugin command (required)
+ * - Plugin script (optional)
  * - Requirements file (optional)
  * - Environment setup command (optional)
  * - Plugin display name
@@ -33,6 +34,7 @@ class CustomPluginPage : public QWizardPage
   bool isComplete() const override;
 
  private slots:
+  void OnBrowseScript();
   void OnBrowseRequirements();
   void OnClearRequirements();
   void OnCommandChanged();

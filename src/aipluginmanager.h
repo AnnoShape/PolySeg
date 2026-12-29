@@ -48,8 +48,11 @@ class AIPluginManager : public QObject
   void SetServeSession(std::unique_ptr<IPluginServeSession> session);
   void SetOneShotSession(std::unique_ptr<IPluginServeSession> session);
 
-  // Plugin availability
+  // Plugin availability: enabled, and either the script exists or there is
+  // no script and a command or interpreter is set (a binary or wrapper).
   bool IsPluginAvailable() const;
+  // Why the plugin cannot run, for the user; empty when it is available.
+  QString PluginUnavailableReason() const;
 
   // Single image detection. With serve_args it runs in the background through
   // the serve session (the model stays loaded); otherwise it blocks until the
@@ -107,6 +110,8 @@ class AIPluginManager : public QObject
   void AutoDetectRunning(bool running);
 
  private:
+  // Shows why the plugin cannot run and returns false when it is unavailable.
+  bool EnsurePluginAvailable() const;
   // Program and arguments for the configured plugin (see plugincommand.h).
   // `args_field` names the template's setting in error messages.
   plugincommand::Invocation BuildInvocation(const QString& args_template,

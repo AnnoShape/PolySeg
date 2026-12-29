@@ -6,6 +6,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -23,6 +24,7 @@
 
 #include "aipluginmanager.h"
 #include "fakeservesession.h"
+#include "plugincommand.h"
 #include "pluginrunner.h"
 #include "plugintrust.h"
 #include "polygoncanvas.h"
@@ -1287,7 +1289,12 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelChecksPreconditions)
   UpdatePlugin([&](PluginConfig& plugin) { plugin.script_path = project_ + "/plugin.py"; });
   manager_.SetProjectDirectory(QString());
   manager_.RunTrainModel();
-  UpdatePlugin([](PluginConfig& plugin) { plugin.script_path.clear(); });
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.script_path.clear();
+        plugin.command.clear();
+      });
   manager_.RunTrainModel();
 
   EXPECT_EQ(modals_.titles, QStringList({"No Project", "Plugin Not Available"}));
@@ -1423,23 +1430,73 @@ TEST_F(AIPluginManagerRunnerTest, CountUnreviewedImagesIgnoresApproved)
   EXPECT_EQ(manager_.CountUnreviewedImages(), 1);
 }
 
-TEST_F(AIPluginManagerRunnerTest, IsPluginAvailableRequiresEnabledExistingScript)
+TEST_F(AIPluginManagerRunnerTest, IsPluginAvailableNeedsExistingScriptOrCommand)
 {
+  EXPECT_TRUE(manager_.IsPluginAvailable());  // relative script in the project
+  EXPECT_TRUE(manager_.PluginUnavailableReason().isEmpty());
+
+  // An absolute script outside the project is not resolved against it
+  QTemporaryDir other;
+  ASSERT_TRUE(other.isValid());
+  const QString outside = QDir(other.path()).absoluteFilePath("outside.py");
+  QFile outside_file(outside);
+  ASSERT_TRUE(outside_file.open(QIODevice::WriteOnly));
+  outside_file.close();
+  ASSERT_FALSE(QDir::isRelativePath(outside));
+  UpdatePlugin([&](PluginConfig& plugin) { plugin.script_path = outside; });
   EXPECT_TRUE(manager_.IsPluginAvailable());
-  UpdatePlugin([&](PluginConfig& plugin) { plugin.script_path = project_ + "/plugin.py"; });
-  EXPECT_TRUE(manager_.IsPluginAvailable());
+
   UpdatePlugin([](PluginConfig& plugin) { plugin.script_path = "missing.py"; });
   EXPECT_FALSE(manager_.IsPluginAvailable());
+  EXPECT_TRUE(manager_.PluginUnavailableReason().contains("script not found"));
+  EXPECT_TRUE(manager_.PluginUnavailableReason().contains("missing.py"));
+
+  // No script: the command runs the plugin itself (binary, docker run, ...)
   UpdatePlugin([](PluginConfig& plugin) { plugin.script_path.clear(); });
-  EXPECT_FALSE(manager_.IsPluginAvailable());
+  EXPECT_TRUE(manager_.IsPluginAvailable());
   UpdatePlugin(
       [](PluginConfig& plugin)
       {
+        plugin.command = "  ";
+        plugin.interpreter = "/opt/env/bin/python";
+      });
+  EXPECT_TRUE(manager_.IsPluginAvailable());
+  UpdatePlugin([](PluginConfig& plugin) { plugin.interpreter.clear(); });
+  EXPECT_FALSE(manager_.IsPluginAvailable());
+  EXPECT_TRUE(manager_.PluginUnavailableReason().contains("No plugin command"));
+
+  // An existing script still needs a command or interpreter to run it
+  UpdatePlugin([](PluginConfig& plugin) { plugin.script_path = "plugin.py"; });
+  ASSERT_TRUE(QFileInfo(project_ + "/plugin.py").isFile());
+  EXPECT_FALSE(manager_.IsPluginAvailable());
+  EXPECT_TRUE(manager_.PluginUnavailableReason().contains("No plugin command"));
+  EXPECT_FALSE(plugincommand::Build(config_.GetPluginConfig(), "", {}, project_).IsValid());
+
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.command = "python3";
         plugin.script_path = "plugin.py";
         plugin.enabled = false;
       });
   EXPECT_FALSE(manager_.IsPluginAvailable());
+  EXPECT_TRUE(manager_.PluginUnavailableReason().contains("disabled"));
 
   AIPluginManager unconfigured;
   EXPECT_FALSE(unconfigured.IsPluginAvailable());
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectWithoutCommandExplainsWhy)
+{
+  UpdatePlugin(
+      [](PluginConfig& plugin)
+      {
+        plugin.command.clear();
+        plugin.script_path.clear();
+      });
+  modals_.Expect();
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_TRUE(runner_->requests.isEmpty());
+  ASSERT_EQ(modals_.texts.size(), 1);
+  EXPECT_TRUE(modals_.texts.first().contains("No plugin command or interpreter is configured"));
 }

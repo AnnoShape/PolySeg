@@ -1,16 +1,29 @@
 #include "customconfigurationpage.h"
 
+#include <QFileInfo>
 #include <QHeaderView>
-#include <QMessageBox>
-#include <QProcess>
 #include <QSet>
 #include <QTableWidgetItem>
+#include <QtConcurrent/QtConcurrentRun>
 
+#include "../plugincommand.h"
 #include "../pluginwizard.h"
 #include "ui_customconfigurationpage.h"
 
+namespace
+{
+
+constexpr int kTestTimeoutMs = 10000;
+constexpr int kMaxTestOutputChars = 1000;
+
+}  // namespace
+
 CustomConfigurationPage::CustomConfigurationPage(PluginWizard* wizard)
-    : QWizardPage(wizard), ui_(new Ui::CustomConfigurationPage), wizard_(wizard)
+    : QWizardPage(wizard),
+      ui_(new Ui::CustomConfigurationPage),
+      wizard_(wizard),
+      runner_(std::make_shared<QProcessPluginRunner>()),
+      test_watcher_(new QFutureWatcher<PluginRunResult>(this))
 {
   ui_->setupUi(this);
 
@@ -24,11 +37,18 @@ CustomConfigurationPage::CustomConfigurationPage(PluginWizard* wizard)
           &CustomConfigurationPage::OnRemoveSetting);
   connect(ui_->test_button_, &QPushButton::clicked, this,
           &CustomConfigurationPage::OnTestPlugin);
+  connect(test_watcher_, &QFutureWatcher<PluginRunResult>::finished, this,
+          &CustomConfigurationPage::OnTestFinished);
 }
 
 CustomConfigurationPage::~CustomConfigurationPage()
 {
   delete ui_;
+}
+
+void CustomConfigurationPage::SetPluginRunner(std::shared_ptr<IPluginRunner> runner)
+{
+  runner_ = runner ? std::move(runner) : std::make_shared<QProcessPluginRunner>();
 }
 
 void CustomConfigurationPage::initializePage()
@@ -130,76 +150,81 @@ void CustomConfigurationPage::OnRemoveSetting()
 
 void CustomConfigurationPage::OnTestPlugin()
 {
+  if (test_watcher_->isRunning())
+  {
+    return;
+  }
   ui_->test_output_->clear();
 
-  CustomPluginConfig config = wizard_->GetCustomPluginConfig();
-  QString command = config.command;
-
-  if (command.isEmpty())
+  // The same program, command words and script as a detect call
+  const QString project_dir = wizard_->GetProjectDir();
+  const plugincommand::Invocation invocation = plugincommand::Build(
+      wizard_->BuildPluginConfig(), QStringLiteral("--help"), {}, project_dir);
+  if (!invocation.IsValid())
   {
-    ui_->test_output_->setPlainText(tr("Error: No plugin command configured."));
+    ui_->test_output_->setPlainText(tr("Error: %1").arg(invocation.error));
     return;
   }
+  ui_->test_output_->setPlainText(
+      tr("Testing: %1\n").arg(plugincommand::FormatForLog(invocation)));
 
-  ui_->test_output_->setPlainText(tr("Testing: %1 --help\n\n").arg(command));
-
-  QProcess process;
-  process.setProcessChannelMode(QProcess::MergedChannels);
-
-  // Run with --help flag
-  QStringList args;
-  QStringList command_parts = command.split(' ', Qt::SkipEmptyParts);
-
-  if (command_parts.isEmpty())
+  PluginRunRequest request;
+  request.program = invocation.program;
+  request.arguments = invocation.arguments;
+  // A new project's directory may not exist yet
+  if (QFileInfo(project_dir).isDir())
   {
-    ui_->test_output_->appendPlainText(tr("Error: Invalid command."));
+    request.working_directory = project_dir;
+  }
+  request.timeout_ms = kTestTimeoutMs;
+
+  ui_->test_button_->setEnabled(false);
+  std::shared_ptr<IPluginRunner> runner = runner_;
+  test_watcher_->setFuture(
+      QtConcurrent::run([runner, request]() { return runner->Run(request); }));
+}
+
+void CustomConfigurationPage::OnTestFinished()
+{
+  ui_->test_button_->setEnabled(true);
+  const PluginRunResult result = test_watcher_->result();
+  if (!result.started)
+  {
+    ui_->test_output_->appendPlainText(tr("Error: Failed to start plugin.\n%1").arg(result.error));
     return;
   }
-
-  QString program = command_parts.takeFirst();
-  args = command_parts;
-  args.append("--help");
-
-  process.start(program, args);
-
-  if (!process.waitForStarted(5000))
-  {
-    ui_->test_output_->appendPlainText(tr("Error: Failed to start plugin.\n%1")
-                                      .arg(process.errorString()));
-    return;
-  }
-
-  if (!process.waitForFinished(10000))
-  {
-    process.kill();
-    ui_->test_output_->appendPlainText(tr("Warning: Plugin did not respond within 10 seconds."));
-    return;
-  }
-
-  QString output = process.readAll();
-  if (output.isEmpty())
+  if (result.timed_out)
   {
     ui_->test_output_->appendPlainText(
-        tr("Plugin started successfully but produced no output."));
+        tr("Warning: Plugin did not respond within %1 seconds.").arg(kTestTimeoutMs / 1000));
+    return;
+  }
+
+  QString output = QString::fromLocal8Bit(result.output);
+  if (output.isEmpty())
+  {
+    ui_->test_output_->appendPlainText(tr("Plugin started successfully but produced no output."));
   }
   else
   {
-    // Truncate if too long
-    if (output.length() > 1000)
+    if (output.length() > kMaxTestOutputChars)
     {
-      output = output.left(1000) + "\n... (truncated)";
+      output = output.left(kMaxTestOutputChars) + "\n... (truncated)";
     }
     ui_->test_output_->appendPlainText(output);
   }
 
-  if (process.exitCode() == 0)
+  if (result.exit_status == QProcess::NormalExit && result.exit_code == 0)
   {
     ui_->test_output_->appendPlainText(tr("\nPlugin test completed successfully."));
   }
+  else if (result.exit_status == QProcess::CrashExit)
+  {
+    ui_->test_output_->appendPlainText(tr("\nPlugin crashed."));
+  }
   else
   {
-    ui_->test_output_->appendPlainText(
-        tr("\nPlugin exited with code: %1").arg(process.exitCode()));
+    ui_->test_output_->appendPlainText(tr("\nPlugin exited with code: %1").arg(result.exit_code));
   }
 }
 

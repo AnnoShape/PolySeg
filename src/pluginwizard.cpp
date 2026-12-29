@@ -139,6 +139,7 @@ PluginConfig PluginWizard::BuildPluginConfig() const
     config.name = custom_plugin_config_.name.isEmpty() ? "Custom Plugin" : custom_plugin_config_.name;
     config.command = custom_plugin_config_.command;
     config.interpreter = custom_plugin_config_.interpreter;
+    config.script_path = custom_plugin_config_.script_path;
     config.detect_args = detect_args_;
     config.train_args = train_args_;
 

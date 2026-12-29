@@ -47,6 +47,11 @@ struct Invocation
 // Resolves `path` against `project_dir` when it is relative. Empty stays empty.
 QString ResolveProjectPath(const QString& path, const QString& project_dir);
 
+// Inverse of ResolveProjectPath for paths picked in a file dialog: a path
+// inside `project_dir` becomes relative to it, so the project stays
+// relocatable. Paths outside the project (or with no project) are unchanged.
+QString ToProjectPath(const QString& path, const QString& project_dir);
+
 // Replaces every `{name}` in `word` whose name is a key of `variables`.
 QString SubstituteVariables(const QString& word, const QMap<QString, QString>& variables);
 
