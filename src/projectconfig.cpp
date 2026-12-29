@@ -865,6 +865,11 @@ void ProjectConfig::SetImageSplit(const QString& filename, const QString& split)
   image_splits_[filename] = split;
 }
 
+bool ProjectConfig::RemoveImageSplit(const QString& filename)
+{
+  return image_splits_.remove(filename) > 0;
+}
+
 QString ProjectConfig::DeterministicSplitForImage(const QString& filename) const
 {
   if (!split_config_.enabled)

@@ -241,6 +241,8 @@ class ProjectConfig
   const QMap<QString, QString>& GetImageSplits() const { return image_splits_; }
   QString GetImageSplit(const QString& filename) const;
   void SetImageSplit(const QString& filename, const QString& split);
+  // Drops the split assignment of `filename`; false when it had none.
+  bool RemoveImageSplit(const QString& filename);
   void ClearImageSplits() { image_splits_.clear(); }
   void ResetAllSplits();
   QStringList GetImageFiles() const;

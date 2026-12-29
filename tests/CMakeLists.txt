@@ -8,6 +8,7 @@ set(POLYSEG_TEST_SOURCES
     edgeassist_lookup_test.cpp
     unlabeledsearch_test.cpp
     imagenavigator_test.cpp
+    imageremoval_test.cpp
     viewtransform_test.cpp
     viewfiltersummary_test.cpp
     classlookup_test.cpp

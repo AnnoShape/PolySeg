@@ -196,6 +196,12 @@ class LabelStore
   // when there was nothing to remove.
   bool RemoveMeta(const QString& image, bool* removed = nullptr, QString* error = nullptr) const;
 
+  // Existing files in labels/ that belong to `image` under the naming rules of
+  // this class: the approved label (.txt), its backups (.txt.bak, .txt.bak.N),
+  // the .meta file and an unambiguous legacy .meta (absolute paths). Files of
+  // other components, such as the statistics CSV, are not included.
+  QStringList ExistingLabelFiles(const QString& image) const;
+
   // Image list queries. `images` are file names relative to <project>/images.
   // FindNextUnreviewed searches cyclically starting next to `current_index` and
   // return the index of the match, or -1.

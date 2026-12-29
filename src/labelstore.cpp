@@ -21,6 +21,22 @@ bool HasPolygonLines(const QByteArray& text)
   return false;
 }
 
+// True for the part of a backup name after "<label>.bak": "" or ".<digits>"
+// (see BackupLabelFile()).
+bool IsBackupSuffix(const QString& suffix)
+{
+  if (suffix.isEmpty())
+    return true;
+  if (suffix.size() < 2 || suffix[0] != '.')
+    return false;
+  for (qsizetype i = 1; i < suffix.size(); ++i)
+  {
+    if (!suffix[i].isDigit())
+      return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 LabelStore::LabelStore(const QString& project_directory) : project_directory_(project_directory) {}
@@ -258,6 +274,30 @@ bool LabelStore::DeleteMeta(const QString& image) const
   const bool existed = QFile::exists(MetaPath(image)) || !LegacyMetaPath(image).isEmpty();
   RemoveMeta(image);
   return existed;
+}
+
+QStringList LabelStore::ExistingLabelFiles(const QString& image) const
+{
+  QStringList files;
+  const QString label_path = LabelPath(image);
+  if (QFile::exists(label_path))
+    files.append(label_path);
+
+  const QString backup_prefix = QFileInfo(label_path).fileName() + ".bak";
+  const QStringList entries = QDir(LabelsDirectory()).entryList(QDir::Files, QDir::Name);
+  for (const QString& entry : entries)
+  {
+    if (entry.startsWith(backup_prefix) && IsBackupSuffix(entry.mid(backup_prefix.size())))
+      files.append(LabelsDirectory() + "/" + entry);
+  }
+
+  const QString meta_path = MetaPath(image);
+  if (QFile::exists(meta_path))
+    files.append(meta_path);
+  const QString legacy_meta_path = LegacyMetaPath(image);
+  if (!legacy_meta_path.isEmpty())
+    files.append(legacy_meta_path);
+  return files;
 }
 
 int LabelStore::FindNextUnreviewed(const QStringList& images, int current_index) const
