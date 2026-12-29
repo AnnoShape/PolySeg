@@ -107,7 +107,8 @@ class LabelStore
     int TotalPolygons() const
     {
       int total = 0;
-      for (const int count : class_polygon_counts) total += count;
+      for (const int count : class_polygon_counts)
+        total += count;
       return total;
     }
   };

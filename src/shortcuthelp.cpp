@@ -17,19 +17,22 @@ void AddMenu(const QMenu* menu, const QString& title, const QSet<const QAction*>
   QList<const QMenu*> submenus;
   for (const QAction* action : menu->actions())
   {
-    if (action->isSeparator() || !action->isVisible()) continue;
+    if (action->isSeparator() || !action->isVisible())
+      continue;
     if (action->menu() != nullptr)
     {
       submenus.append(action->menu());
       continue;
     }
     const bool has_key = !action->shortcut().isEmpty();
-    if ((!has_key && !customizable.contains(action)) || listed.contains(action)) continue;
+    if ((!has_key && !customizable.contains(action)) || listed.contains(action))
+      continue;
     listed.insert(action);
     section.rows.append(
         {action->shortcut().toString(QKeySequence::NativeText), CleanText(action->text())});
   }
-  if (!section.rows.isEmpty()) sections.append(section);
+  if (!section.rows.isEmpty())
+    sections.append(section);
   for (const QMenu* submenu : submenus)
   {
     AddMenu(submenu, title + " > " + CleanText(submenu->title()), customizable, listed, sections);
@@ -51,8 +54,10 @@ QString CleanText(const QString& text)
     result += text[i];
   }
   result = result.trimmed();
-  if (result.endsWith("...")) result.chop(3);
-  if (result.endsWith(QChar(0x2026))) result.chop(1);
+  if (result.endsWith("..."))
+    result.chop(3);
+  if (result.endsWith(QChar(0x2026)))
+    result.chop(1);
   return result.trimmed();
 }
 
@@ -81,18 +86,17 @@ QList<Section> FixedSections()
         {"Ctrl+Click", "Insert or delete a vertex"},
         {"Ctrl+Shift+Click", "Move the nearest vertex here (drawn or selected polygon)"},
         {"Shift+Click / Shift+Drag", "Snap this vertex to the thermal edge (inverts the toggle)"}}},
-      {"View (canvas)",
-       {{"Ctrl+Wheel", "Zoom to cursor"}, {"Space+Drag / Middle Drag", "Pan"}}},
+      {"View (canvas)", {{"Ctrl+Wheel", "Zoom to cursor"}, {"Space+Drag / Middle Drag", "Pan"}}},
       {"Classes",
-       {{"Tab / Shift+Tab", "Next / previous class"},
-        {"1-9", "Select class (first 9 classes)"}}},
+       {{"Tab / Shift+Tab", "Next / previous class"}, {"1-9", "Select class (first 9 classes)"}}},
   };
 }
 
 QString BuildHtml(const QList<Section>& sections)
 {
-  QString html = "<html><body><h2>Keyboard Shortcuts</h2>"
-                 "<p>Menu shortcuts can be changed in Help &gt; Customize Shortcuts.</p>";
+  QString html =
+      "<html><body><h2>Keyboard Shortcuts</h2>"
+      "<p>Menu shortcuts can be changed in Help &gt; Customize Shortcuts.</p>";
   for (const Section& section : sections)
   {
     html += "<h3>" + section.title.toHtmlEscaped() + "</h3>";

@@ -529,8 +529,8 @@ TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
   QString html = window.KeyboardShortcutsHtml();
   EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+Alt+K"), "Save"))) << html.toStdString();
   EXPECT_FALSE(html.contains(row(QKeySequence("Ctrl+S"), "Save")));
-  EXPECT_TRUE(html.contains(row(Child<QAction>(&window, "actionOpenProject")->shortcut(),
-                                "Open Project")));
+  EXPECT_TRUE(
+      html.contains(row(Child<QAction>(&window, "actionOpenProject")->shortcut(), "Open Project")));
   // A menu action outside the shortcut map, and a map entry without a default key.
   EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+E"), "Snap to Edges")));
   EXPECT_TRUE(html.contains("<b>(unassigned)</b></td><td>Fit All Polygons to Edges"));
@@ -587,8 +587,8 @@ TEST(ShortcutHelpTest, MenuSectionsListKeyedAndCustomizableActionsOnce)
 
 TEST(ShortcutHelpTest, BuildHtmlEscapesAndMarksUnassigned)
 {
-  const QString html = shortcuthelp::BuildHtml(
-      {{"Edit <b>", {{"Ctrl+<", "Approve & Save"}, {"", "Fit"}}}});
+  const QString html =
+      shortcuthelp::BuildHtml({{"Edit <b>", {{"Ctrl+<", "Approve & Save"}, {"", "Fit"}}}});
   EXPECT_TRUE(html.contains("<h3>Edit &lt;b&gt;</h3>"));
   EXPECT_TRUE(html.contains("<b>Ctrl+&lt;</b></td><td>Approve &amp; Save"));
   EXPECT_TRUE(html.contains("<b>(unassigned)</b></td><td>Fit"));
