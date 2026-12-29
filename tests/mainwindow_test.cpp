@@ -1123,6 +1123,103 @@ TEST_F(MainWindowProjectStateTest, ReportCloseLeavesAutoDetectRunning)
   EXPECT_TRUE(indicator_cancel->parentWidget()->isHidden());
 }
 
+namespace
+{
+
+// Enables a trusted plugin whose training sleeps; training questions are
+// answered with `*answer` and recorded in `questions`. Returns the manager.
+AIPluginManager* UseSleepingTrainer(MainWindow* window, const bool* answer, QStringList* questions)
+{
+  const QString dir = window->ProjectDirectory();
+  QFile script(dir + "/train.sh");
+  EXPECT_TRUE(script.open(QIODevice::WriteOnly));
+  script.write("sleep 30\n");
+  script.close();
+  ProjectConfig edited = window->Config();
+  PluginConfig plugin = edited.GetPluginConfig();
+  plugin.enabled = true;
+  plugin.command = "sh";
+  plugin.script_path = "train.sh";
+  plugin.train_args = "{project}";
+  edited.SetPluginConfig(plugin);
+  EXPECT_TRUE(window->ApplyProjectConfigEdits(edited));
+  QSettings settings("PolySeg", "PolySeg");
+  plugintrust::SettingsTrustStore(&settings).Set(
+      plugintrust::ProjectKey(dir),
+      plugintrust::Fingerprint(window->Config().GetPluginConfig(), dir));
+  auto* manager = window->findChild<AIPluginManager*>();
+  manager->SetQuestionHandler(
+      [answer, questions](const AIPluginManager::Question& question)
+      {
+        *questions << question.title;
+        return *answer;
+      });
+  return manager;
+}
+
+}  // namespace
+
+// PS-943: a running training is shown in the status bar and can be stopped from there or from
+// AI Tools > Stop Training, after a question.
+TEST_F(MainWindowProjectStateTest, TrainingIndicatorAndStopAction)
+{
+  bool answer = true;
+  QStringList questions;
+  AIPluginManager* manager = UseSleepingTrainer(window_.get(), &answer, &questions);
+  auto* stop_action = window_->findChild<QAction*>("actionStopTraining");
+  auto* stop_button = window_->findChild<QPushButton*>("trainingStopButton");
+  ASSERT_NE(stop_action, nullptr);
+  ASSERT_NE(stop_button, nullptr);
+  EXPECT_FALSE(stop_action->isEnabled());
+  EXPECT_TRUE(stop_button->parentWidget()->isHidden());
+
+  window_->findChild<QAction*>("actionTrainModel")->trigger();
+  ASSERT_TRUE(manager->IsTrainingRunning());
+  EXPECT_TRUE(stop_action->isEnabled());
+  EXPECT_FALSE(stop_button->parentWidget()->isHidden());
+  EXPECT_EQ(stop_button->focusPolicy(), Qt::NoFocus);
+
+  answer = false;
+  stop_button->click();
+  EXPECT_TRUE(manager->IsTrainingRunning());
+
+  answer = true;
+  stop_action->trigger();
+  EXPECT_FALSE(manager->IsTrainingRunning());
+  EXPECT_FALSE(stop_action->isEnabled());
+  EXPECT_TRUE(stop_button->parentWidget()->isHidden());
+  EXPECT_EQ(questions, (QStringList{"Start Training", "Stop Training", "Stop Training"}));
+}
+
+// PS-943: closing the window while a training runs asks; keeping the window open keeps the
+// training and the plugins.
+TEST_F(MainWindowProjectStateTest, ClosingWindowWithTrainingAsks)
+{
+  bool answer = true;
+  QStringList questions;
+  AIPluginManager* manager = UseSleepingTrainer(window_.get(), &answer, &questions);
+  auto serve = std::make_unique<FakeServeSession>();
+  FakeServeSession* serve_session = serve.get();
+  manager->SetServeSession(std::move(serve));
+  manager->RunTrainModel();
+  ASSERT_TRUE(manager->IsTrainingRunning());
+
+  answer = false;
+  QCloseEvent keep;
+  QApplication::sendEvent(window_.get(), &keep);
+  EXPECT_FALSE(keep.isAccepted());
+  EXPECT_TRUE(manager->IsTrainingRunning());
+  EXPECT_EQ(serve_session->stop_count, 0);
+
+  answer = true;
+  QCloseEvent close;
+  QApplication::sendEvent(window_.get(), &close);
+  EXPECT_TRUE(close.isAccepted());
+  EXPECT_FALSE(manager->IsTrainingRunning());
+  EXPECT_EQ(serve_session->stop_count, 1);
+  EXPECT_EQ(questions, (QStringList{"Start Training", "Training Running", "Training Running"}));
+}
+
 // ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).
 constexpr int kSkipped = 77;
 

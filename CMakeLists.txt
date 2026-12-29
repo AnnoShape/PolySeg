@@ -72,6 +72,7 @@ set(POLYSEG_SOURCES
     src/projectconfig.cpp
     src/imageextensions.cpp
     src/trainingdataset.cpp
+    src/trainingrun.cpp
     src/projectcreator.cpp
     src/newprojectdialog.cpp
     src/pythonenvironmentmanager.cpp
@@ -129,6 +130,7 @@ set(POLYSEG_HEADERS
     src/projectconfig.h
     src/imageextensions.h
     src/trainingdataset.h
+    src/trainingrun.h
     src/projectcreator.h
     src/newprojectdialog.h
     src/pythonenvironmentmanager.h

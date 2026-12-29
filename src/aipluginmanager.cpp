@@ -3,6 +3,7 @@
 #include <segcore/normalized_format_serializer.h>
 #include <segcore/segment.h>
 
+#include <QAbstractButton>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -63,7 +64,7 @@ AIPluginManager::AIPluginManager(QObject* parent)
       image_list_(nullptr),
       plugin_runner_(std::make_unique<QProcessPluginRunner>()),
       batch_(new BatchDetectController(this)),
-      training_process_(nullptr)
+      training_(new TrainingRun(this))
 {
   SetServeSession(nullptr);
   SetOneShotSession(nullptr);
@@ -83,15 +84,36 @@ AIPluginManager::AIPluginManager(QObject* parent)
             last_failure_ = reason;
           });
   connect(batch_, &BatchDetectController::Finished, this, &AIPluginManager::OnBatchFinished);
+  connect(training_, &TrainingRun::Finished, this, &AIPluginManager::OnTrainingFinished);
+  SetQuestionHandler(nullptr);
 }
 
-AIPluginManager::~AIPluginManager()
+// training_ (a child) kills a running training.
+AIPluginManager::~AIPluginManager() = default;
+
+void AIPluginManager::SetQuestionHandler(QuestionHandler handler)
 {
-  if (training_process_ != nullptr)
+  if (handler)
   {
-    training_process_->kill();
-    training_process_->deleteLater();
+    question_handler_ = std::move(handler);
+    return;
   }
+  question_handler_ = [this](const Question& question)
+  {
+    QWidget* parent = canvas_ != nullptr ? canvas_->window() : nullptr;
+    // Standard buttons with the question's labels; Esc and the default reject
+    QMessageBox box(QMessageBox::Question, question.title, question.text,
+                    QMessageBox::Ok | QMessageBox::Cancel, parent);
+    box.button(QMessageBox::Ok)->setText(question.accept);
+    box.button(QMessageBox::Cancel)->setText(question.reject);
+    box.setDefaultButton(QMessageBox::Cancel);
+    return box.exec() == QMessageBox::Ok;
+  };
+}
+
+bool AIPluginManager::Ask(const Question& question) const
+{
+  return question_handler_(question);
 }
 
 void AIPluginManager::SetProjectConfig(ProjectConfig* config)
@@ -611,6 +633,19 @@ void AIPluginManager::RunTrainModel()
     QMessageBox::warning(nullptr, "No Project", "Please open a project first.");
     return;
   }
+  // A running training is stopped only once the new one is ready to start, so a
+  // failure below leaves it running.
+  const bool restart = IsTrainingRunning();
+  if (restart)
+  {
+    if (!Ask({"Training Running",
+              "A training is running. Stop it and start a new one?\n\n"
+              "The progress of the running training is lost.",
+              "Stop and Start New", "Keep Running"}))
+    {
+      return;
+    }
+  }
   if (!ApprovePlugin())
   {
     return;
@@ -631,22 +666,6 @@ void AIPluginManager::RunTrainModel()
     QMessageBox::warning(nullptr, "Training Not Started",
                          "Could not write the dataset split files.\n\n" + split_error);
     return;
-  }
-
-  // Remove old cache files to force plugin to rescan labels
-  QStringList cache_files;
-  cache_files << project_directory_ + "/images.cache" << project_directory_ + "/train.cache"
-              << project_directory_ + "/val.cache" << project_directory_ + "/test.cache";
-
-  for (const QString& cache_file : cache_files)
-  {
-    if (QFile::exists(cache_file))
-    {
-      if (QFile::remove(cache_file))
-      {
-        spdlog::info("Removed old cache: {}", cache_file.toStdString());
-      }
-    }
   }
 
   // A stale data.yaml (old classes) would train the wrong model.
@@ -687,139 +706,93 @@ void AIPluginManager::RunTrainModel()
   }
   AnnounceIgnoredEnvSetup();
 
-  QMessageBox::StandardButton reply = QMessageBox::question(
-      nullptr, "Start Training",
-      "Training will run in the background.\n\n"
-      "Check the terminal for progress.\n\n"
-      "You will be prompted to register the model when training completes.\n\n"
-      "Start training now?",
-      QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Ok);
-
-  if (reply == QMessageBox::Cancel)
+  if (!restart && !Ask({"Start Training",
+                        "Training will run in the background; the status bar shows it while it "
+                        "runs and AI Tools > Stop Training stops it.\n\n"
+                        "Output is written to " +
+                            TrainingRun::OutputLogPath(project_directory_ + "/tmp") +
+                            ".\n\n"
+                            "You will be prompted to register the model when training "
+                            "completes.\n\n"
+                            "Start training now?",
+                        "Start Training", "Cancel"}))
   {
     return;
   }
 
-  // Clean up any existing training process
-  if (training_process_ != nullptr)
+  if (restart)
   {
-    training_process_->kill();
-    training_process_->deleteLater();
+    StopTraining();
   }
 
-  // Create tmp directory for logs
-  QString tmp_dir = project_directory_ + "/tmp";
-  QDir().mkpath(tmp_dir);
+  // Remove old cache files to force plugin to rescan labels (after the old
+  // training is stopped, so it cannot write them again)
+  QStringList cache_files;
+  cache_files << project_directory_ + "/images.cache" << project_directory_ + "/train.cache"
+              << project_directory_ + "/val.cache" << project_directory_ + "/test.cache";
 
-  // Create log file paths
-  QString log_file_path = tmp_dir + "/training_output.log";
-  QString err_file_path = tmp_dir + "/training_error.log";
-
-  // Create process for async execution
-  training_process_ = new QProcess(this);
-  training_process_->setProcessChannelMode(QProcess::SeparateChannels);
-
-  // Set working directory to project directory
-  training_process_->setWorkingDirectory(project_directory_);
-  spdlog::info("Training working directory: {}", project_directory_.toStdString());
-  spdlog::info("Training logs: {}", log_file_path.toStdString());
-
-  // Open log files for writing
-  QFile* log_file = new QFile(log_file_path, training_process_);
-  QFile* err_file = new QFile(err_file_path, training_process_);
-
-  if (!log_file->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append))
+  for (const QString& cache_file : cache_files)
   {
-    spdlog::warn("Could not open log file for writing");
-    delete log_file;
-    log_file = nullptr;
-  }
-
-  if (!err_file->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append))
-  {
-    spdlog::warn("Could not open error log file for writing");
-    delete err_file;
-    err_file = nullptr;
-  }
-
-  // Connect to read output in real-time and write to both terminal and log file
-  connect(training_process_, &QProcess::readyReadStandardOutput, this, [this, log_file]() {
-    QString output = training_process_->readAllStandardOutput();
-    spdlog::info("{}", output.toStdString());
-
-    if (log_file && log_file->isOpen())
+    if (QFile::exists(cache_file))
     {
-      log_file->write(output.toUtf8());
-      log_file->flush();
+      if (QFile::remove(cache_file))
+      {
+        spdlog::info("Removed old cache: {}", cache_file.toStdString());
+      }
     }
-  });
+  }
 
-  connect(training_process_, &QProcess::readyReadStandardError, this, [this, err_file]() {
-    QString error_output = training_process_->readAllStandardError();
-    spdlog::error("{}", error_output.toStdString());
-
-    if (err_file && err_file->isOpen())
-    {
-      err_file->write(error_output.toUtf8());
-      err_file->flush();
-    }
-  });
-
-  // Connect to finished signal for model registration
-  connect(training_process_, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, log_file, err_file](int exitCode, QProcess::ExitStatus exitStatus) {
-            // Close log files
-            if (log_file && log_file->isOpen())
-            {
-              log_file->close();
-            }
-            if (err_file && err_file->isOpen())
-            {
-              err_file->close();
-            }
-
-            if (exitStatus == QProcess::NormalExit && exitCode == 0)
-            {
-              spdlog::info("=== Training completed successfully ===");
-              // Training succeeded - prompt for model registration
-              PromptModelRegistration();
-              emit TrainingComplete(true);
-            }
-            else if (exitStatus == QProcess::CrashExit)
-            {
-              spdlog::error("=== Training process crashed ===");
-              QMessageBox::critical(nullptr, "Training Failed", "Training process crashed.");
-              emit TrainingComplete(false);
-            }
-            else
-            {
-              spdlog::error("=== Training failed with exit code {} ===", exitCode);
-              QMessageBox::critical(
-                  nullptr, "Training Failed",
-                  QString("Training exited with error code %1\n\nCheck terminal for details.")
-                      .arg(exitCode));
-              emit TrainingComplete(false);
-            }
-
-            training_process_->deleteLater();
-            training_process_ = nullptr;
-          });
-
-  // Start process
   spdlog::info("Executing training: {}", plugincommand::FormatForLog(invocation).toStdString());
-  training_process_->start(invocation.program, invocation.arguments);
-
-  if (!training_process_->waitForStarted())
+  training_project_ = project_directory_;
+  training_->Start(invocation.program, invocation.arguments, project_directory_,
+                   project_directory_ + "/tmp");
+  // A program that cannot be started may already have ended the run.
+  if (training_->IsRunning())
   {
-    QMessageBox::critical(nullptr, "Plugin Error",
-                          "Failed to start training command:\n" + invocation.program + "\n\n" +
-                              training_process_->errorString());
-    training_process_->deleteLater();
-    training_process_ = nullptr;
-    return;
+    spdlog::info("=== Training started ===");
+    emit TrainingRunning(true);
+    emit StatusMessage("Training started", 5000);
   }
+}
 
-  spdlog::info("=== Training started ===");
+void AIPluginManager::StopTraining()
+{
+  training_->Stop();
+}
+
+void AIPluginManager::OnTrainingFinished(const TrainingRun::Result& result)
+{
+  emit TrainingRunning(false);
+  switch (result.outcome)
+  {
+    case TrainingRun::Outcome::kSucceeded:
+      spdlog::info("=== Training completed successfully ===");
+      if (training_project_ == project_directory_)
+      {
+        PromptModelRegistration();
+      }
+      else
+      {
+        // The registration would use the project open now.
+        ShowNonModalWarning("Training Complete",
+                            "Training of " + training_project_ +
+                                " completed. Open that project to register the model "
+                                "(Project Settings > AI / Model).");
+      }
+      emit TrainingComplete(true);
+      return;
+    case TrainingRun::Outcome::kStopped:
+      spdlog::info("=== Training stopped ===");
+      emit StatusMessage("Training stopped", 5000);
+      emit TrainingComplete(false);
+      return;
+    default:
+      spdlog::error("=== Training failed ===");
+      // Non-modal: the result arrives while the user may be drawing.
+      ShowNonModalWarning("Training Failed", TrainingFailureMessage(result));
+      emit TrainingComplete(false);
+      return;
+  }
 }
 
 void AIPluginManager::RunBatchDetect()

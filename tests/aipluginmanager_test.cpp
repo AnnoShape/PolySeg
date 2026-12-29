@@ -10,6 +10,7 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -648,6 +649,190 @@ TEST_F(AIPluginManagerTest, AutoDetectRunAndTrustRemembersPlugin)
   EXPECT_EQ(done.count(), 1);
   EXPECT_FALSE(answerer.TrustText().isEmpty());
   EXPECT_EQ(StoredTrust(), plugintrust::Fingerprint(config_.GetPluginConfig(), project_));
+}
+
+namespace
+{
+
+// Training with a fake trainer: train.sh sleeps, or fails with a message on
+// stderr for train_args "fail". Questions are answered by `answer` and
+// recorded; nothing modal is shown.
+class AIPluginManagerTrainingTest : public AIPluginManagerTest
+{
+ protected:
+  void SetUp() override
+  {
+    AIPluginManagerTest::SetUp();
+    WriteFile("train.sh",
+              "if [ \"$1\" = fail ]; then echo 'CUDA out of memory' >&2; exit 2; fi\nsleep 30\n");
+    UseTrainArgs("{project}");
+    manager_.SetQuestionHandler(
+        [this](const AIPluginManager::Question& question)
+        {
+          questions_ << question.title;
+          return answer_;
+        });
+  }
+
+  void TearDown() override
+  {
+    manager_.StopTraining();
+    for (QWidget* widget : QApplication::topLevelWidgets())
+    {
+      if (qobject_cast<QMessageBox*>(widget) != nullptr)
+        delete widget;
+    }
+  }
+
+  void UseTrainArgs(const QString& train_args)
+  {
+    PluginConfig plugin = config_.GetPluginConfig();
+    plugin.script_path = "train.sh";
+    plugin.train_args = train_args;
+    config_.SetPluginConfig(plugin);
+    TrustPlugin();
+  }
+
+  // The running training process (a child of the manager's TrainingRun).
+  QProcess* RunningProcess() const
+  {
+    for (QProcess* process : manager_.findChildren<QProcess*>())
+    {
+      if (process->state() != QProcess::NotRunning)
+        return process;
+    }
+    return nullptr;
+  }
+
+  bool answer_ = true;
+  QStringList questions_;
+};
+
+}  // namespace
+
+TEST_F(AIPluginManagerTrainingTest, SecondTrainAsksAndKeepsRunningTrainingOnRefusal)
+{
+  QSignalSpy complete(&manager_, &AIPluginManager::TrainingComplete);
+  QSignalSpy running(&manager_, &AIPluginManager::TrainingRunning);
+  manager_.RunTrainModel();
+  ASSERT_TRUE(manager_.IsTrainingRunning());
+  EXPECT_EQ(questions_, QStringList{"Start Training"});
+  ASSERT_EQ(running.count(), 1);
+  EXPECT_TRUE(running.first().first().toBool());
+  QProcess* first = manager_.findChild<QProcess*>();
+  ASSERT_NE(first, nullptr);
+
+  answer_ = false;
+  manager_.RunTrainModel();
+
+  EXPECT_EQ(questions_, (QStringList{"Start Training", "Training Running"}));
+  EXPECT_TRUE(manager_.IsTrainingRunning());
+  EXPECT_EQ(complete.count(), 0);
+  EXPECT_EQ(manager_.findChildren<QProcess*>(), QList<QProcess*>{first});
+}
+
+// Restarting kills the old process; its late finished signal must not end the new training.
+TEST_F(AIPluginManagerTrainingTest, RestartReplacesTrainingAndIgnoresStaleFinished)
+{
+  QSignalSpy complete(&manager_, &AIPluginManager::TrainingComplete);
+  manager_.RunTrainModel();
+  ASSERT_TRUE(manager_.IsTrainingRunning());
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return RunningProcess() != nullptr; }, 60000));
+  QProcess* first = RunningProcess();
+  WriteFile("train.cache", "written by the old training");
+
+  manager_.RunTrainModel();  // Answered: stop and start a new one
+
+  EXPECT_FALSE(QFile::exists(project_ + "/train.cache"));
+  EXPECT_EQ(questions_, (QStringList{"Start Training", "Training Running"}));
+  ASSERT_EQ(complete.count(), 1);
+  EXPECT_FALSE(complete.first().first().toBool());
+  ASSERT_TRUE(manager_.IsTrainingRunning());
+  // The killed process ends (and is deleted); the new one keeps running
+  ASSERT_TRUE(QTest::qWaitFor(
+      [this, first]() { return !manager_.findChildren<QProcess*>().contains(first); }, 60000));
+  EXPECT_TRUE(manager_.IsTrainingRunning());
+  EXPECT_NE(RunningProcess(), nullptr);
+  EXPECT_EQ(complete.count(), 1);
+}
+
+// "Stop and Start New" with a new training that cannot start keeps the running one.
+TEST_F(AIPluginManagerTrainingTest, FailedRestartKeepsRunningTraining)
+{
+  QSignalSpy complete(&manager_, &AIPluginManager::TrainingComplete);
+  manager_.RunTrainModel();
+  ASSERT_TRUE(manager_.IsTrainingRunning());
+  QProcess* first = manager_.findChild<QProcess*>();
+  ASSERT_NE(first, nullptr);
+
+  WriteFile("train.cache", "written by the running training");
+  UseTrainArgs("\"{project}");  // Unbalanced quote: the invocation is invalid
+  QStringList errors;
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   [&errors]()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       errors << box->windowTitle();
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  manager_.RunTrainModel();  // Answered: stop and start a new one
+  dismiss.stop();
+
+  EXPECT_EQ(questions_, (QStringList{"Start Training", "Training Running"}));
+  EXPECT_EQ(errors, QStringList{"Plugin Error"});
+  EXPECT_TRUE(QFile::exists(project_ + "/train.cache"));
+  EXPECT_TRUE(manager_.IsTrainingRunning());
+  EXPECT_EQ(complete.count(), 0);
+  EXPECT_EQ(manager_.findChildren<QProcess*>(), QList<QProcess*>{first});
+}
+
+TEST_F(AIPluginManagerTrainingTest, StopKillsTrainingAndCompletesOnce)
+{
+  QSignalSpy complete(&manager_, &AIPluginManager::TrainingComplete);
+  QSignalSpy running(&manager_, &AIPluginManager::TrainingRunning);
+  manager_.RunTrainModel();
+  ASSERT_TRUE(manager_.IsTrainingRunning());
+
+  manager_.StopTraining();
+
+  EXPECT_FALSE(manager_.IsTrainingRunning());
+  ASSERT_EQ(complete.count(), 1);
+  EXPECT_FALSE(complete.first().first().toBool());
+  ASSERT_EQ(running.count(), 2);
+  EXPECT_FALSE(running.last().first().toBool());
+  EXPECT_TRUE(
+      QTest::qWaitFor([this]() { return manager_.findChildren<QProcess*>().isEmpty(); }, 60000));
+  EXPECT_EQ(complete.count(), 1);
+  manager_.StopTraining();
+  EXPECT_EQ(complete.count(), 1);
+}
+
+TEST_F(AIPluginManagerTrainingTest, FailureShowsErrorTailAndLogPaths)
+{
+  UseTrainArgs("fail");
+  QSignalSpy complete(&manager_, &AIPluginManager::TrainingComplete);
+  manager_.RunTrainModel();
+  ASSERT_TRUE(QTest::qWaitFor([&complete]() { return complete.count() > 0; }, 60000));
+  EXPECT_FALSE(complete.first().first().toBool());
+
+  QMessageBox* failure = nullptr;
+  for (QWidget* widget : QApplication::topLevelWidgets())
+  {
+    auto* box = qobject_cast<QMessageBox*>(widget);
+    if (box != nullptr && box->windowTitle() == "Training Failed")
+      failure = box;
+  }
+  ASSERT_NE(failure, nullptr);
+  EXPECT_EQ(QApplication::activeModalWidget(), nullptr);
+  const QString text = failure->text();
+  EXPECT_TRUE(text.contains("CUDA out of memory")) << text.toStdString();
+  EXPECT_TRUE(text.contains(project_ + "/tmp/training_output.log")) << text.toStdString();
+  EXPECT_TRUE(text.contains(project_ + "/tmp/training_error.log")) << text.toStdString();
+  EXPECT_FALSE(text.contains("terminal"));
 }
 
 // ctest reports this exit code as skipped (SKIP_RETURN_CODE in CMakeLists.txt).
