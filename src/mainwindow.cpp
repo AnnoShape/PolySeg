@@ -1453,6 +1453,8 @@ void MainWindow::RefreshProject()
   }
   if (!SavePendingEditsBeforeRefresh()) return;
 
+  // Stamped before reading: a write by another program in between shows up as a change.
+  const FileStamp stamp = FileStamp::Capture(project_file_path_);
   ProjectConfig config;
   QString error;
   if (!config.LoadFromFile(project_file_path_, &error))
@@ -1473,7 +1475,7 @@ void MainWindow::RefreshProject()
   const QStringList old_images = image_list_;
   config.SetProjectDirectory(project_directory_);
   project_config_ = config;
-  project_file_stamp_ = FileStamp::Capture(project_file_path_);
+  project_file_stamp_ = stamp;
   project_save_error_.clear();
   ApplyProjectEdgeAssistSettings();
   ai_plugin_manager_->OnPluginConfigChanged();
