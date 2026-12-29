@@ -191,7 +191,6 @@ user-visible gaps are:
 | Area | Current behaviour | Planned |
 |------|-------------------|---------|
 | Change class of a drawn polygon | Not possible; delete and redraw | Yes |
-| Removing a class | Label files keep the removed class id without warning | Yes |
 | Image list | Navigation by keys only; no list panel or go-to-image | Yes |
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
@@ -207,7 +206,9 @@ keeps working: model and plugin paths inside it are stored relative to the proje
 that are missing are listed once when the project opens. Label and project files changed by
 other tools are detected before PolySeg overwrites them, and **File > Refresh Project** (`F5`)
 reloads the project from disk. **File > Remove Image from Project** moves the shown image with
-its label, `.meta` and statistics files to `.trash/<timestamp>/` in the project folder.
+its label, `.meta` and statistics files to `.trash/<timestamp>/` in the project folder. Removing a class that still has polygons asks
+whether to reassign them to another class or delete them; ids that no class has are shown as
+"unknown class <id>" in the status bar and the project statistics.
 
 ---
 

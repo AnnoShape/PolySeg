@@ -916,6 +916,28 @@ TEST_F(MainWindowGuidelineTest, SettingsEditsKeepLabelsWhenProjectSaveFails)
   EXPECT_EQ(ReadAll(file_a_), project_before);
 }
 
+// Class ids left by a class removed in an older version are named in the status bar and in
+// the statistics instead of being drawn in red without explanation.
+TEST_F(MainWindowGuidelineTest, UnknownClassIdsAreShown)
+{
+  ReloadWithLabel(
+      "7 0.1 0.1 0.4 0.1 0.4 0.4\n"
+      "5 0.5 0.5 0.9 0.5 0.9 0.9\n");
+  bool found = false;
+  for (QLabel* label : window_->statusBar()->findChildren<QLabel*>())
+  {
+    if (label->text().contains("2 polygons (1 x unknown class 7)"))
+      found = true;
+  }
+  EXPECT_TRUE(found);
+
+  const QString text = ProjectStatisticsText();
+  EXPECT_TRUE(text.contains(QRegularExpression("unknown class 7\\s+-\\s+1\\s+1\\b")))
+      << text.toStdString();
+  EXPECT_TRUE(text.contains("Polygons with a class id that no class has: 1 x unknown class 7"))
+      << text.toStdString();
+}
+
 // NextClass and PreviousClass select a valid class when the current id has no class any more
 // (its position is -1): Next the first class, Previous the last one.
 TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentClass)

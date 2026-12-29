@@ -195,3 +195,16 @@ TEST(ClassLookupTest, DetectionClassIdAcceptsNumbersAndDigitStrings)
   EXPECT_EQ(resolved.name, "c1");
   EXPECT_FALSE(resolved.created);
 }
+
+// PS-901: ids left in label files by a removed class are named, not hidden.
+TEST(ClassLookupTest, UnknownClassesAreListedById)
+{
+  const QVector<ProjectClass> classes = ReorderedClasses();
+  const QMap<int, int> counts = {{2, 4}, {7, 1}, {3, 2}, {5, 1}};
+  EXPECT_EQ(UnknownClassName(7), "unknown class 7");
+  EXPECT_EQ(UnknownClassIds(classes, counts), (QList<int>{3, 7}));
+  EXPECT_EQ(UnknownClassSummary(classes, counts), "2 x unknown class 3, 1 x unknown class 7");
+  EXPECT_TRUE(UnknownClassSummary(classes, {{2, 4}, {5, 1}}).isEmpty());
+  EXPECT_TRUE(UnknownClassSummary(classes, {}).isEmpty());
+  EXPECT_EQ(UnknownClassIds({}, {{0, 1}}), (QList<int>{0}));
+}
