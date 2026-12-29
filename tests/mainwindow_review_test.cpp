@@ -1,11 +1,13 @@
-// MainWindow Reject & Clear (PS-903): Reject must never silently destroy approved
-// labels. Without AI detections (.meta) it asks first and stays undoable; on an
-// image under review it removes the .meta. Runs offscreen; the confirmation box
-// is answered by a timer. main() lives in mainwindow_test.cpp.
+// MainWindow Reject & Clear (PS-903, PS-988): Reject applies only to AI detections
+// under review (.meta). Without a .meta it does nothing and the action is disabled;
+// with one it always asks, then removes the .meta and moves the review on. Runs
+// offscreen; the confirmation box is answered by a timer. main() lives in
+// mainwindow_test.cpp.
 
 #include <gtest/gtest.h>
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -54,9 +56,7 @@ class MainWindowRejectTest : public ::testing::Test
     dir_ = root_.path() + "/Review";
     ASSERT_TRUE(QDir().mkpath(dir_ + "/images"));
     ASSERT_TRUE(QDir().mkpath(dir_ + "/labels"));
-    QImage image(20, 10, QImage::Format_RGB32);
-    image.fill(Qt::gray);
-    ASSERT_TRUE(image.save(dir_ + "/images/a.png"));
+    AddImage("a");
 
     ProjectConfig config;
     config.SetProjectName("Review");
@@ -65,6 +65,13 @@ class MainWindowRejectTest : public ::testing::Test
   }
 
   void TearDown() override { window_.reset(); }
+
+  void AddImage(const QString& name)
+  {
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(Qt::gray);
+    ASSERT_TRUE(image.save(dir_ + "/images/" + name + ".png"));
+  }
 
   void OpenWindow()
   {
@@ -100,8 +107,13 @@ class MainWindowRejectTest : public ::testing::Test
     driver.stop();
   }
 
-  QString LabelPath() const { return dir_ + "/labels/a.txt"; }
-  QString MetaPath() const { return dir_ + "/labels/a.meta"; }
+  QString LabelPath(const QString& name = "a") const { return dir_ + "/labels/" + name + ".txt"; }
+  QString MetaPath(const QString& name = "a") const { return dir_ + "/labels/" + name + ".meta"; }
+  bool RejectEnabled() const
+  {
+    auto* action = window_->findChild<QAction*>("actionRejectAnnotations");
+    return action != nullptr && action->isEnabled();
+  }
 
   QTemporaryDir root_;
   QString dir_;
@@ -110,39 +122,24 @@ class MainWindowRejectTest : public ::testing::Test
   std::vector<std::string> boxes_;
 };
 
-TEST_F(MainWindowRejectTest, DeclinedRejectWithoutMetaKeepsApprovedLabel)
+TEST_F(MainWindowRejectTest, RejectWithoutMetaKeepsApprovedLabel)
 {
   ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
   OpenWindow();
   ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
-
-  Reject(QMessageBox::No);
-
-  EXPECT_EQ(boxes_, std::vector<std::string>{"Reject & Clear"});
-  EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
-  EXPECT_EQ(ReadFile(LabelPath()), kLabel);
-}
-
-TEST_F(MainWindowRejectTest, ConfirmedRejectWithoutMetaIsUndoable)
-{
-  ASSERT_TRUE(WriteFile(LabelPath(), kLabel));
-  OpenWindow();
+  EXPECT_FALSE(RejectEnabled());
 
   Reject(QMessageBox::Yes);
 
-  EXPECT_EQ(boxes_, std::vector<std::string>{"Reject & Clear"});
-  EXPECT_EQ(canvas_->GetAnnotationCount(), 0);
-  EXPECT_TRUE(ReadFile(LabelPath()).trimmed().isEmpty());
-  EXPECT_FALSE(QFile::exists(MetaPath()));
-
-  window_->Undo();
+  EXPECT_TRUE(boxes_.empty());
   EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
-  EXPECT_FALSE(ReadFile(LabelPath()).trimmed().isEmpty());
+  EXPECT_EQ(ReadFile(LabelPath()), kLabel);
 }
 
 TEST_F(MainWindowRejectTest, RejectWithoutMetaOrPolygonsDoesNothing)
 {
   OpenWindow();
+  EXPECT_FALSE(RejectEnabled());
 
   Reject(QMessageBox::Yes);
 
@@ -150,19 +147,55 @@ TEST_F(MainWindowRejectTest, RejectWithoutMetaOrPolygonsDoesNothing)
   EXPECT_FALSE(QFile::exists(LabelPath()));
 }
 
-TEST_F(MainWindowRejectTest, RejectOnReviewedImageRemovesMetaWithoutAsking)
+TEST_F(MainWindowRejectTest, DeclinedRejectOnReviewedImageKeepsDetections)
 {
   ASSERT_TRUE(WriteFile(MetaPath(), kLabel));
   OpenWindow();
   // Opens the AI review of the only unreviewed image, which shows the .meta detections.
   window_->NextUnreviewedImage();
   ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
+  EXPECT_TRUE(RejectEnabled());
 
   Reject(QMessageBox::No);
 
-  for (const std::string& title : boxes_) EXPECT_NE(title, "Reject & Clear");
-  EXPECT_FALSE(QFile::exists(MetaPath()));
-  EXPECT_EQ(canvas_->GetAnnotationCount(), 0);
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Reject & Clear"});
+  EXPECT_EQ(ReadFile(MetaPath()), kLabel);
+  EXPECT_EQ(canvas_->GetAnnotationCount(), 1);
+  EXPECT_TRUE(window_->CurrentImagePath().endsWith("/a.png"));
+  EXPECT_TRUE(RejectEnabled());
+}
+
+TEST_F(MainWindowRejectTest, ConfirmedRejectOnReviewedImageMovesReviewOn)
+{
+  AddImage("b");
+  ASSERT_TRUE(WriteFile(MetaPath("b"), kLabel));
+  OpenWindow();
+  window_->LoadImageAtIndex(0);
+  // From a.png the review goes to b.png and shows its .meta detections.
+  window_->NextUnreviewedImage();
+  ASSERT_TRUE(window_->CurrentImagePath().endsWith("/b.png"));
+  ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
+
+  Reject(QMessageBox::Yes);
+
+  EXPECT_EQ(boxes_, std::vector<std::string>{"Reject & Clear"});
+  EXPECT_FALSE(QFile::exists(MetaPath("b")));
+  EXPECT_TRUE(window_->CurrentImagePath().endsWith("/a.png"));
+  EXPECT_FALSE(RejectEnabled());
+}
+
+TEST_F(MainWindowRejectTest, RejectEnabledFollowsCurrentImage)
+{
+  AddImage("b");
+  ASSERT_TRUE(WriteFile(MetaPath("a"), kLabel));
+  OpenWindow();
+
+  window_->LoadImageAtIndex(0);
+  EXPECT_TRUE(RejectEnabled());
+  window_->LoadImageAtIndex(1);
+  EXPECT_FALSE(RejectEnabled());
+  window_->LoadImageAtIndex(0);
+  EXPECT_TRUE(RejectEnabled());
 }
 
 TEST_F(MainWindowRejectTest, ConfirmedRejectWithMetaAndApprovedLabelDeletesMeta)

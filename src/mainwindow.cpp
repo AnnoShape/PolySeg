@@ -110,6 +110,11 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ai_plugin_manager_, &AIPluginManager::BatchProgress, this,
           &MainWindow::ShowBatchProgress);
   connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, this, &MainWindow::ShowBatchReport);
+  // A batch may write a .meta for the current image
+  connect(ai_plugin_manager_, &AIPluginManager::BatchProgress, this,
+          &MainWindow::UpdateReviewActions);
+  connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, this,
+          &MainWindow::UpdateReviewActions);
   ai_plugin_manager_->SetCurrentImageSource([this]() { return current_image_path_; });
 
   // Setup status bar
@@ -288,6 +293,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           &MainWindow::ApproveCurrentAnnotations);
   connect(ui->actionRejectAnnotations, &QAction::triggered, this,
           &MainWindow::RejectCurrentAnnotations);
+  UpdateReviewActions();
   connect(ui->actionNextUnreviewed, &QAction::triggered, this, &MainWindow::NextUnreviewedImage);
 
   // Help menu
@@ -1137,6 +1143,7 @@ void MainWindow::LoadImageAtIndex(int index)
   ui->label->update();
   UpdateWindowTitle();
   UpdateStatusBar();
+  UpdateReviewActions();
   if (unreadable_label_lines_ > 0)
   {
     const QString details = QString::fromStdString(segcore::DescribeParseReport(parse_report));
@@ -1704,6 +1711,7 @@ void MainWindow::ClearShownImage()
   current_image_index_ = -1;
   image_list_dock_->SetCurrentImage(-1);
   ui->label->update();
+  UpdateReviewActions();
 }
 
 void MainWindow::RemoveCurrentImageFromProject()
@@ -1982,6 +1990,7 @@ void MainWindow::ApproveCurrentAnnotations()
   if (!SaveCurrentImageLabels(LabelStore::SaveKind::kExplicit)) return;
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
   image_list_model_->RefreshImage(current_image_path_);
+  UpdateReviewActions();
   statusBar()->showMessage("Annotations approved and saved!", 3000);
   NextUnreviewedImage();
 }
@@ -1994,45 +2003,45 @@ void MainWindow::RejectCurrentAnnotations()
     return;
   }
 
-  // Reject is meant for AI detections under review (.meta). Elsewhere, or when the image also
-  // has approved polygons, it would overwrite labels on the next auto-save, so it asks first.
-  // The deletion is one undoable step either way.
+  // Reject is only for AI detections under review (.meta). Other polygons are removed with
+  // Delete and restored with Undo, so the action never touches them.
   const LabelStore labels = Labels();
-  const bool has_meta = labels.HasMeta(current_image_path_);
-  if (!has_meta && !ui->label->HasAnnotations())
+  if (!labels.HasMeta(current_image_path_))
   {
-    statusBar()->showMessage("Nothing to reject: this image has no AI detections.", 3000);
+    UpdateReviewActions();
+    statusBar()->showMessage("Nothing to reject: this image has no AI detections under review.",
+                             3000);
     return;
-  }
-  if (!has_meta ||
-      labels.GetLabelState(current_image_path_) == LabelStore::LabelState::kAnnotated)
-  {
-    // With a .meta the review moves on to the next image, so the deletion cannot be undone.
-    QString question = has_meta ? QString("This image already has approved labels.\n\n"
-                                          "Reject the AI detections and delete all %1 polygons?\n"
-                                          "This cannot be undone.")
-                                : QString("This image has no AI detections to reject.\n\n"
-                                          "Delete all %1 polygons?\nUndo restores them.");
-    question = question.arg(ui->label->GetAnnotationCount());
-    const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet();
-    if (set != nullptr && set->GetInProgress() != nullptr)
-      question += "\nThe polygon being drawn is discarded.";
-    const QMessageBox::StandardButton answer = QMessageBox::question(
-        this, "Reject & Clear", question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (answer != QMessageBox::Yes) return;
   }
 
+  // The review moves on to the next image, so the deletion cannot be undone: always ask.
+  QString question =
+      labels.GetLabelState(current_image_path_) == LabelStore::LabelState::kAnnotated
+          ? QString("This image already has approved labels.\n\n"
+                    "Reject the AI detections and delete all %1 polygons?\n"
+                    "This cannot be undone.")
+          : QString("Reject the AI detections and delete all %1 polygons?\n"
+                    "This cannot be undone.");
+  question = question.arg(ui->label->GetAnnotationCount());
+  const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet();
+  if (set != nullptr && set->GetInProgress() != nullptr)
+    question += "\nThe polygon being drawn is discarded.";
+  const QMessageBox::StandardButton answer = QMessageBox::question(
+      this, "Reject & Clear", question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  if (answer != QMessageBox::Yes) return;
+
   ui->label->DeleteAllPolygons();
-  if (!has_meta)
-  {
-    // Stay on the image so that Undo can still restore the polygons.
-    statusBar()->showMessage("All polygons deleted. Undo restores them.", 3000);
-    return;
-  }
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
   image_list_model_->RefreshImage(current_image_path_);
+  UpdateReviewActions();
   statusBar()->showMessage("AI detections rejected. Canvas cleared.", 3000);
   NextUnreviewedImage();
+}
+
+void MainWindow::UpdateReviewActions()
+{
+  ui->actionRejectAnnotations->setEnabled(!current_image_path_.isEmpty() &&
+                                          Labels().HasMeta(current_image_path_));
 }
 
 void MainWindow::NextUnreviewedImage()
@@ -3343,6 +3352,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     ui->label->SetClassColors(BuildClassColorTable());
     current_image_path_ = first_imported.image_path;
     current_image_index_ = -1;
+    UpdateReviewActions();
     UpdateWindowTitle();
     UpdateStatusBar();
   }
