@@ -12,7 +12,7 @@ This directory is for your personal plugins. Everything here except this file an
 2. Edit the detection and model loading code. Keep the JSON reply format described in the
    main README.
 3. Configure it in PolySeg: **AI Tools > Plugin Wizard...** or **File > Project Settings...**
-   (AI/Model tab). Set **Script Path** to the absolute path of `my_custom_plugin.py`; a
+   (AI / Model tab). Set **Script Path** to the absolute path of `my_custom_plugin.py`; a
    relative path is resolved against the project directory, not this one.
 
 ## Example Plugins

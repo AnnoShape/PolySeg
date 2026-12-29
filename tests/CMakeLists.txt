@@ -453,7 +453,8 @@ else()
 endif()
 
 # Relative links in the Markdown documentation point to existing files (PS-950).
-# Needs only a Python 3 interpreter; skipped when none is found.
+# Needs only a Python 3 interpreter; without one the tests are missing and
+# configure prints a warning.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME markdown_links
@@ -470,5 +471,5 @@ if(Python3_Interpreter_FOUND)
         PASS_REGULAR_EXPRESSION "dead_link.md:4: dead link 'missing-file.md#section'"
     )
 else()
-    message(STATUS "Python 3 not found, markdown_links test not available")
+    message(WARNING "Python 3 not found: markdown_links tests are not registered")
 endif()
