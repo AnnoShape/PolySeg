@@ -1072,6 +1072,7 @@ class RecordingPluginRunner : public IPluginRunner
     PluginRunResult result;
     result.started = true;
     result.output = "usage: plugin [--help]";
+    result.standard_error = "warning: cpu only";
     return result;
   }
 
@@ -1113,7 +1114,8 @@ TEST(CustomConfigurationPageTest, TestButtonRunsTheDetectInvocationWithHelp)
   EXPECT_EQ(runner->requests.first().working_directory, project.path());
 
   const QString output = Child<QPlainTextEdit>(page, "test_output_")->toPlainText();
-  EXPECT_TRUE(output.contains("usage: plugin"));
+  EXPECT_TRUE(output.contains("Standard output:\nusage: plugin")) << output.toStdString();
+  EXPECT_TRUE(output.contains("Standard error:\nwarning: cpu only")) << output.toStdString();
   EXPECT_TRUE(output.contains("completed successfully"));
 }
 

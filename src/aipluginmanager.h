@@ -143,10 +143,10 @@ class AIPluginManager : public QObject
   void OnServeAutoDetectFinished(const BatchDetectSummary& summary);
   void OnBatchFinished(const BatchDetectSummary& summary);
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
-  // Adds the detections to the canvas. `modal`: messages and the summary in
-  // message boxes (the blocking auto-detect); otherwise non-modal only, for
-  // results that arrive while the user may be drawing.
-  void ParseDetectionResults(const QString& json_output, bool modal = true);
+  // Adds the plugin's detections to the canvas. `modal`: messages and the
+  // summary in message boxes (the blocking auto-detect); otherwise non-modal
+  // only, for results that arrive while the user may be drawing.
+  void ApplyDetections(const QJsonArray& detections, bool modal = true);
   // A warning that neither blocks nor takes the keyboard focus.
   void ShowNonModalWarning(const QString& title, const QString& text);
   LabelStore Labels() const { return LabelStore(project_directory_); }

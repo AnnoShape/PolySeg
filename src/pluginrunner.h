@@ -37,8 +37,9 @@ struct PluginRunResult
   bool timed_out = false;  // True: killed after `timeout_ms`; output and exit code are not set.
   int exit_code = 0;
   QProcess::ExitStatus exit_status = QProcess::NormalExit;
-  QByteArray output;  // Standard output and standard error, interleaved as written.
-  QString error;      // Process error description when not started or timed out.
+  QByteArray output;          // Standard output.
+  QByteArray standard_error;  // Standard error, captured separately (logs, warnings).
+  QString error;              // Process error description when not started or timed out.
 };
 
 class IPluginRunner
@@ -50,7 +51,7 @@ class IPluginRunner
   virtual PluginRunResult Run(const PluginRunRequest& request) = 0;
 };
 
-// Runs the plugin in a QProcess (merged output channels, killed on timeout).
+// Runs the plugin in a QProcess (separate output channels, killed on timeout).
 // Known gap: only the started process is killed on timeout; processes it
 // started itself (e.g. a wrapper script running python) keep running.
 class QProcessPluginRunner : public IPluginRunner

@@ -200,19 +200,26 @@ void CustomConfigurationPage::OnTestFinished()
     return;
   }
 
-  QString output = QString::fromLocal8Bit(result.output);
-  if (output.isEmpty())
+  if (result.output.isEmpty() && result.standard_error.isEmpty())
   {
     ui_->test_output_->appendPlainText(tr("Plugin started successfully but produced no output."));
   }
-  else
+  // Each channel under its own heading: stdout carries the reply, stderr the logs
+  const auto append_channel = [this](const QString& heading, const QByteArray& bytes)
   {
-    if (output.length() > kMaxTestOutputChars)
+    QString text = QString::fromLocal8Bit(bytes);
+    if (text.isEmpty())
     {
-      output = output.left(kMaxTestOutputChars) + "\n... (truncated)";
+      return;
     }
-    ui_->test_output_->appendPlainText(output);
-  }
+    if (text.length() > kMaxTestOutputChars)
+    {
+      text = text.left(kMaxTestOutputChars) + "\n... (truncated)";
+    }
+    ui_->test_output_->appendPlainText(heading + "\n" + text);
+  };
+  append_channel(tr("Standard output:"), result.output);
+  append_channel(tr("Standard error:"), result.standard_error);
 
   if (result.exit_status == QProcess::NormalExit && result.exit_code == 0)
   {
