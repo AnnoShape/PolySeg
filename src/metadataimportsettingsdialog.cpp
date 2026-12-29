@@ -1,9 +1,21 @@
 #include "metadataimportsettingsdialog.h"
 
 #include <QCheckBox>
+#include <QColor>
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QMessageBox>
+#include <QPixmap>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "ui_metadataimportsettingsdialog.h"
@@ -21,6 +33,8 @@ MetadataImportSettingsDialog::MetadataImportSettingsDialog(const QString& filepa
 
   // Initialize controls with file information and default values
   InitializeControls();
+  AddPaletteControls();
+  SetPaletteSources(thermalpalette::DefaultSources(QString()));
 
   // Set up signal connections
   connect(ui_->crop_enabled_checkbox_, &QCheckBox::toggled,
@@ -76,6 +90,219 @@ void MetadataImportSettingsDialog::UpdateCropLimits()
   ui_->crop_end_y_spinbox_->setValue(file_height_);
 }
 
+void MetadataImportSettingsDialog::AddPaletteControls()
+{
+  auto* group = new QGroupBox("Colours", this);
+  group->setObjectName("palette_group_");
+  auto* form = new QFormLayout(group);
+
+  auto* palette_row = new QHBoxLayout();
+  palette_combo_ = new QComboBox(group);
+  palette_combo_->setObjectName("palette_combo_");
+  palette_combo_->setToolTip(
+      "None writes a greyscale image (as before). A palette from a palette file writes a "
+      "colour image; the temperature copy in thermal/ is the same either way.");
+  palette_row->addWidget(palette_combo_, 1);
+  auto* reload_button = new QPushButton("Reload", group);
+  reload_button->setObjectName("palette_reload_button_");
+  reload_button->setToolTip("Read the palette files again");
+  palette_row->addWidget(reload_button);
+  auto* folder_button = new QPushButton("Open Folder", group);
+  folder_button->setObjectName("palette_folder_button_");
+  folder_button->setToolTip(
+      "Open the folder for your own palette files (palettes/ of the project when one is "
+      "open). A palette there replaces a built-in one with the same name.");
+  palette_row->addWidget(folder_button);
+  form->addRow("Palette:", palette_row);
+
+  palette_preview_ = new QLabel(group);
+  palette_preview_->setObjectName("palette_preview_");
+  form->addRow("", palette_preview_);
+  palette_info_ = new QLabel(group);
+  palette_info_->setObjectName("palette_info_");
+  palette_info_->setWordWrap(true);
+  form->addRow("", palette_info_);
+  palette_errors_ = new QLabel(group);
+  palette_errors_->setObjectName("palette_errors_");
+  palette_errors_->setWordWrap(true);
+  palette_errors_->setStyleSheet("QLabel { color: #c00000; }");
+  palette_errors_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  form->addRow("", palette_errors_);
+
+  auto_range_checkbox_ =
+      new QCheckBox(QString("Automatic range (%1st..%2th percentile of each file)")
+                        .arg(thermalpalette::kAutoLowPercentile)
+                        .arg(thermalpalette::kAutoHighPercentile),
+                    group);
+  auto_range_checkbox_->setObjectName("auto_range_checkbox_");
+  auto_range_checkbox_->setToolTip(
+      "The range is taken from each file's values (after the data crop) instead of the "
+      "minimum and maximum above.");
+  form->addRow(auto_range_checkbox_);
+
+  connect(palette_combo_, &QComboBox::currentIndexChanged, this,
+          &MetadataImportSettingsDialog::UpdatePaletteControls);
+  connect(auto_range_checkbox_, &QCheckBox::toggled, this,
+          &MetadataImportSettingsDialog::UpdatePaletteControls);
+  connect(reload_button, &QPushButton::clicked, this,
+          &MetadataImportSettingsDialog::ReloadPalettes);
+  connect(folder_button, &QPushButton::clicked, this,
+          &MetadataImportSettingsDialog::OpenPaletteFolder);
+
+  auto* main_layout = qobject_cast<QVBoxLayout*>(layout());
+  main_layout->insertWidget(main_layout->indexOf(ui_->range_group_) + 1, group);
+}
+
+void MetadataImportSettingsDialog::SetPaletteSources(const QList<thermalpalette::Source>& sources)
+{
+  palette_sources_ = sources;
+  palette_library_ = thermalpalette::LoadPalettes(palette_sources_);
+  FillPaletteCombo(QSettings("PolySeg", "PolySeg").value(kLastPaletteKey).toString());
+}
+
+void MetadataImportSettingsDialog::SetInitialSettings(
+    const MetadataImporter::ImportSettings& settings)
+{
+  ui_->range_min_spinbox_->setValue(settings.range_min);
+  ui_->range_max_spinbox_->setValue(settings.range_max);
+  switch (settings.out_of_range_handling)
+  {
+    case MetadataImporter::ImportSettings::CLAMP_TO_BOUNDS:
+      ui_->clamp_radio_->setChecked(true);
+      break;
+    case MetadataImporter::ImportSettings::SET_TO_ZERO:
+      ui_->zero_radio_->setChecked(true);
+      break;
+    case MetadataImporter::ImportSettings::SET_TO_MAX:
+      ui_->max_radio_->setChecked(true);
+      break;
+  }
+  {
+    const QSignalBlocker blocker(auto_range_checkbox_);
+    auto_range_checkbox_->setChecked(settings.auto_range);
+  }
+  FillPaletteCombo(settings.palette.has_value() ? settings.palette->name : QString());
+
+  const bool crop_fits =
+      settings.enable_cropping && settings.crop_start_x >= 0 && settings.crop_start_y >= 0 &&
+      settings.crop_end_x <= file_width_ && settings.crop_end_y <= file_height_ &&
+      settings.crop_start_x < settings.crop_end_x && settings.crop_start_y < settings.crop_end_y;
+  if (crop_fits)
+  {
+    ui_->crop_start_x_spinbox_->setValue(settings.crop_start_x);
+    ui_->crop_start_y_spinbox_->setValue(settings.crop_start_y);
+    ui_->crop_end_x_spinbox_->setValue(settings.crop_end_x);
+    ui_->crop_end_y_spinbox_->setValue(settings.crop_end_y);
+  }
+  ui_->crop_enabled_checkbox_->setChecked(crop_fits);
+}
+
+void MetadataImportSettingsDialog::ReloadPalettes()
+{
+  const thermalpalette::Palette* selected = SelectedPalette();
+  const QString name = selected != nullptr ? selected->name : QString();
+  palette_library_ = thermalpalette::LoadPalettes(palette_sources_);
+  FillPaletteCombo(name);
+}
+
+void MetadataImportSettingsDialog::OpenPaletteFolder()
+{
+  QString dir = thermalpalette::UserPaletteDirectory();
+  for (const thermalpalette::Source& source : palette_sources_)
+  {
+    if (source.origin == "project")
+      dir = source.directory;
+  }
+  QDir().mkpath(dir);
+  QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+}
+
+void MetadataImportSettingsDialog::FillPaletteCombo(const QString& name)
+{
+  const QSignalBlocker blocker(palette_combo_);
+  palette_combo_->clear();
+  palette_combo_->addItem("None (greyscale)", -1);
+  for (int i = 0; i < palette_library_.palettes.size(); ++i)
+  {
+    const thermalpalette::Palette& palette = palette_library_.palettes[i];
+    palette_combo_->addItem(QString("%1 (%2)").arg(palette.name, palette.origin), i);
+    palette_combo_->setItemData(palette_combo_->count() - 1, QDir::toNativeSeparators(palette.path),
+                                Qt::ToolTipRole);
+  }
+  int index = 0;
+  if (const thermalpalette::Palette* palette = palette_library_.Find(name))
+  {
+    index = static_cast<int>(palette - palette_library_.palettes.constData()) + 1;
+  }
+  palette_combo_->setCurrentIndex(index);
+
+  const QStringList& errors = palette_library_.errors;
+  palette_errors_->setVisible(!errors.isEmpty());
+  palette_errors_->setText(
+      errors.isEmpty()
+          ? QString()
+          : QString("%1 palette file(s) skipped:\n%2").arg(errors.size()).arg(errors.join("\n")));
+  UpdatePaletteControls();
+}
+
+const thermalpalette::Palette* MetadataImportSettingsDialog::SelectedPalette() const
+{
+  const int i = palette_combo_->currentData().toInt();
+  if (i < 0 || i >= palette_library_.palettes.size())
+    return nullptr;
+  return &palette_library_.palettes[i];
+}
+
+void MetadataImportSettingsDialog::UpdatePaletteControls()
+{
+  const thermalpalette::Palette* palette = SelectedPalette();
+  const bool absolute =
+      palette != nullptr && palette->mode == thermalpalette::Palette::Mode::kAbsolute;
+  // An absolute palette maps temperatures itself; a palette's below/above settings replace
+  // the out-of-range handling
+  auto_range_checkbox_->setEnabled(!absolute);
+  const bool manual_range = !absolute && !auto_range_checkbox_->isChecked();
+  ui_->range_min_spinbox_->setEnabled(manual_range);
+  ui_->range_max_spinbox_->setEnabled(manual_range);
+  ui_->range_min_label_->setEnabled(manual_range);
+  ui_->range_max_label_->setEnabled(manual_range);
+  for (QWidget* widget :
+       {static_cast<QWidget*>(ui_->out_of_range_label_), static_cast<QWidget*>(ui_->clamp_radio_),
+        static_cast<QWidget*>(ui_->zero_radio_), static_cast<QWidget*>(ui_->max_radio_)})
+  {
+    widget->setEnabled(palette == nullptr);
+  }
+
+  if (palette == nullptr)
+  {
+    palette_preview_->setPixmap(QPixmap());
+    palette_preview_->hide();
+    palette_info_->setText("Greyscale image: the minimum is black, the maximum white.");
+    return;
+  }
+  palette_preview_->setPixmap(QPixmap::fromImage(palette->ColorBar(240, 14)));
+  palette_preview_->show();
+  const auto color_name = [](QRgb color) { return QColor(color).name(); };
+  QStringList info;
+  if (absolute)
+    info << QString("Absolute: %1 to %2 C, the data range is not used.")
+                .arg(palette->stops.front().at)
+                .arg(palette->stops.back().at);
+  else
+    info << "Relative: the bar spans the data range.";
+  if (palette->min_temperature.has_value())
+    info << QString("Below %1 C: %2.")
+                .arg(*palette->min_temperature)
+                .arg(color_name(palette->below.value_or(palette->stops.front().color)));
+  if (palette->max_temperature.has_value())
+    info << QString("Above %1 C: %2.")
+                .arg(*palette->max_temperature)
+                .arg(color_name(palette->above.value_or(palette->stops.back().color)));
+  if (!palette->description.isEmpty())
+    info << palette->description;
+  palette_info_->setText(info.join(" "));
+}
+
 void MetadataImportSettingsDialog::OnCropEnabledChanged(bool enabled)
 {
   // Enable/disable crop controls based on checkbox state
@@ -97,7 +324,10 @@ void MetadataImportSettingsDialog::ValidateSettings()
   double range_min = ui_->range_min_spinbox_->value();
   double range_max = ui_->range_max_spinbox_->value();
 
-  if (range_min >= range_max)
+  const thermalpalette::Palette* palette = SelectedPalette();
+  const bool absolute =
+      palette != nullptr && palette->mode == thermalpalette::Palette::Mode::kAbsolute;
+  if (!absolute && !auto_range_checkbox_->isChecked() && range_min >= range_max)
   {
     QMessageBox::warning(this, "Invalid Range",
                         "Maximum value must be greater than minimum value.\n\n"
@@ -145,7 +375,9 @@ void MetadataImportSettingsDialog::ValidateSettings()
     }
   }
 
-  // All validations passed, accept the dialog
+  // All validations passed: remember the palette for the next import, accept the dialog
+  QSettings("PolySeg", "PolySeg")
+      .setValue(kLastPaletteKey, palette != nullptr ? palette->name : QString());
   accept();
 }
 
@@ -156,6 +388,11 @@ MetadataImporter::ImportSettings MetadataImportSettingsDialog::GetSettings() con
   // Range settings
   settings.range_min = ui_->range_min_spinbox_->value();
   settings.range_max = ui_->range_max_spinbox_->value();
+  if (const thermalpalette::Palette* palette = SelectedPalette())
+    settings.palette = *palette;
+  settings.auto_range = auto_range_checkbox_->isChecked() &&
+                        !(settings.palette.has_value() &&
+                          settings.palette->mode == thermalpalette::Palette::Mode::kAbsolute);
 
   // Out-of-range handling
   if (ui_->clamp_radio_->isChecked())

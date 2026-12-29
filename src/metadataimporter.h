@@ -4,13 +4,19 @@
 #include <QImage>
 #include <QString>
 #include <QVector>
+
 #include <memory>
+#include <optional>
+#include <vector>
+
+#include "thermalpalette.h"
 
 /**
- * @brief Static utility class for importing numerical metadata files as grayscale images
+ * @brief Static utility class for importing numerical metadata files as images
  *
  * Supports importing numerical data arranged in matrix format and converting to
- * grayscale images suitable for annotation in PolySeg. Provides memory-optimized
+ * grayscale images (or colour images with a thermal palette) suitable for annotation
+ * in PolySeg. Provides memory-optimized
  * streaming processing for large datasets.
  */
 class MetadataImporter
@@ -61,6 +67,15 @@ public:
         int crop_start_y;
         int crop_end_x;
         int crop_end_y;
+
+        // Colours of the rendered image. Without a palette ("None") a grayscale image is
+        // written (range_min black, range_max white, out_of_range_handling applies). With a
+        // palette an RGB image is written; the palette's own below/above settings replace
+        // out_of_range_handling, and an absolute palette ignores the range.
+        std::optional<thermalpalette::Palette> palette;
+        // Range from the kAutoLowPercentile..kAutoHighPercentile percentiles of each file's
+        // (cropped) values instead of range_min/range_max.
+        bool auto_range = false;
     };
 
     /**
@@ -149,6 +164,14 @@ private:
      * @return Grayscale value (0-255)
      */
     static uint8_t ConvertToGrayscale(double value, const ImportSettings& settings);
+
+    /**
+     * @brief Render the raw values of the (cropped) data with the range and palette settings
+     * @param values width * height values, row by row
+     * @return Grayscale8 image without a palette, RGB32 image with one
+     */
+    static QImage RenderValues(const std::vector<double>& values, int width, int height,
+                               const ImportSettings& settings);
 
     /**
      * @brief Check if coordinates are within crop region

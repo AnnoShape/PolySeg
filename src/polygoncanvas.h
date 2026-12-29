@@ -312,6 +312,7 @@ class PolygonCanvas : public QLabel
   EdgeAssist edge_assist_;
   EdgeFieldBuilder field_builder_{&edge_assist_};  // declared after edge_assist_: uses it
   bool field_report_pending_ = false;  // report the source when the field build finishes
+  bool colour_image_warned_ = false;   // the "colour image without temperatures" message was shown
   std::optional<QPoint> temperature_crop_offset_;
   bool isotherms_visible_ = false;
   // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change

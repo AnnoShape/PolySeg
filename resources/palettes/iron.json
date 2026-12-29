@@ -1,0 +1,17 @@
+{
+  "name": "Iron",
+  "description": "Black, violet, red, orange, yellow to near white over the data range.",
+  "mode": "relative",
+  "stops": [
+    {"position": 0.00, "color": "#000000"},
+    {"position": 0.15, "color": "#200068"},
+    {"position": 0.33, "color": "#800094"},
+    {"position": 0.50, "color": "#CC2448"},
+    {"position": 0.68, "color": "#F06C00"},
+    {"position": 0.85, "color": "#FCBC14"},
+    {"position": 1.00, "color": "#FFFFE0"}
+  ],
+  "below": "clamp",
+  "above": "clamp",
+  "nodata": "#000000"
+}

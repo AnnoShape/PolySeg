@@ -125,6 +125,7 @@ set(POLYSEG_SOURCES
     src/imageremoval.cpp
     src/pluginpoints.cpp
     src/metadataimporter.cpp
+    src/thermalpalette.cpp
     src/datafileimport.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
@@ -194,6 +195,7 @@ set(POLYSEG_HEADERS
     src/viewtransform.h
     src/pluginpoints.h
     src/metadataimporter.h
+    src/thermalpalette.h
     src/datafileimport.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h
@@ -605,6 +607,12 @@ install(DIRECTORY examples/plugins/
         PATTERN "*.txt"
         PATTERN "*.json"
         PATTERN "__pycache__" EXCLUDE
+)
+
+# Built-in palettes (also compiled in), as templates for user and project palette files
+install(DIRECTORY resources/palettes/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/PolySeg/palettes
+    FILES_MATCHING PATTERN "*.json"
 )
 
 if(UNIX AND NOT APPLE AND NOT ANDROID)

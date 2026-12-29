@@ -205,6 +205,43 @@ TEST_F(EdgeAssistTest, ColourImageIsConvertedToGrey)
   EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(5, 5)), GrayFallback(128, 10.0, 35.0));
 }
 
+// Luminance of a palette image does not follow the temperature: no grey fallback, no field
+TEST_F(EdgeAssistTest, ColourImageWithoutTemperatureFileHasNoTemperatures)
+{
+  QImage colour(kWidth, kHeight, QImage::Format_RGB32);
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x)
+      colour.setPixel(x, y, qRgb(x * 10 % 256, 0, 255 - y));
+  const QString image_path = SaveImage("palette", colour);
+  assist_.SetImage(QImage(image_path), image_path);
+
+  EXPECT_FALSE(assist_.IsGreyImage());
+  EXPECT_FALSE(assist_.EnsureField());
+  EXPECT_FALSE(assist_.TemperatureAt(QPoint(5, 5)).has_value());
+  EXPECT_EQ(assist_.Source(), EdgeAssist::TemperatureSource::kNone);
+  EXPECT_TRUE(assist_.FallbackReason().startsWith("colour image without a temperature file"))
+      << assist_.FallbackReason().toStdString();
+  EXPECT_EQ(assist_.FieldSourceDescription(), "none (colour image without a temperature file)");
+  EXPECT_FALSE(assist_.PolygonStats({}).has_value());
+  // Snap and livewire leave the input unchanged
+  EXPECT_EQ(assist_.Snap(QPointF(3.5, 2.5), std::nullopt), QPointF(3.5, 2.5));
+  EXPECT_EQ(assist_.LiveWire(QPointF(1, 1), QPointF(9, 9)).size(), 2);
+}
+
+TEST_F(EdgeAssistTest, ColourImageWithTemperatureFileUsesTheFile)
+{
+  QImage colour(kWidth, kHeight, QImage::Format_RGB32);
+  colour.fill(qRgb(200, 40, 0));
+  const QString image_path = SaveImage("frame", colour);
+  ASSERT_TRUE(WriteTemperature(Path("frame.txt"), kWidth, kHeight, PositionTemperature));
+  assist_.SetImage(QImage(image_path), image_path);
+
+  EXPECT_FALSE(assist_.IsGreyImage());
+  ASSERT_TRUE(assist_.EnsureField());
+  EXPECT_TRUE(assist_.UsesTemperatureFile());
+  EXPECT_FLOAT_EQ(*assist_.TemperatureAt(QPoint(7, 3)), 307.0f);
+}
+
 TEST_F(EdgeAssistTest, SizeMismatchWithoutCropFallsBackToGrey)
 {
   const QString image_path = SaveImage("frame", PositionImage());
