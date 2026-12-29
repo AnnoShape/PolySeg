@@ -335,7 +335,8 @@ class MainWindow : public QMainWindow
   bool label_reload_pending_ = false;
   // Set when the last label write of the shown image failed (its edits exist only in memory):
   // the kind of that write, which the retry uses. Reset by a successful write, an explicit
-  // Discard, Reload from Disk and loading an image (ConfirmCurrentImageSaved).
+  // Discard, Reload from Disk, loading an image (ConfirmCurrentImageSaved) and removing the
+  // image from the project.
   std::optional<LabelStore::SaveKind> label_edits_unsaved_;
   // Why the last write of the project file failed or was cancelled; empty after a successful
   // write or a (re)load. While set, project_config_ may hold settings only in memory.

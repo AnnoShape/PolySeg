@@ -366,3 +366,52 @@ TEST_F(MainWindowUnsavedTest, ExtensionChangeToUnreadableImageSaysSo)
   EXPECT_EQ(Current(), "a.png");
   EXPECT_EQ(window_->statusBar()->currentMessage(), "Image kept: d.jpg could not be read");
 }
+
+// PS-909 + PS-902: unsaved edits of an image moved to the trash belong to that image. They are
+// not retried or asked about afterwards, and nothing writes labels/<removed>.txt again.
+TEST_F(MainWindowUnsavedTest, RemovedImageDropsItsUnsavedEdits)
+{
+  BreakLabels();
+  DrawTriangle();
+  canvas_->FinishCurrentPolygon();  // auto-save fails
+  RestoreLabels();
+
+  auto titles =
+      Answering({{QMessageBox::Yes, {}}}, [&]() { window_->RemoveCurrentImageFromProject(); });
+  EXPECT_EQ(titles, (std::vector<std::string>{"Remove Image from Project"}));
+  EXPECT_EQ(Current(), "b.png");
+  EXPECT_FALSE(QFile::exists(dir_ + "/images/a.png"));
+
+  titles = Answering({}, [&]() { window_->RefreshProject(); });
+  EXPECT_TRUE(titles.empty());
+  titles = Answering({}, [&]() { Press(Qt::Key_Right); });
+  EXPECT_TRUE(titles.empty());
+  EXPECT_EQ(Current(), "c.png");
+  bool closed = false;
+  titles = Answering({}, [&]() { closed = window_->close(); });
+  EXPECT_TRUE(titles.empty());
+  EXPECT_TRUE(closed);
+  EXPECT_FALSE(QFile::exists(LabelPath("a")));
+}
+
+// The same when the next image cannot be read and the canvas is cleared instead.
+TEST_F(MainWindowUnsavedTest, RemovedImageWithUnreadableNextImageAsksNothing)
+{
+  BreakLabels();
+  DrawTriangle();
+  canvas_->FinishCurrentPolygon();  // auto-save fails
+  RestoreLabels();
+  BreakImage("b.png");
+
+  auto titles = Answering({{QMessageBox::Yes, {}}, {QMessageBox::Ok, {}}},
+                          [&]() { window_->RemoveCurrentImageFromProject(); });
+  EXPECT_EQ(titles, (std::vector<std::string>{"Remove Image from Project", "Error"}));
+  EXPECT_TRUE(window_->CurrentImagePath().isEmpty());
+  EXPECT_EQ(window_->CurrentImageIndex(), -1);
+
+  bool closed = false;
+  titles = Answering({}, [&]() { closed = window_->close(); });
+  EXPECT_TRUE(titles.empty());
+  EXPECT_TRUE(closed);
+  EXPECT_FALSE(QFile::exists(LabelPath("a")));
+}
