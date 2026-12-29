@@ -171,6 +171,15 @@ class SmpPluginTest(unittest.TestCase):
             self.smp.build_parser().parse_args(["detect", "--img-size", "500"])
         self.assertEqual(ctx.exception.code, 2)
 
+    def test_classes_must_be_at_least_one(self):
+        for value in ("0", "-1", "two"):
+            with self.subTest(value=value), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as ctx:
+                self.smp.build_parser().parse_args(["detect", "--classes", value])
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn("--classes: must be an integer >= 1", err.getvalue())
+        self.assertEqual(self.smp.build_parser().parse_args(["detect", "--classes", "3"]).classes, 3)
+
     def write_labels(self, *lines):
         path = self.root / "a.txt"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")

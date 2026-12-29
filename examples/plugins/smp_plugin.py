@@ -480,6 +480,17 @@ def multiple_of_32(value):
     return size
 
 
+def positive_int(value):
+    """argparse type: an integer of at least 1 (e.g. a class count)."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be an integer >= 1, got {value}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be an integer >= 1, got {value}")
+    return number
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description='SMP Plugin for PolySeg')
     parser.add_argument('action', choices=['detect', 'train', 'serve'],
@@ -496,7 +507,7 @@ def build_parser():
     parser.add_argument('--weights', '--model', dest='weights', help='Path to model weights')
     parser.add_argument('--conf', type=float, default=0.5,
                        help='Confidence threshold')
-    parser.add_argument('--classes', type=int, default=None,
+    parser.add_argument('--classes', type=positive_int, default=None,
                        help='Number of classes, one output channel each '
                             '(detect/serve default: 1, train default: from data.yaml)')
     parser.add_argument('--epochs', type=int, default=10,
@@ -528,7 +539,7 @@ def main(argv=None):
 
         try:
             result = detect(args.image, args.architecture, args.encoder, args.weights,
-                            args.conf, args.classes or 1, args.img_size)
+                            args.conf, 1 if args.classes is None else args.classes, args.img_size)
         except Exception as e:  # report every failure in the documented error format
             result = {"success": False, "error": str(e)}
         print(json.dumps(result, indent=2))
@@ -537,7 +548,7 @@ def main(argv=None):
 
     elif args.action == 'serve':
         sys.exit(serve(args.architecture, args.encoder, args.weights, args.conf,
-                       args.classes or 1, args.img_size))
+                       1 if args.classes is None else args.classes, args.img_size))
 
     elif args.action == 'train':
         if not args.dataset or not args.output:

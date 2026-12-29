@@ -57,6 +57,7 @@ build-linux:
       cmake -S . -B build
       -DCMAKE_BUILD_TYPE=Debug
       -DENABLE_COVERAGE=ON
+      -DPOLYSEG_REQUIRE_PYTHON_TESTS=ON
       -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
     - cmake --build build -j"$(nproc)"
     - cd build
