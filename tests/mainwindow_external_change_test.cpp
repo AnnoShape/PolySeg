@@ -5,6 +5,7 @@
 // main() lives in mainwindow_test.cpp.
 
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
 
 #include <QAbstractButton>
 #include <QAction>
@@ -29,7 +30,6 @@
 #include "mainwindow.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
-#include <segcore/annotation_set.h>
 
 namespace
 {
@@ -386,7 +386,8 @@ TEST_F(MainWindowRefreshTest, PicksUpNewClassAndProjectFileBecomesBaseline)
   EXPECT_EQ(window_->Config().GetClasses().at(1).name, "arm");
   // The refreshed file is what this window loaded: saving does not ask.
   Run([this]() { window_->SaveProject(); }, "Overwrite");
-  for (const std::string& title : boxes_) EXPECT_NE(title, "Project File Changed");
+  for (const std::string& title : boxes_)
+    EXPECT_NE(title, "Project File Changed");
 }
 
 TEST_F(MainWindowRefreshTest, UnsavedProjectSettingsAreDiscardedOnlyExplicitly)

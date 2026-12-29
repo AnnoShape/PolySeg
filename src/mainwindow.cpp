@@ -870,8 +870,9 @@ bool MainWindow::ConfirmOverwriteOfChangedProjectFile()
   if (box.clickedButton() != overwrite)
   {
     last_save_error_ =
-        QString("%1 was changed by another program; nothing was written. Use File > Refresh "
-                "Project to load it.")
+        QString(
+            "%1 was changed by another program; nothing was written. Use File > Refresh "
+            "Project to load it.")
             .arg(path);
     return false;
   }
@@ -1451,7 +1452,8 @@ void MainWindow::RefreshProject()
     QMessageBox::warning(this, "No Project", "Please create or open a project first.");
     return;
   }
-  if (!SavePendingEditsBeforeRefresh()) return;
+  if (!SavePendingEditsBeforeRefresh())
+    return;
 
   // Stamped before reading: a write by another program in between shows up as a change.
   const FileStamp stamp = FileStamp::Capture(project_file_path_);
@@ -1503,10 +1505,12 @@ void MainWindow::RefreshProject()
 
   int added = 0;
   for (const QString& image : image_list_)
-    if (!old_images.contains(image)) ++added;
+    if (!old_images.contains(image))
+      ++added;
   int removed = 0;
   for (const QString& image : old_images)
-    if (!image_list_.contains(image)) ++removed;
+    if (!image_list_.contains(image))
+      ++removed;
   statusBar()->showMessage(QString("Project refreshed: %1 images (%2 new, %3 removed), %4 classes")
                                .arg(image_list_.size())
                                .arg(added)
@@ -1520,7 +1524,8 @@ bool MainWindow::SavePendingEditsBeforeRefresh()
   // The polygon being drawn is finished and auto-saved, as on navigation. That save asks
   // first when the label file changed on disk.
   ui->label->FinishCurrentPolygon();
-  if (!label_edits_unsaved_) return true;
+  if (!label_edits_unsaved_)
+    return true;
   // The last save failed: try again, then let the user discard the edits explicitly.
   if (SaveCurrentImageLabels(LabelStore::SaveKind::kAutoSave) || !label_edits_unsaved_)
     return true;
@@ -1530,8 +1535,8 @@ bool MainWindow::SavePendingEditsBeforeRefresh()
 
 bool MainWindow::ConfirmDiscardBeforeRefresh(const QString& reason)
 {
-  QMessageBox box(QMessageBox::Warning, "Refresh Project",
-                  reason + "\n\nRefreshing discards them.", QMessageBox::Cancel, this);
+  QMessageBox box(QMessageBox::Warning, "Refresh Project", reason + "\n\nRefreshing discards them.",
+                  QMessageBox::Cancel, this);
   QPushButton* discard = box.addButton("Discard Changes", QMessageBox::DestructiveRole);
   box.setDefaultButton(QMessageBox::Cancel);
   box.exec();
