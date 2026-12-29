@@ -1679,6 +1679,9 @@ void MainWindow::RemoveCurrentImageFromProject()
                           "The image was not removed.\n\n" + result.error);
     return;
   }
+  // Unsaved edits belonged to the removed image; a later save (Refresh Project)
+  // must not write its label file again.
+  label_edits_unsaved_ = false;
   spdlog::info("Removed {} from the project: {} file(s) moved to {}", image_file.toStdString(),
                result.moved_files.size(), result.trash_directory.toStdString());
 
