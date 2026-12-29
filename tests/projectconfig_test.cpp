@@ -1741,3 +1741,258 @@ TEST(PluginConfigServeTest, WritesServeFieldsOnlyWhenSet)
   EXPECT_EQ(json.value("startup_timeout_s").toInt(), 10);
   EXPECT_EQ(json.value("image_timeout_s").toInt(), 3);
 }
+
+// PS-986: paths a project refers to are stored relative to the project
+// directory when inside it, so a copied or restored project folder keeps working.
+namespace
+{
+
+// Copies `from` into the new directory `to`, byte for byte.
+bool CopyTree(const QString& from, const QString& to)
+{
+  if (!QDir().mkpath(to))
+    return false;
+  const QDir source(from);
+  for (const QFileInfo& entry :
+       source.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+  {
+    const QString target = to + "/" + entry.fileName();
+    const bool ok =
+        entry.isDir() ? CopyTree(entry.filePath(), target) : QFile::copy(entry.filePath(), target);
+    if (!ok)
+      return false;
+  }
+  return true;
+}
+
+bool Touch(const QString& path)
+{
+  QFile file(path);
+  return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) &&
+         file.write("x") == 1;
+}
+
+}  // namespace
+
+TEST(ProjectPathsTest, StoredPathIsRelativeInsideAndAbsoluteOutside)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString base = QDir::cleanPath(root.path());
+  const QString project = base + "/proj";
+
+  EXPECT_EQ(ProjectConfig::StoredPath(project + "/models/best.pt", project), "models/best.pt");
+  EXPECT_EQ(ProjectConfig::StoredPath(project + "/models/best.pt", project + "/"),
+            "models/best.pt");
+  EXPECT_EQ(ProjectConfig::StoredPath("models/best.pt", project), "models/best.pt");
+  EXPECT_EQ(ProjectConfig::StoredPath("./models/../models/best.pt", project), "models/best.pt");
+  EXPECT_EQ(ProjectConfig::StoredPath(project, project), ".");
+  // A sibling folder whose name starts with the project's name is outside.
+  EXPECT_EQ(ProjectConfig::StoredPath(base + "/proj2/x.pt", project), base + "/proj2/x.pt");
+  // "../" would point elsewhere once the folder is copied: stored absolute.
+  EXPECT_EQ(ProjectConfig::StoredPath("../shared/x.pt", project), base + "/shared/x.pt");
+  EXPECT_EQ(ProjectConfig::StoredPath("", project), "");
+  EXPECT_EQ(ProjectConfig::StoredPath("models/best.pt", ""), "models/best.pt");
+}
+
+TEST(ProjectPathsTest, ShownPathMarksPathsOutsideTheProject)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString base = QDir::cleanPath(root.path());
+  const QString project = base + "/proj";
+
+  EXPECT_FALSE(ProjectConfig::IsOutsideProject("models/best.pt", project));
+  EXPECT_FALSE(ProjectConfig::IsOutsideProject(project + "/models/best.pt", project));
+  EXPECT_TRUE(ProjectConfig::IsOutsideProject(base + "/other/best.pt", project));
+  EXPECT_TRUE(ProjectConfig::IsOutsideProject("../other/best.pt", project));
+  EXPECT_FALSE(ProjectConfig::IsOutsideProject("", project));
+
+  EXPECT_EQ(ProjectConfig::ShownPath("models/best.pt", project),
+            QDir::toNativeSeparators("models/best.pt"));
+  EXPECT_EQ(ProjectConfig::ShownPath(base + "/other/best.pt", project),
+            QDir::toNativeSeparators(base + "/other/best.pt") + " (outside the project)");
+}
+
+#ifdef Q_OS_UNIX
+// A file dialog returns canonical paths; a project opened through a symbolic
+// link still gets relative paths. (Symbolic links need Unix; QFile::link makes
+// a .lnk shortcut on Windows.)
+TEST(ProjectPathsTest, StoredPathIsRelativeThroughSymbolicLink)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString real = root.path() + "/real";
+  const QString link = root.path() + "/link";
+  ASSERT_TRUE(Touch(real + "/models/best.pt"));
+  ASSERT_TRUE(QFile::link(real, link));
+
+  EXPECT_EQ(
+      ProjectConfig::StoredPath(QFileInfo(real + "/models/best.pt").canonicalFilePath(), link),
+      "models/best.pt");
+}
+#endif
+
+TEST(ProjectPathsTest, ModelVersionPathIsStoredRelativeToProject)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString project = QDir::cleanPath(root.path()) + "/proj";
+  const QString outside = QDir::cleanPath(root.path()) + "/shared/base.pt";
+
+  ProjectConfig config;
+  config.SetProjectDirectory(project);
+  ModelVersion model;
+  model.name = "v1";
+  model.path = project + "/models/v1.pt";
+  config.AddModelVersion(model);
+  model.name = "base";
+  model.path = outside;
+  config.AddModelVersion(model);
+
+  ASSERT_EQ(config.GetModelVersions().size(), 2);
+  EXPECT_EQ(config.GetModelVersions()[0].path, "models/v1.pt");
+  EXPECT_EQ(config.ModelFilePath(config.GetModelVersions()[0]), project + "/models/v1.pt");
+  EXPECT_EQ(config.GetModelVersions()[1].path, outside);
+  EXPECT_EQ(config.ModelFilePath(config.GetModelVersions()[1]), outside);
+
+  model.path = project + "/models/v2.pt";
+  config.UpdateModelVersion(1, model);
+  EXPECT_EQ(config.GetModelVersions()[1].path, "models/v2.pt");
+}
+
+// Projects saved before PS-986 hold absolute model paths. They load unchanged;
+// with the project directory set, each path is rewritten to point at the same
+// file (relative inside the project, absolute outside it).
+TEST(ProjectPathsTest, OldAbsoluteModelPathsBecomeRelativeAfterLoad)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString base = QDir::cleanPath(root.path());
+  const QString project = base + "/proj";
+  ASSERT_TRUE(QDir().mkpath(project));
+  const QJsonArray models{QJsonObject{{"name", "inside"}, {"path", project + "/models/best.pt"}},
+                          QJsonObject{{"name", "outside"}, {"path", base + "/shared/base.pt"}},
+                          QJsonObject{{"name", "parent"}, {"path", "../shared/up.pt"}},
+                          QJsonObject{{"name", "relative"}, {"path", "models/last.pt"}}};
+  const QString file = project + "/proj.polyseg";
+  {
+    QFile out(file);
+    ASSERT_TRUE(out.open(QIODevice::WriteOnly));
+    out.write(
+        QJsonDocument(QJsonObject{{"version", "1.0"}, {"name", "proj"}, {"model_versions", models}})
+            .toJson());
+  }
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(file));
+  ASSERT_EQ(config.GetModelVersions().size(), 4);
+  EXPECT_EQ(config.GetModelVersions()[0].path, project + "/models/best.pt");
+
+  config.SetProjectDirectory(project);
+  config.StoreModelPathsRelative();
+  EXPECT_EQ(config.GetModelVersions()[0].path, "models/best.pt");
+  EXPECT_EQ(config.GetModelVersions()[1].path, base + "/shared/base.pt");
+  EXPECT_EQ(config.GetModelVersions()[2].path, base + "/shared/up.pt");
+  EXPECT_EQ(config.GetModelVersions()[3].path, "models/last.pt");
+
+  ASSERT_TRUE(config.SaveToFile(file));
+  ProjectConfig reloaded;
+  ASSERT_TRUE(reloaded.LoadFromFile(file));
+  EXPECT_EQ(reloaded.GetModelVersions()[0].path, "models/best.pt");
+}
+
+TEST(ProjectPathsTest, MissingFilesWarningListsEachMissingFileOnce)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString project = QDir::cleanPath(root.path()) + "/proj";
+  ASSERT_TRUE(Touch(project + "/models/best.pt"));
+  ASSERT_TRUE(Touch(project + "/scripts/detect.py"));
+
+  ProjectConfig config;
+  config.SetProjectDirectory(project);
+  ModelVersion model;
+  model.name = "v1";
+  model.path = "models/best.pt";
+  config.AddModelVersion(model);
+  config.GetPluginConfig().script_path = "scripts/detect.py";
+  EXPECT_TRUE(config.MissingFilesWarning().isEmpty());
+
+  ASSERT_TRUE(QFile::remove(project + "/models/best.pt"));
+  ASSERT_TRUE(QFile::remove(project + "/scripts/detect.py"));
+  model.name = "external";
+  model.path = QDir::cleanPath(root.path()) + "/gone/base.pt";
+  config.AddModelVersion(model);
+
+  const QString warning = config.MissingFilesWarning();
+  EXPECT_TRUE(warning.startsWith("3 file(s)")) << warning.toStdString();
+  EXPECT_EQ(warning.count("Model 'v1': " + QDir::toNativeSeparators("models/best.pt")), 1)
+      << warning.toStdString();
+  EXPECT_EQ(warning.count("Plugin script: " + QDir::toNativeSeparators("scripts/detect.py")), 1)
+      << warning.toStdString();
+  EXPECT_TRUE(warning.contains("base.pt (outside the project)")) << warning.toStdString();
+}
+
+// The copy-and-open test: a project with a registered model and split files is
+// copied byte for byte under another folder name, the original is deleted,
+// and the copy opens with every path inside the copy.
+TEST(ProjectPathsTest, CopiedProjectFolderDoesNotPointIntoOriginal)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString original = QDir::cleanPath(root.path()) + "/Original";
+  const QString copy = QDir::cleanPath(root.path()) + "/Restored copy";
+  ASSERT_TRUE(Touch(original + "/images/a.png"));
+  ASSERT_TRUE(Touch(original + "/labels/a.txt"));
+  ASSERT_TRUE(Touch(original + "/models/best.pt"));
+  ASSERT_TRUE(Touch(original + "/scripts/detect.py"));
+
+  {
+    ProjectConfig config;
+    config.SetProjectName("Original");
+    config.SetProjectDirectory(original);
+    ModelVersion model;
+    model.name = "v1";
+    // As chosen in the registration file dialog: absolute.
+    model.path = original + "/models/best.pt";
+    config.AddModelVersion(model);
+    config.GetPluginConfig().script_path =
+        ProjectConfig::StoredPath(original + "/scripts/detect.py", original);
+    config.GetPluginConfig().settings["model"] = config.GetModelVersions()[0].path;
+    SplitConfig split = config.GetSplitConfig();
+    split.enabled = true;
+    config.SetSplitConfig(split);
+    config.SetImageSplit("a.png", "train");
+    QString error;
+    ASSERT_TRUE(config.GenerateSplitFiles(original, &error)) << error.toStdString();
+    ASSERT_TRUE(config.SaveToFile(original + "/Original.polyseg", &error)) << error.toStdString();
+  }
+
+  ASSERT_TRUE(CopyTree(original, copy));
+  ASSERT_TRUE(QDir(original).removeRecursively());
+
+  QFile project_file(copy + "/Original.polyseg");
+  ASSERT_TRUE(project_file.open(QIODevice::ReadOnly));
+  const QByteArray stored = project_file.readAll();
+  EXPECT_FALSE(stored.contains(original.toUtf8())) << stored.toStdString();
+
+  ProjectConfig opened;
+  ASSERT_TRUE(opened.LoadFromFile(copy + "/Original.polyseg"));
+  opened.SetProjectDirectory(copy);  // as MainWindow::ApplyLoadedProject does
+  opened.StoreModelPathsRelative();
+  ASSERT_EQ(opened.GetModelVersions().size(), 1);
+  EXPECT_EQ(opened.ModelFilePath(opened.GetModelVersions()[0]), copy + "/models/best.pt");
+  EXPECT_EQ(opened.GetPluginConfig().script_path, "scripts/detect.py");
+  EXPECT_EQ(opened.GetPluginConfig().settings.value("model"), "models/best.pt");
+  EXPECT_TRUE(opened.MissingFilesWarning().isEmpty()) << opened.MissingFilesWarning().toStdString();
+
+  // The split files copied from the original still list its images; training
+  // writes them again for the copy (AIPluginManager::RunTrainModel).
+  QString error;
+  ASSERT_TRUE(opened.GenerateSplitFiles(copy, &error)) << error.toStdString();
+  QFile train(copy + "/splits/train.txt");
+  ASSERT_TRUE(train.open(QIODevice::ReadOnly));
+  const QByteArray train_list = train.readAll();
+  EXPECT_EQ(train_list.trimmed(), (copy + "/images/a.png").toUtf8());
+}

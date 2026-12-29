@@ -273,11 +273,39 @@ class ProjectConfig
   int GetValCount() const;
   int GetTestCount() const;
 
-  // Model Version Management
+  // Paths referenced by a project (model files, plugin script) are stored
+  // relative to the project directory when they are inside it, so a copy of
+  // the project folder at another path or disk keeps working. Paths outside
+  // the project stay absolute.
+  //
+  // `path` as it is stored: relative ('/' separated) when it is inside
+  // `project_dir` (a relative path is taken relative to `project_dir`),
+  // otherwise absolute. Empty `path` or `project_dir`: `path` unchanged.
+  static QString StoredPath(const QString& path, const QString& project_dir);
+  // True when `path` (relative to `project_dir` when relative) is not inside
+  // `project_dir`.
+  static bool IsOutsideProject(const QString& path, const QString& project_dir);
+  // `path` for display: native separators, with " (outside the project)" added
+  // when IsOutsideProject().
+  static QString ShownPath(const QString& path, const QString& project_dir);
+
+  // Model Version Management. Add and Update store the path with StoredPath()
+  // when the project directory is set.
   const QList<ModelVersion>& GetModelVersions() const { return model_versions_; }
   void AddModelVersion(const ModelVersion& model);
   void RemoveModelVersion(int index);
   void UpdateModelVersion(int index, const ModelVersion& model);
+  // Absolute path of a model version's file in the project directory.
+  QString ModelFilePath(const ModelVersion& model) const;
+  // Rewrites the model paths with StoredPath() for the project directory:
+  // absolute paths inside the project (projects saved before PS-986) become
+  // relative, relative paths that lead outside ("../") become absolute. Each
+  // path keeps pointing at the same file. Called after loading a project.
+  void StoreModelPathsRelative();
+  // One message listing the files the project refers to that do not exist
+  // (model versions, plugin script), e.g. after a restore without them; empty
+  // when all exist.
+  QString MissingFilesWarning() const;
 
   // Edge assist parameters (EdgeAssistSettings::MergeIntoProjectBlock, stored as
   // "edge_assist"). Empty when the project file has none (projects created before

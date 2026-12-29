@@ -1058,13 +1058,137 @@ int ProjectConfig::GetTestCount() const
   return count;
 }
 
+namespace
+{
+
+#ifdef Q_OS_WIN
+constexpr Qt::CaseSensitivity kPathCase = Qt::CaseInsensitive;
+#else
+constexpr Qt::CaseSensitivity kPathCase = Qt::CaseSensitive;
+#endif
+
+// `path` relative to `root` when it is `root` or below it (both absolute and
+// clean); empty otherwise.
+QString RelativeInside(const QString& path, const QString& root)
+{
+  if (path.compare(root, kPathCase) == 0)
+  {
+    return QStringLiteral(".");
+  }
+  const QString prefix = root.endsWith('/') ? root : root + '/';
+  if (!path.startsWith(prefix, kPathCase))
+  {
+    return QString();
+  }
+  return path.mid(prefix.size());
+}
+
+// Like RelativeInside() for an absolute `path` and a project directory, also
+// through symbolic links (a file dialog may return the canonical path of a
+// project opened through a link).
+QString RelativeInsideProject(const QString& absolute_path, const QString& project_dir)
+{
+  const QString root = QDir::cleanPath(QDir(project_dir).absolutePath());
+  const QString relative = RelativeInside(QDir::cleanPath(absolute_path), root);
+  if (!relative.isEmpty())
+  {
+    return relative;
+  }
+  const QString canonical_root = QFileInfo(root).canonicalFilePath();
+  const QString canonical_path = QFileInfo(absolute_path).canonicalFilePath();
+  if (canonical_root.isEmpty() || canonical_path.isEmpty())
+  {
+    return QString();
+  }
+  return RelativeInside(canonical_path, canonical_root);
+}
+
+}  // namespace
+
+QString ProjectConfig::StoredPath(const QString& path, const QString& project_dir)
+{
+  if (path.isEmpty() || project_dir.isEmpty())
+  {
+    return path;
+  }
+  const QString absolute = plugincommand::ResolveProjectPath(QDir::fromNativeSeparators(path),
+                                                             QDir(project_dir).absolutePath());
+  const QString relative = RelativeInsideProject(absolute, project_dir);
+  return relative.isEmpty() ? QDir::cleanPath(absolute) : relative;
+}
+
+bool ProjectConfig::IsOutsideProject(const QString& path, const QString& project_dir)
+{
+  if (path.isEmpty() || project_dir.isEmpty())
+  {
+    return false;
+  }
+  return QDir::isAbsolutePath(StoredPath(path, project_dir));
+}
+
+QString ProjectConfig::ShownPath(const QString& path, const QString& project_dir)
+{
+  const QString shown = QDir::toNativeSeparators(path);
+  return IsOutsideProject(path, project_dir) ? shown + " (outside the project)" : shown;
+}
+
 // Model Version Management Implementation
+
+QString ProjectConfig::ModelFilePath(const ModelVersion& model) const
+{
+  return plugincommand::ResolveProjectPath(model.path, project_directory_);
+}
+
+void ProjectConfig::StoreModelPathsRelative()
+{
+  for (ModelVersion& model : model_versions_)
+  {
+    const QString stored = StoredPath(model.path, project_directory_);
+    if (stored != model.path)
+    {
+      spdlog::info("Model '{}': path {} stored as {}", model.name.toStdString(),
+                   model.path.toStdString(), stored.toStdString());
+      model.path = stored;
+    }
+  }
+}
+
+QString ProjectConfig::MissingFilesWarning() const
+{
+  QStringList missing;
+  const auto check = [&](const QString& what, const QString& path)
+  {
+    if (path.isEmpty() ||
+        QFileInfo::exists(plugincommand::ResolveProjectPath(path, project_directory_)))
+    {
+      return;
+    }
+    missing << QString("%1: %2").arg(what, ShownPath(path, project_directory_));
+  };
+  for (const ModelVersion& model : model_versions_)
+  {
+    check(QString("Model '%1'").arg(model.name), model.path);
+  }
+  check(QStringLiteral("Plugin script"), plugin_config_.script_path);
+  if (missing.isEmpty())
+  {
+    return QString();
+  }
+  return QString(
+             "%1 file(s) this project refers to were not found (moved, deleted or not "
+             "restored with the project):\n\n%2\n\nThe project is open; the features that "
+             "use these files do not work until the files are back or the paths are changed "
+             "in Project Settings.")
+      .arg(missing.size())
+      .arg(missing.join('\n'));
+}
 
 void ProjectConfig::AddModelVersion(const ModelVersion& model)
 {
   model_versions_.append(model);
+  model_versions_.last().path = StoredPath(model.path, project_directory_);
   spdlog::info("Added model version: {} (path={})", model.name.toStdString(),
-               model.path.toStdString());
+               model_versions_.last().path.toStdString());
   spdlog::info("Total models in config: {}", model_versions_.size());
 }
 
@@ -1081,6 +1205,7 @@ void ProjectConfig::UpdateModelVersion(int index, const ModelVersion& model)
   if (index >= 0 && index < model_versions_.size())
   {
     model_versions_[index] = model;
+    model_versions_[index].path = StoredPath(model.path, project_directory_);
   }
 }
 

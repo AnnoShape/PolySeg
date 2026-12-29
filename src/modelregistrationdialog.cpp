@@ -1,8 +1,8 @@
 #include "modelregistrationdialog.h"
 
-#include <QDir>
 #include <QFileDialog>
 
+#include "projectconfig.h"
 #include "ui_modelregistrationdialog.h"
 
 ModelRegistrationDialog::ModelRegistrationDialog(const QString& project_dir, int default_model_count,
@@ -33,7 +33,12 @@ QString ModelRegistrationDialog::GetModelName() const
 QString ModelRegistrationDialog::GetModelPath() const
 {
   QString path = ui_->path_edit_->text().trimmed();
-  return path.isEmpty() ? "models/best.pt" : path;
+  if (path.isEmpty())
+  {
+    path = "models/best.pt";
+  }
+  // A typed absolute path inside the project is stored relative too.
+  return ProjectConfig::StoredPath(path, project_dir_);
 }
 
 QString ModelRegistrationDialog::GetNotes() const
@@ -53,8 +58,8 @@ void ModelRegistrationDialog::OnBrowse()
                                               "Model Files (*.pt *.pth *.onnx *.h5)");
   if (!file.isEmpty())
   {
-    // Make relative to project directory
-    QDir project_dir(project_dir_);
-    ui_->path_edit_->setText(project_dir.relativeFilePath(file));
+    // Relative inside the project; absolute outside it, never "../", which
+    // would point elsewhere once the project folder is copied to another disk.
+    ui_->path_edit_->setText(ProjectConfig::StoredPath(file, project_dir_));
   }
 }

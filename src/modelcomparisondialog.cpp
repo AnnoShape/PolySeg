@@ -2,6 +2,7 @@
 
 #include <QMessageBox>
 
+#include "plugincommand.h"
 #include "polygoncanvas.h"
 #include "ui_modelcomparisondialog.h"
 
@@ -157,8 +158,8 @@ void ModelComparisonDialog::RunComparison()
     return;
   }
 
-  QString model_a_path = project_dir_ + "/" + models[model_a_idx].path;
-  QString model_b_path = project_dir_ + "/" + models[model_b_idx].path;
+  QString model_a_path = plugincommand::ResolveProjectPath(models[model_a_idx].path, project_dir_);
+  QString model_b_path = plugincommand::ResolveProjectPath(models[model_b_idx].path, project_dir_);
 
   // Clear previous results
   ui_->canvas_a_->ClearAllPolygons();
@@ -181,7 +182,7 @@ QString ModelComparisonDialog::GetModelPath(int model_index) const
   const QList<ModelVersion>& models = config_.GetModelVersions();
   if (model_index >= 0 && model_index < models.size())
   {
-    return project_dir_ + "/" + models[model_index].path;
+    return plugincommand::ResolveProjectPath(models[model_index].path, project_dir_);
   }
   return QString();
 }
