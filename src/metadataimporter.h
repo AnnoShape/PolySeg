@@ -191,4 +191,12 @@ private:
     static constexpr uint8_t GRAYSCALE_MAX = 255;
 };
 
+// True when `first_line` (the first line of a data file) starts a text header instead of a
+// "width height" line: an ESRI ASCII grid key ("ncols 320", "nrows", "xllcorner", "yllcorner",
+// "xllcenter", "yllcenter", "cellsize", "NODATA_value") or a "[Section]" line such as the
+// "[Settings]" block of camera exports. ImportMetadataFileWithError and
+// ParseHeaderWithError read such files with edgefit::ParseTemperatureText, the parser edge
+// assist uses, so both see the same matrix.
+bool HasTextHeader(const QString& first_line);
+
 #endif // METADATAIMPORTER_H

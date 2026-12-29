@@ -1,5 +1,7 @@
 #include "metadataimporter.h"
 
+#include <edgefit/temperature_file.h>
+
 #include <QApplication>
 #include <QFile>
 #include <QRegularExpression>
@@ -8,8 +10,78 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "logger.h"
+
+namespace
+{
+
+// Reads a file with a free-text header through edgefit (see HasTextHeader). Returns an invalid
+// matrix and sets `error` when the file cannot be read or holds no usable matrix.
+edgefit::TemperatureMatrix ReadTextHeaderFile(const QString& filepath,
+                                              MetadataImporter::ImportError& error)
+{
+  QFile file(filepath);
+  if (!file.open(QIODevice::ReadOnly))
+  {
+    error.type = MetadataImporter::ImportError::FILE_NOT_FOUND;
+    error.message = QString("Cannot open file: %1").arg(filepath);
+    return {};
+  }
+  std::string parse_error;
+  edgefit::TemperatureMatrix matrix =
+      edgefit::ParseTemperatureText(file.readAll().toStdString(), 0, 0, &parse_error);
+  if (!matrix.IsValid())
+  {
+    error.type = MetadataImporter::ImportError::INVALID_HEADER_FORMAT;
+    error.message = QString(
+                        "No 'width height' header and no readable matrix after the text "
+                        "header: %1")
+                        .arg(QString::fromStdString(parse_error));
+  }
+  return matrix;
+}
+
+// The first line of `filepath` as QTextStream reads it (a byte order mark is skipped).
+bool ReadFirstLine(const QString& filepath, QString* line, MetadataImporter::ImportError& error)
+{
+  QFile file(filepath);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+  {
+    error.type = MetadataImporter::ImportError::FILE_NOT_FOUND;
+    error.message = QString("Cannot open file: %1").arg(filepath);
+    return false;
+  }
+  QTextStream stream(&file);
+  if (stream.atEnd())
+  {
+    error.type = MetadataImporter::ImportError::INVALID_HEADER_FORMAT;
+    error.message = "File is empty.\n\nExpected header format: 'width height'";
+    return false;
+  }
+  *line = stream.readLine().trimmed();
+  return true;
+}
+
+}  // namespace
+
+bool HasTextHeader(const QString& first_line)
+{
+  QString line = first_line.trimmed();
+  if (line.startsWith(QChar(0xFEFF)))
+  {
+    line = line.mid(1).trimmed();
+  }
+  if (line.startsWith('['))
+  {
+    return true;  // "[Settings]" block of a camera export
+  }
+  static const QStringList kEsriKeys{"ncols",     "nrows",     "xllcorner", "yllcorner",
+                                     "xllcenter", "yllcenter", "cellsize",  "nodata_value"};
+  const QStringList parts = MetadataImporter::SplitValues(line);
+  return !parts.isEmpty() && kEsriKeys.contains(parts.first().toLower());
+}
 
 QStringList MetadataImporter::SplitValues(const QString& line)
 {
@@ -276,103 +348,147 @@ QImage MetadataImporter::CreateImageFromData(const uint8_t* data, int width, int
 }
 
 QImage MetadataImporter::ImportMetadataFileWithError(const QString& filepath,
-                                                   const ImportSettings& settings,
-                                                   ImportError& error)
+                                                     const ImportSettings& settings,
+                                                     ImportError& error)
 {
-    // Initialize error
-    error.type = ImportError::NO_ERROR;
-    error.message.clear();
-    error.row_number = -1;
-    error.expected_count = -1;
-    error.actual_count = -1;
-    error.invalid_value.clear();
+  // Initialize error
+  error.type = ImportError::NO_ERROR;
+  error.message.clear();
+  error.row_number = -1;
+  error.expected_count = -1;
+  error.actual_count = -1;
+  error.invalid_value.clear();
 
-    // Parse header to get dimensions
-    int width, height;
-    if (!ParseHeaderWithError(filepath, width, height, error))
+  QString first_line;
+  if (!ReadFirstLine(filepath, &first_line, error))
+  {
+    return QImage();
+  }
+  edgefit::TemperatureMatrix matrix;
+  int width = 0;
+  int height = 0;
+  if (HasTextHeader(first_line))
+  {
+    matrix = ReadTextHeaderFile(filepath, error);
+    if (!matrix.IsValid())
     {
-        return QImage();
+      return QImage();
     }
+    width = matrix.width;
+    height = matrix.height;
+  }
+  else if (!ParseHeaderWithError(filepath, width, height, error))
+  {
+    return QImage();
+  }
 
-    // Validate crop settings if enabled
-    if (settings.enable_cropping)
+  // Validate crop settings if enabled
+  if (settings.enable_cropping)
+  {
+    if (settings.crop_start_x < 0 || settings.crop_start_y < 0 || settings.crop_end_x > width ||
+        settings.crop_end_y > height || settings.crop_start_x >= settings.crop_end_x ||
+        settings.crop_start_y >= settings.crop_end_y)
     {
-        if (settings.crop_start_x < 0 || settings.crop_start_y < 0 ||
-            settings.crop_end_x > width || settings.crop_end_y > height ||
-            settings.crop_start_x >= settings.crop_end_x ||
-            settings.crop_start_y >= settings.crop_end_y)
-        {
-            error.type = ImportError::CROP_BOUNDARY_ERROR;
-            error.message = QString("Crop region extends outside data boundaries.\n\n"
-                                  "Data size: %1 x %2\n"
-                                  "Crop region: (%3,%4) to (%5,%6)")
-                                  .arg(width).arg(height)
-                                  .arg(settings.crop_start_x).arg(settings.crop_start_y)
-                                  .arg(settings.crop_end_x).arg(settings.crop_end_y);
-            return QImage();
-        }
+      error.type = ImportError::CROP_BOUNDARY_ERROR;
+      error.message = QString(
+                          "Crop region extends outside data boundaries.\n\n"
+                          "Data size: %1 x %2\n"
+                          "Crop region: (%3,%4) to (%5,%6)")
+                          .arg(width)
+                          .arg(height)
+                          .arg(settings.crop_start_x)
+                          .arg(settings.crop_start_y)
+                          .arg(settings.crop_end_x)
+                          .arg(settings.crop_end_y);
+      return QImage();
     }
+  }
 
-    // Process data stream
+  if (!matrix.IsValid())
+  {
     return ProcessDataStreamWithError(filepath, settings, width, height, error);
+  }
+
+  // Text header: the matrix is already parsed (NODATA cells filled as edge assist does).
+  const int start_x = settings.enable_cropping ? settings.crop_start_x : 0;
+  const int start_y = settings.enable_cropping ? settings.crop_start_y : 0;
+  const int out_width = settings.enable_cropping ? settings.crop_end_x - start_x : width;
+  const int out_height = settings.enable_cropping ? settings.crop_end_y - start_y : height;
+  QImage image(out_width, out_height, QImage::Format_Grayscale8);
+  for (int y = 0; y < out_height; ++y)
+  {
+    uint8_t* line = image.scanLine(y);
+    const float* row = matrix.values.data() + static_cast<size_t>(start_y + y) * width + start_x;
+    for (int x = 0; x < out_width; ++x)
+    {
+      line[x] = ConvertToGrayscale(ProcessRangeValue(row[x], settings), settings);
+    }
+  }
+  return image;
 }
 
 bool MetadataImporter::ParseHeaderWithError(const QString& filepath, int& width, int& height,
-                                           ImportError& error)
+                                            ImportError& error)
 {
-    // Initialize error
-    error.type = ImportError::NO_ERROR;
-    error.message.clear();
+  // Initialize error
+  error.type = ImportError::NO_ERROR;
+  error.message.clear();
 
-    QFile file(filepath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+  QString firstLine;
+  if (!ReadFirstLine(filepath, &firstLine, error))
+  {
+    return false;
+  }
+  if (HasTextHeader(firstLine))
+  {
+    const edgefit::TemperatureMatrix matrix = ReadTextHeaderFile(filepath, error);
+    if (!matrix.IsValid())
     {
-        error.type = ImportError::FILE_NOT_FOUND;
-        error.message = QString("Cannot open file: %1").arg(filepath);
-        return false;
+      return false;
     }
-
-    QTextStream stream(&file);
-    if (stream.atEnd())
-    {
-        error.type = ImportError::INVALID_HEADER_FORMAT;
-        error.message = "File is empty.\n\nExpected header format: 'width height'";
-        return false;
-    }
-
-    QString firstLine = stream.readLine().trimmed();
-    QStringList parts = SplitValues(firstLine);
-
-    if (parts.size() != 2)
-    {
-        error.type = ImportError::INVALID_HEADER_FORMAT;
-        error.message = QString("Header must contain two integers: 'width height'\n\n"
-                              "Found: '%1'").arg(firstLine);
-        return false;
-    }
-
-    bool ok1, ok2;
-    width = parts[0].toInt(&ok1);
-    height = parts[1].toInt(&ok2);
-
-    if (!ok1 || !ok2)
-    {
-        error.type = ImportError::INVALID_HEADER_FORMAT;
-        error.message = QString("Header values must be integers.\n\n"
-                              "Found: '%1'").arg(firstLine);
-        return false;
-    }
-
-    if (width < MIN_DIMENSION || height < MIN_DIMENSION)
-    {
-        error.type = ImportError::INVALID_DIMENSIONS;
-        error.message = QString("Width and height must be >= %1\n\n"
-                              "Found: width=%2, height=%3")
-                              .arg(MIN_DIMENSION).arg(width).arg(height);
-        return false;
-    }
-
+    width = matrix.width;
+    height = matrix.height;
     return true;
+  }
+  QStringList parts = SplitValues(firstLine);
+
+  if (parts.size() != 2)
+  {
+    error.type = ImportError::INVALID_HEADER_FORMAT;
+    error.message = QString(
+                        "Header must contain two integers: 'width height'\n\n"
+                        "Found: '%1'")
+                        .arg(firstLine);
+    return false;
+  }
+
+  bool ok1, ok2;
+  width = parts[0].toInt(&ok1);
+  height = parts[1].toInt(&ok2);
+
+  if (!ok1 || !ok2)
+  {
+    error.type = ImportError::INVALID_HEADER_FORMAT;
+    error.message = QString(
+                        "Header values must be integers.\n\n"
+                        "Found: '%1'")
+                        .arg(firstLine);
+    return false;
+  }
+
+  if (width < MIN_DIMENSION || height < MIN_DIMENSION)
+  {
+    error.type = ImportError::INVALID_DIMENSIONS;
+    error.message = QString(
+                        "Width and height must be >= %1\n\n"
+                        "Found: width=%2, height=%3")
+                        .arg(MIN_DIMENSION)
+                        .arg(width)
+                        .arg(height);
+    return false;
+  }
+
+  return true;
 }
 
 QImage MetadataImporter::ProcessDataStreamWithError(const QString& filepath,

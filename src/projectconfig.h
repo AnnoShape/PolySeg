@@ -89,6 +89,11 @@ struct ImportPathConfig
   ImportPathConfig();
   QJsonObject ToJson() const;
   static ImportPathConfig FromJson(const QJsonObject& json);
+
+  // Prefix that Add Images and Import Data as Image put in front of the file name of
+  // `source_path`: the folders of its absolute path below base_path, without skip_folders,
+  // joined with '_' and ending in '_' (empty when no folder is left).
+  QString FilePrefix(const QString& source_path) const;
 };
 
 // Train/Val/Test split configuration

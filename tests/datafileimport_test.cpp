@@ -368,6 +368,199 @@ TEST_F(DataFileImportTest, EdgeAssistFindsTheCopyAfterTheProjectIsMoved)
   EXPECT_TRUE(matrix.IsValid());
 }
 
+// ESRI ASCII grid and "[Settings]" exports (PS-100): read with edgefit like edge assist does.
+TEST(MetadataImporterTextHeaderTest, ReadsEsriGridWithNoData)
+{
+  const QString path = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
+  int width = 0;
+  int height = 0;
+  MetadataImporter::ImportError error;
+  ASSERT_TRUE(MetadataImporter::ParseHeaderWithError(path, width, height, error))
+      << error.message.toStdString();
+  EXPECT_EQ(QSize(width, height), QSize(4, 3));
+
+  const QImage image = MetadataImporter::ImportMetadataFileWithError(path, Settings(), error);
+  ASSERT_FALSE(image.isNull()) << error.message.toStdString();
+  EXPECT_EQ(image.size(), QSize(4, 3));
+  EXPECT_EQ(qGray(image.pixel(0, 0)), 0);    // 30
+  EXPECT_EQ(qGray(image.pixel(3, 2)), 255);  // 41, clamped to 40
+  // NODATA takes the nearest valid value (31), as edge assist reads it
+  EXPECT_EQ(qGray(image.pixel(1, 1)), 25);
+  const auto matrix = edgefit::LoadTemperatureFile(path.toStdString(), 4, 3);
+  ASSERT_TRUE(matrix.IsValid());
+  EXPECT_FLOAT_EQ(matrix.values[5], 31.0f);
+}
+
+TEST(MetadataImporterTextHeaderTest, ReadsSettingsBlockWithDecimalComma)
+{
+  const QString path = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/settings_3x2.txt";
+  MetadataImporter::ImportError error;
+  const QImage image = MetadataImporter::ImportMetadataFileWithError(path, Settings(), error);
+  ASSERT_FALSE(image.isNull()) << error.message.toStdString();
+  EXPECT_EQ(image.size(), QSize(3, 2));
+  EXPECT_EQ(qGray(image.pixel(1, 0)), 63);  // 32,5
+  EXPECT_EQ(qGray(image.pixel(2, 1)), 255);
+
+  MetadataImporter::ImportSettings cropped = Settings();
+  cropped.enable_cropping = true;
+  cropped.crop_start_x = 1;
+  cropped.crop_start_y = 0;
+  cropped.crop_end_x = 4;  // outside the 3 x 2 matrix
+  cropped.crop_end_y = 2;
+  EXPECT_TRUE(MetadataImporter::ImportMetadataFileWithError(path, cropped, error).isNull());
+  EXPECT_EQ(error.type, MetadataImporter::ImportError::CROP_BOUNDARY_ERROR);
+}
+
+TEST(MetadataImporterTextHeaderTest, OnlyKnownHeadersAreText)
+{
+  EXPECT_TRUE(HasTextHeader("ncols 320"));
+  EXPECT_TRUE(HasTextHeader("NODATA_value -9999"));
+  EXPECT_TRUE(HasTextHeader("[Settings]"));
+  EXPECT_TRUE(HasTextHeader(QString(QChar(0xFEFF)) + "[Settings]"));
+  EXPECT_FALSE(HasTextHeader("320 240"));
+  EXPECT_FALSE(HasTextHeader("abc def"));
+  EXPECT_FALSE(HasTextHeader(""));
+}
+
+TEST_F(DataFileImportTest, TextHeaderFileWithoutDataIsReported)
+{
+  Batch batch(ProjectOptions());
+  const auto result = batch.Import(WriteSource("src/empty.asc", "ncols 2\nnrows 2\n"));
+  EXPECT_EQ(result.status, Status::kFailed);
+  EXPECT_TRUE(result.reason.contains("No 'width height' header")) << result.reason.toStdString();
+}
+
+TEST_F(DataFileImportTest, EsriFileIsImportedAndCopiedUnchanged)
+{
+  const QString fixture = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
+  Batch batch(ProjectOptions());
+  const auto result = batch.Import(WriteSource("src/esri.asc", ReadFile(fixture)));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(QFileInfo(result.image_path).fileName(), "metadata_esri_4x3.png");
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/esri.asc"));
+  EXPECT_EQ(ReadFile(result.temperature_path), ReadFile(fixture));
+}
+
+TEST_F(DataFileImportTest, DataCropOfATextHeaderFileWritesTheParsedMatrix)
+{
+  Options options = ProjectOptions();
+  options.settings.enable_cropping = true;
+  options.settings.crop_start_x = 1;
+  options.settings.crop_start_y = 1;
+  options.settings.crop_end_x = 3;
+  options.settings.crop_end_y = 3;
+  Batch batch(options);
+  const QString fixture = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
+  const auto result = batch.Import(WriteSource("src/esri.asc", ReadFile(fixture)));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(QImage(result.image_path).size(), QSize(2, 2));
+  // NODATA is already filled with the nearest value (31)
+  EXPECT_EQ(ReadFile(result.temperature_path), QByteArray("2 2\n31 36\n39 40\n"));
+
+  // Decimal comma in the source: the copy is written with '.'
+  MetadataImporter::ImportSettings first_row = Settings();
+  first_row.enable_cropping = true;
+  first_row.crop_start_x = 0;
+  first_row.crop_start_y = 0;
+  first_row.crop_end_x = 2;
+  first_row.crop_end_y = 1;
+  QByteArray decimal;
+  QString error;
+  ASSERT_TRUE(datafileimport::CropDataText("[Settings]\n[Data]\n30,25;31\n32;33,5\n", first_row,
+                                           &decimal, &error))
+      << error.toStdString();
+  EXPECT_EQ(decimal, QByteArray("2 1\n30.25 31\n"));
+}
+
+TEST_F(DataFileImportTest, FolderPrefixSeparatesSameNamesFromDifferentFolders)
+{
+  Options options = ProjectOptions();
+  ImportPathConfig paths;
+  paths.base_path = Path("src");
+  options.folder_prefix = paths;
+  Batch batch(options);
+  const auto first = batch.Import(WriteSource("src/p1/frame.txt", kFrame));
+  const auto second = batch.Import(WriteSource("src/p2/BMP/frame.txt", "3 2\n1 1 1\n1 1 1\n"));
+  const auto top = batch.Import(WriteSource("src/top.txt", kFrame));
+
+  ASSERT_EQ(first.status, Status::kImported) << first.reason.toStdString();
+  ASSERT_EQ(second.status, Status::kImported) << second.reason.toStdString();
+  ASSERT_EQ(top.status, Status::kImported) << top.reason.toStdString();
+  // Same prefix as Add Images: folders below the base path, skip folders (BMP) dropped
+  EXPECT_EQ(first.image_path, Path("project/images/metadata_p1_frame_3x2.png"));
+  EXPECT_EQ(second.image_path, Path("project/images/metadata_p2_frame_3x2.png"));
+  EXPECT_EQ(top.image_path, Path("project/images/metadata_top_3x2.png"));
+  EXPECT_EQ(first.temperature_path, Path("project/thermal/p1_frame.txt"));
+  EXPECT_EQ(ReadFile(second.temperature_path), QByteArray("3 2\n1 1 1\n1 1 1\n"));
+
+  // Edge assist finds the prefixed copy for the prefixed image name
+  QString found;
+  for (const auto& candidate : EdgeAssist::TemperatureFileCandidates(second.image_path, QString()))
+  {
+    if (QFileInfo::exists(candidate))
+    {
+      found = candidate;
+      break;
+    }
+  }
+  EXPECT_EQ(found, QDir::cleanPath(Path("project/thermal/p2_frame.txt")));
+}
+
+TEST_F(DataFileImportTest, SkippedImageGetsTheMissingTemperatureCopy)
+{
+  const QString source = WriteSource("src/a.txt", "4 2\n30 31 32 33\n34 35 36 37\n");
+  Options options = ProjectOptions();
+  options.settings.enable_cropping = true;
+  options.settings.crop_start_x = 1;
+  options.settings.crop_start_y = 0;
+  options.settings.crop_end_x = 3;
+  options.settings.crop_end_y = 2;
+  {
+    Options no_copy = options;
+    no_copy.thermal_dir.clear();
+    Batch batch(no_copy);
+    ASSERT_EQ(batch.Import(source).status, Status::kImported);
+  }
+  const QString image_path = Path("project/images/metadata_a_2x2.png");
+  const QByteArray image_bytes = ReadFile(image_path);
+  ASSERT_FALSE(image_bytes.isEmpty());
+
+  options.settings.range_max = 100.0;  // would render differently: the image must stay
+  Batch batch(options);
+  const auto result = batch.Import(source);
+  EXPECT_EQ(result.status, Status::kSkipped);
+  EXPECT_EQ(result.note, "temperature copy added");
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/a.txt"));
+  EXPECT_EQ(ReadFile(result.temperature_path), QByteArray("2 2\n31 32\n35 36\n"));
+  EXPECT_EQ(ReadFile(image_path), image_bytes);
+  EXPECT_TRUE(batch.Summary(0).contains("Skipped: 1"));
+  EXPECT_TRUE(batch.Summary(0).contains("With notes (see details): 1"));
+  EXPECT_TRUE(batch.Details().contains("a.txt: temperature copy added"));
+
+  // A copy that exists (even a different one) is left alone
+  WriteSource("project/thermal/a.txt", "2 2\n0 0\n0 0\n");
+  Batch again(options);
+  const auto skipped = again.Import(source);
+  EXPECT_EQ(skipped.status, Status::kSkipped);
+  EXPECT_TRUE(skipped.note.isEmpty());
+  EXPECT_EQ(ReadFile(Path("project/thermal/a.txt")), QByteArray("2 2\n0 0\n0 0\n"));
+}
+
+TEST_F(DataFileImportTest, SkippedImageWithoutCopyOptionGetsNoCopy)
+{
+  const QString source = WriteSource("src/a.txt", kFrame);
+  Options options = ProjectOptions();
+  options.thermal_dir.clear();
+  ASSERT_EQ(Batch(options).Import(source).status, Status::kImported);
+  Batch batch(options);
+  const auto result = batch.Import(source);
+  EXPECT_EQ(result.status, Status::kSkipped);
+  EXPECT_TRUE(result.note.isEmpty());
+  EXPECT_FALSE(QFileInfo::exists(Path("project/thermal")));
+}
+
 TEST(ApplyProjectCropTest, ZeroSizeMeansToTheEdge)
 {
   QImage image(4, 3, QImage::Format_Grayscale8);

@@ -123,8 +123,13 @@ shows which source is used.
 **File > Import Data as Image** turns numeric matrices (camera TXT exports, `.dat`, `.meta`) into
 grayscale images to annotate. Select one file or a whole sequence:
 
-1. The file must start with a `width height` line, followed by `height` rows of `width`
-   values separated by spaces or tabs. A decimal comma (`36,5`) is accepted.
+1. The file starts with a `width height` line, followed by `height` rows of `width`
+   values separated by spaces or tabs. A decimal comma (`36,5`) is accepted. ASC exports
+   with a text header are read as well: an ESRI ASCII grid header (`ncols`, `nrows`,
+   `xllcorner`, ..., `NODATA_value`) or a `[Settings]` block (any first line starting with
+   `[`). These are read with the parser Edge Assist uses (`;`, tab or `,` separators,
+   decimal comma), so the image and the temperatures agree; NODATA cells (`-9999` or below
+   `-1e30`) take the value of the nearest valid cell. Other first lines are not accepted.
 2. One settings dialog (temperature range mapped to black..white, out-of-range handling,
    optional data crop) is shown for the first file. With **Use these settings for all files**
    (default) it applies to the whole selection; turned off, the dialog opens for every file and
@@ -133,18 +138,29 @@ grayscale images to annotate. Select one file or a whole sequence:
 4. One summary lists how many files were imported, skipped and failed, with the reason for each
    file under *Show Details*.
 
-For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` (`<name>` is the file name
-without its last extension, so `frame.0001.txt` and `frame.0002.txt` stay separate) and, unless
+For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` and, unless
 **Copy the temperature files into the project** is turned off, copies the source to
-`thermal/<name>.txt` (`.asc` for ASC files). Edge Assist and the thermal plugins find it there,
-also after the project folder is moved or synced to another machine. With a data crop the copy
-holds the cropped matrix, so it matches the image.
+`thermal/<name>.txt` (`.asc` for ASC files). `<name>` is the folder prefix of
+[Import Path Configuration](#import-path-configuration), exactly as *Add Images* builds it,
+followed by the file name without its last extension: `frame.0001.txt` and `frame.0002.txt`
+stay separate, and so do `cam1/frame.txt` and `cam2/frame.txt` (`cam1_frame`, `cam2_frame`).
+Data files imported before this naming (no prefix) get a new name when imported again unless
+the base path leaves no folder. Edge Assist and the thermal plugins find the copy there, also
+after the project folder is moved or synced to another machine. With a data crop the copy
+holds the cropped matrix, so it matches the image (for a file with a text header it is written
+as a `width height` matrix of the parsed values).
 
 - An image that is already in the project is skipped, unless **Replace images already in the
-  project** is on (labels are kept: the name contains the size, so they still fit).
+  project** is on (labels are kept: the name contains the size, so they still fit). A skipped
+  image whose `thermal/` copy is missing gets the copy (with the data crop of the current
+  settings) and is listed with the note "temperature copy added"; the image is not touched.
+- With Replace on, the image that is shown is reloaded when the import rewrote it; otherwise
+  the first imported image is shown after the import.
+- With the copy turned off, an older copy in `thermal/` stays and Edge Assist keeps using it;
+  the summary lists such files under *Notes*.
 - A different file already in `thermal/` under the same name is not overwritten (the file
-  fails) unless replace is on; two selected files that map to the same name never overwrite
-  each other.
+  fails) unless replace is on; two selected files that map to the same name (same folder prefix
+  and name) never overwrite each other: the second one fails.
 - The project crop is applied to each image; a file whose image the crop does not fit fails.
 - Without an open project only one file can be imported; it is shown directly (rendered to
   the temporary folder).

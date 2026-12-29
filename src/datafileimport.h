@@ -6,6 +6,8 @@
 #include <QString>
 #include <QVector>
 
+#include <optional>
+
 #include "metadataimporter.h"
 #include "projectconfig.h"
 
@@ -22,6 +24,9 @@ struct Options
   QString thermal_dir;            // receives the temperature copy; empty = do not copy the source
   CropConfig project_crop;        // applied after rendering when enabled
   bool replace_existing = false;  // false: an image already in images_dir is skipped
+  // Folder-prefix naming of Add Images: the source base becomes FilePrefix(source) + base, for
+  // the image and the temperature copy. Unset: the plain file name (no project).
+  std::optional<ImportPathConfig> folder_prefix;
 };
 
 enum class Status
@@ -38,7 +43,7 @@ struct FileResult
   QString image_path;        // the PNG (also set when skipped because it already exists)
   QString temperature_path;  // the copy of the source, empty when not copied
   QString reason;            // why the file was skipped or failed
-  QString note;              // warning for an imported file (e.g. a stale temperature copy)
+  QString note;              // extra information (a stale copy, a copy added to a skipped file)
   QImage image;              // the saved image (null unless imported; not kept in Results())
 };
 
@@ -48,7 +53,9 @@ bool ApplyProjectCrop(const QImage& image, const CropConfig& crop, QImage* out, 
 
 // Text of the temperature matrix restricted to the data crop of `settings` ("W H" header, then
 // the original values of the cropped cells), so that the copy matches the rendered image. The
-// whole input is returned unchanged when cropping is off.
+// whole input is returned unchanged when cropping is off. A file with a text header (ESRI,
+// "[Settings]", see HasTextHeader) is read with edgefit; its cropped copy holds the parsed
+// values (NODATA cells already filled) in the "W H" format.
 bool CropDataText(const QByteArray& text, const MetadataImporter::ImportSettings& settings,
                   QByteArray* out, QString* error);
 
@@ -78,12 +85,16 @@ class Batch
   // Counts for the final message box. `not_processed` is the number of files left when the
   // user cancelled.
   QString Summary(int not_processed) const;
-  // One line per skipped or failed file with the reason and one per imported file with a note
-  // (empty when all were imported without notes).
+  // One line per skipped or failed file with the reason and one per file with a note (empty
+  // when all were imported without notes).
   QString Details() const;
 
  private:
   FileResult ImportOne(const QString& source_path);
+  // Source base used in the image and temperature copy names (with the folder prefix).
+  QString SourceBase(const QString& source_path) const;
+  // Creates the missing temperature copy of a file whose image was skipped (Replace off).
+  void AddMissingCopy(const QString& source_base, FileResult* result);
 
   Options options_;
   QVector<FileResult> results_;

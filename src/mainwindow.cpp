@@ -578,44 +578,10 @@ void MainWindow::AddImageFiles(const QStringList& files)
   {
     QFileInfo file_info(source_path);
     QString filename = file_info.fileName();
-    
-    // Generate prefix from folder structure using ImportPathConfig
-    QString prefix;
-    const ImportPathConfig& import_cfg = project_config_.GetImportPathConfig();
-    
-    // Get the directory part of the source path
-    QString dir_path = file_info.absolutePath();
-    
-    // Remove base path if configured
-    QString remaining_path = dir_path;
-    if (!import_cfg.base_path.isEmpty() && dir_path.startsWith(import_cfg.base_path))
-    {
-      remaining_path = dir_path.mid(import_cfg.base_path.length());
-      // Remove leading slash if present
-      if (remaining_path.startsWith("/"))
-      {
-        remaining_path = remaining_path.mid(1);
-      }
-    }
-    
-    // Split path into components and filter out skip folders
-    QStringList path_parts = remaining_path.split("/", Qt::SkipEmptyParts);
-    QStringList filtered_parts;
-    
-    for (const QString& part : path_parts)
-    {
-      if (!import_cfg.skip_folders.contains(part))
-      {
-        filtered_parts.append(part);
-      }
-    }
-    
-    // Create prefix from remaining parts
-    if (!filtered_parts.isEmpty())
-    {
-      prefix = filtered_parts.join("_") + "_";
-    }
-    
+
+    // Folder-prefix naming from ImportPathConfig (shared with Import Data as Image)
+    const QString prefix = project_config_.GetImportPathConfig().FilePrefix(source_path);
+
     // Create final filename with prefix
     QString prefixed_filename = prefix + filename;
     QString dest_path = images_dir + "/" + prefixed_filename;
@@ -3278,8 +3244,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     QMessageBox::critical(
         this, "Import Failed",
         files.size() == 1 ? header_errors.first()
-                          : QString("None of the %1 files has a valid 'width height' "
-                                    "header.\n\n%2: %3")
+                          : QString("None of the %1 files has a readable header.\n\n%2: %3")
                                 .arg(files.size())
                                 .arg(QFileInfo(files.first()).fileName(), header_errors.first()));
     return;
@@ -3307,6 +3272,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
       options.project_crop = project_config_.GetCropConfig();
     }
     options.replace_existing = dialog.ReplaceExistingImages();
+    options.folder_prefix = project_config_.GetImportPathConfig();
   }
   else
   {
@@ -3381,7 +3347,20 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     {
       warning = "\nWarning: project file not saved: " + last_save_error_ + "\n";
     }
-    const int index = image_list_.indexOf(QFileInfo(first_imported.image_path).fileName());
+    // The shown image rewritten by the batch (Replace) is reloaded in place; otherwise the
+    // first imported image is shown.
+    const QString shown = QFileInfo(current_image_path_).absoluteFilePath();
+    const bool shown_rewritten =
+        !current_image_path_.isEmpty() &&
+        std::any_of(batch.Results().begin(), batch.Results().end(),
+                    [&shown](const datafileimport::FileResult& result)
+                    {
+                      return result.status == datafileimport::Status::kImported &&
+                             QFileInfo(result.image_path).absoluteFilePath() == shown;
+                    });
+    const int index = shown_rewritten && current_image_index_ >= 0
+                          ? current_image_index_
+                          : image_list_.indexOf(QFileInfo(first_imported.image_path).fileName());
     if (index >= 0)
     {
       LoadImageAtIndex(index);
@@ -3420,9 +3399,10 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     const QString text =
         result.status == datafileimport::Status::kSkipped
             ? QString(
-                  "Not imported: %1.\n\nTurn on \"Replace images already in the project\" "
+                  "Not imported: %1.%2\n\nTurn on \"Replace images already in the project\" "
                   "to render it again.")
-                  .arg(result.reason)
+                  .arg(result.reason,
+                       result.note.isEmpty() ? QString() : QString("\nNote: %1.").arg(result.note))
             : QString("Imported as %1 (%2 x %3).\n%4")
                   .arg(QFileInfo(result.image_path).fileName())
                   .arg(result.image.width())
