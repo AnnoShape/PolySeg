@@ -1,0 +1,157 @@
+{
+  "description": [
+    "Command-line options the example plugins accept, per action (the first word of the",
+    "arguments). Types: str, int, float, multiple_of_32 (positive int divisible by 32). 'required'",
+    "lists the options an action needs, whether argparse or the action checks them. Used by",
+    "tests/builtinplugins_test.cpp against the arguments the plugin wizard writes",
+    "(src/builtinplugins.cpp); a Python test can compare it with the scripts' parsers."
+  ],
+  "smp": {
+    "script": "examples/plugins/smp_plugin.py",
+    "actions": {
+      "detect": {
+        "required": [
+          "--image"
+        ],
+        "options": {
+          "--image": "str",
+          "--dataset": "str",
+          "--output": "str",
+          "--architecture": "str",
+          "--encoder": "str",
+          "--weights": "str",
+          "--model": "str",
+          "--conf": "float",
+          "--classes": "int",
+          "--epochs": "int",
+          "--batch-size": "int",
+          "--lr": "float",
+          "--img-size": "multiple_of_32",
+          "--num-workers": "int"
+        },
+        "choices": {
+          "--architecture": [
+            "Unet",
+            "UnetPlusPlus",
+            "MAnet",
+            "Linknet",
+            "FPN",
+            "PSPNet",
+            "DeepLabV3",
+            "DeepLabV3Plus",
+            "PAN"
+          ]
+        }
+      },
+      "train": {
+        "required": [
+          "--dataset",
+          "--output"
+        ],
+        "options": {
+          "--image": "str",
+          "--dataset": "str",
+          "--output": "str",
+          "--architecture": "str",
+          "--encoder": "str",
+          "--weights": "str",
+          "--model": "str",
+          "--conf": "float",
+          "--classes": "int",
+          "--epochs": "int",
+          "--batch-size": "int",
+          "--lr": "float",
+          "--img-size": "multiple_of_32",
+          "--num-workers": "int"
+        },
+        "choices": {
+          "--architecture": [
+            "Unet",
+            "UnetPlusPlus",
+            "MAnet",
+            "Linknet",
+            "FPN",
+            "PSPNet",
+            "DeepLabV3",
+            "DeepLabV3Plus",
+            "PAN"
+          ]
+        }
+      },
+      "serve": {
+        "required": [],
+        "options": {
+          "--image": "str",
+          "--dataset": "str",
+          "--output": "str",
+          "--architecture": "str",
+          "--encoder": "str",
+          "--weights": "str",
+          "--model": "str",
+          "--conf": "float",
+          "--classes": "int",
+          "--epochs": "int",
+          "--batch-size": "int",
+          "--lr": "float",
+          "--img-size": "multiple_of_32",
+          "--num-workers": "int"
+        },
+        "choices": {
+          "--architecture": [
+            "Unet",
+            "UnetPlusPlus",
+            "MAnet",
+            "Linknet",
+            "FPN",
+            "PSPNet",
+            "DeepLabV3",
+            "DeepLabV3Plus",
+            "PAN"
+          ]
+        }
+      }
+    }
+  },
+  "detectron2": {
+    "script": "examples/plugins/detectron2_plugin.py",
+    "actions": {
+      "detect": {
+        "required": [
+          "--image"
+        ],
+        "options": {
+          "--image": "str",
+          "--config": "str",
+          "--model": "str",
+          "--conf": "float",
+          "--num-classes": "int"
+        }
+      },
+      "train": {
+        "required": [
+          "--data",
+          "--output"
+        ],
+        "options": {
+          "--data": "str",
+          "--output": "str",
+          "--config": "str",
+          "--num-classes": "int",
+          "--batch-size": "int",
+          "--max-iter": "int",
+          "--lr": "float",
+          "--num-workers": "int"
+        }
+      },
+      "serve": {
+        "required": [],
+        "options": {
+          "--config": "str",
+          "--model": "str",
+          "--conf": "float",
+          "--num-classes": "int"
+        }
+      }
+    }
+  }
+}

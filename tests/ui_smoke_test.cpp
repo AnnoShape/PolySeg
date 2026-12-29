@@ -23,6 +23,7 @@
 #include <QKeySequenceEdit>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -37,6 +38,7 @@
 #include <QTemporaryFile>
 #include <QTest>
 #include <QTextEdit>
+#include <QTimer>
 
 #include <ostream>
 #include <stdexcept>
@@ -952,7 +954,68 @@ TEST(PluginWizardTest, Detectron2ScratchPathSkipsDownload)
   const PluginConfig config = wizard.BuildPluginConfig();
   EXPECT_EQ(config.name, "Detectron2");
   EXPECT_EQ(config.model_source, "scratch");
-  EXPECT_TRUE(config.detect_args.contains("--conf 0.50"));
+  EXPECT_TRUE(config.detect_args.contains("--conf {confidence}"));
+  EXPECT_EQ(config.settings.value("confidence"), "0.50");
+  EXPECT_EQ(config.settings.value("model"), "models/detectron2/model_final.pth");
+  EXPECT_FALSE(config.train_args.isEmpty());
+}
+
+TEST(PluginWizardTest, Detectron2CascadeNeedsTheR50Backbone)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  StartAfterWelcome(wizard);
+  wizard.next();
+  ASSERT_EQ(wizard.currentId(), Page_ModelSelection);
+  for (QRadioButton* radio : wizard.currentPage()->findChildren<QRadioButton*>())
+  {
+    if (radio->text().startsWith("Cascade"))
+    {
+      radio->click();
+    }
+  }
+  EXPECT_EQ(wizard.GetSelectedArchitecture(), "cascade_mask_rcnn");
+  auto* backbone = wizard.currentPage()->findChild<QComboBox*>();
+  ASSERT_NE(backbone, nullptr);
+  backbone->setCurrentIndex(backbone->findData("R_101_FPN"));
+
+  // The page refuses with a message box; close it as soon as it opens.
+  bool warned = false;
+  QTimer::singleShot(0,
+                     [&warned]()
+                     {
+                       if (auto* box =
+                               qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                       {
+                         warned = true;
+                         box->close();
+                       }
+                     });
+  wizard.next();
+  EXPECT_TRUE(warned);
+  EXPECT_EQ(wizard.currentId(), Page_ModelSelection);
+
+  backbone->setCurrentIndex(backbone->findData("R_50_FPN"));
+  wizard.next();
+  EXPECT_EQ(wizard.currentId(), Page_PretrainedModel);
+  EXPECT_EQ(wizard.GetSelectedArchitecture(), "cascade_mask_rcnn");
+}
+
+TEST(PluginWizardTest, AcceptCopiesTheBuiltinPluginIntoTheProject)
+{
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  PluginWizard wizard(nullptr, project.path());
+  wizard.SetSelectedPluginId("smp");
+  wizard.SetClassCount(4);
+  const PluginConfig config = wizard.BuildPluginConfig();
+  EXPECT_EQ(config.script_path, "plugin/smp_plugin.py");
+  EXPECT_EQ(config.settings.value("classes"), "4");
+  EXPECT_FALSE(IsAvailableInProject(config, project.path()));
+
+  wizard.accept();
+  EXPECT_EQ(wizard.result(), QDialog::Accepted);
+  EXPECT_TRUE(IsAvailableInProject(config, project.path()));
+  EXPECT_TRUE(QFile::exists(project.filePath("plugin/requirements/smp.txt")));
 }
 
 TEST(PluginWizardTest, BackFromPretrainedRebuildsModelSelection)

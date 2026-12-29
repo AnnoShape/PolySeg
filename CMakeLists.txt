@@ -88,6 +88,7 @@ set(POLYSEG_SOURCES
     src/datasetexportrequest.cpp
     src/classlookup.cpp
     src/pluginwizard.cpp
+    src/builtinplugins.cpp
     src/plugincommand.cpp
     src/pluginrunner.cpp
     src/pluginserveprotocol.cpp
@@ -146,6 +147,7 @@ set(POLYSEG_HEADERS
     src/datasetexportrequest.h
     src/classlookup.h
     src/pluginwizard.h
+    src/builtinplugins.h
     src/plugincommand.h
     src/pluginrunner.h
     src/pluginserveprotocol.h

@@ -3,8 +3,10 @@
 #include <QCheckBox>
 #include <QFrame>
 #include <QGroupBox>
+#include <QMessageBox>
 #include <QVBoxLayout>
 
+#include "../builtinplugins.h"
 #include "../pluginwizard.h"
 #include "ui_modelselectionpage.h"
 
@@ -381,6 +383,15 @@ bool ModelSelectionPage::validatePage()
     if (backbone_combo_)
     {
       wizard_->SetSelectedBackbone(backbone_combo_->currentData().toString());
+    }
+    if (builtinplugins::Detectron2ConfigFile(wizard_->GetSelectedArchitecture(),
+                                             wizard_->GetSelectedBackbone())
+            .isEmpty())
+    {
+      QMessageBox::warning(this, tr("Unsupported Combination"),
+                           tr("The Detectron2 model zoo has Cascade Mask R-CNN only with the "
+                              "ResNet-50-FPN backbone. Choose that backbone or Mask R-CNN."));
+      return false;
     }
   }
   else if (plugin_id == "smp")

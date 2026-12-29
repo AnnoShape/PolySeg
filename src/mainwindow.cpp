@@ -1477,6 +1477,12 @@ void MainWindow::ShowPluginWizard()
   }
 
   PluginWizard wizard(this, project_directory_, context);
+  int class_count = 1;  // A model has one output per class id up to the highest one
+  for (const ProjectClass& project_class : project_config_.GetClasses())
+  {
+    class_count = std::max(class_count, project_class.id + 1);
+  }
+  wizard.SetClassCount(class_count);
 
   if (wizard.exec() == QDialog::Accepted)
   {

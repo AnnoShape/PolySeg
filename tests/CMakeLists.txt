@@ -18,6 +18,7 @@ set(POLYSEG_TEST_SOURCES
     pluginpoints_test.cpp
     imageextensions_test.cpp
     trainingdataset_test.cpp
+    builtinplugins_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})
@@ -45,6 +46,9 @@ endif()
 # Project file fixtures (tests/data/projectconfig/*.polyseg).
 target_compile_definitions(PolySeg_tests PRIVATE
     POLYSEG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    # Options the example plugins accept; compared with the arguments the wizard writes.
+    POLYSEG_EXAMPLE_PLUGIN_ARGS="${CMAKE_CURRENT_SOURCE_DIR}/plugins/example_plugin_args.json"
+    POLYSEG_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
 )
 
 add_test(NAME PolySeg_unit_tests COMMAND PolySeg_tests)
