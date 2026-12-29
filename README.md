@@ -195,7 +195,6 @@ user-visible gaps are:
 | Image list | Navigation by keys only; no list panel or go-to-image | Yes |
 | Remove an image from the project | Not available in the UI | Yes |
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
-| Refresh from disk | Files changed by other tools are not detected while the project is open | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
@@ -206,7 +205,9 @@ and shows the keys you changed. The "Auto-Save Settings" and "Custom Folder Path
 had no effect, were removed from Project Settings: labels are saved after every change, and the
 folders are always `images/` and `labels/`. A project folder copied or moved to another path
 keeps working: model and plugin paths inside it are stored relative to the project, and files
-that are missing are listed once when the project opens.
+that are missing are listed once when the project opens. Label and project files changed by
+other tools are detected before PolySeg overwrites them, and **File > Refresh Project** (`F5`)
+reloads the project from disk.
 
 ---
 
@@ -419,7 +420,7 @@ change it while PolySeg is open. Before PolySeg writes the label file of the sho
 project file, it checks that the file on disk is still the one it loaded or last wrote. If not, it
 asks: for a label file **Reload from Disk** or **Keep Mine**, for the project file **Overwrite** or
 **Cancel**. The version that is not kept is copied next to the file as `<file>.bak` (or `.bak.1`,
-`.bak.2`, ...); nothing is overwritten silently. **File → Refresh Project** (F5, configurable)
+`.bak.2`, ...); nothing is overwritten silently. **File > Refresh Project** (F5, configurable)
 saves pending edits of the shown image, then re-reads the project file, rescans `images/` and
 reloads the shown image's labels; an image removed on disk leaves the list.
 
@@ -1079,6 +1080,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 |------|----------|--------|
 | Project | `Ctrl+N` | New project |
 | | `Ctrl+Shift+O` | Open project |
+| | `F5` | Refresh project from disk |
 | | `Ctrl+Shift+A` | Import images |
 | | `Ctrl+S` | Save |
 | | `Ctrl+,` | Project settings |
