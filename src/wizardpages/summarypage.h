@@ -17,7 +17,6 @@ class PluginWizard;
  * - All selected options
  * - Configuration summary
  * - Next steps guide
- * - Option to run test detection
  */
 class SummaryPage : public QWizardPage
 {
@@ -28,7 +27,6 @@ class SummaryPage : public QWizardPage
   ~SummaryPage() override;
 
   void initializePage() override;
-  bool validatePage() override;
 
  private:
   QString GenerateSummary() const;

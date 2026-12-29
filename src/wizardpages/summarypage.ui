@@ -44,13 +44,6 @@
     </widget>
    </item>
    <item>
-    <widget class="QCheckBox" name="test_detection_checkbox_">
-     <property name="text">
-      <string>Run test detection on first image (Verify setup before finishing)</string>
-     </property>
-    </widget>
-   </item>
-   <item>
     <widget class="QGroupBox" name="next_steps_group_">
      <property name="title">
       <string>What's next?</string>

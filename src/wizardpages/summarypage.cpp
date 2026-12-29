@@ -201,11 +201,3 @@ QString SummaryPage::GenerateSummary() const
 
   return html;
 }
-
-bool SummaryPage::validatePage()
-{
-  // TODO: If test_detection_checkbox_ is checked, run a test detection
-  // For now, just return true
-
-  return true;
-}

@@ -1405,6 +1405,8 @@ TEST(SummaryPageTest, ListsSelectedPlugin)
   page->initializePage();
   EXPECT_TRUE(Child<QTextEdit>(page, "summary_text_")->toPlainText().contains("Detectron2"));
   EXPECT_TRUE(page->validatePage());
+  // The "Run test detection" checkbox was ignored and is gone (PS-910).
+  EXPECT_EQ(page->findChild<QCheckBox*>("test_detection_checkbox_"), nullptr);
 }
 
 // The *_Detectron2 / *_SMP pages are compiled but not added to the wizard.
