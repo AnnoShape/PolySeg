@@ -788,6 +788,50 @@ TEST(MetadataImportSettingsDialogTest, PaletteChoiceRoundTripAndIsRemembered)
   QSettings("PolySeg", "PolySeg").remove(MetadataImportSettingsDialog::kLastPaletteKey);
 }
 
+// The per-file dialog of a batch (same settings off) starts from the previous file's choices
+TEST(MetadataImportSettingsDialogTest, InitialSettingsComeFromThePreviousFile)
+{
+  QSettings("PolySeg", "PolySeg").remove(MetadataImportSettingsDialog::kLastPaletteKey);
+  MetadataImporter::ImportSettings previous;
+  previous.range_min = 25.5;
+  previous.range_max = 39.0;
+  previous.out_of_range_handling = MetadataImporter::ImportSettings::SET_TO_MAX;
+  previous.auto_range = true;
+  previous.enable_cropping = true;
+  previous.crop_start_x = 10;
+  previous.crop_start_y = 20;
+  previous.crop_end_x = 300;
+  previous.crop_end_y = 200;
+  const thermalpalette::Library library =
+      thermalpalette::LoadPalettes({{":/palettes", "built-in"}});
+  ASSERT_NE(library.Find("Rainbow"), nullptr);
+  previous.palette = *library.Find("Rainbow");
+
+  MetadataImportSettingsDialog dialog("/data/frame2.txt", 320, 240);
+  dialog.SetPaletteSources({{":/palettes", "built-in"}});
+  dialog.SetInitialSettings(previous);
+  const MetadataImporter::ImportSettings settings = dialog.GetSettings();
+  EXPECT_DOUBLE_EQ(settings.range_min, 25.5);
+  EXPECT_DOUBLE_EQ(settings.range_max, 39.0);
+  EXPECT_EQ(settings.out_of_range_handling, MetadataImporter::ImportSettings::SET_TO_MAX);
+  EXPECT_TRUE(settings.auto_range);
+  ASSERT_TRUE(settings.palette.has_value());
+  EXPECT_EQ(settings.palette->name, "Rainbow");
+  EXPECT_FALSE(Child<QDoubleSpinBox>(&dialog, "range_min_spinbox_")->isEnabled());
+  EXPECT_TRUE(settings.enable_cropping);
+  EXPECT_EQ(settings.crop_start_x, 10);
+  EXPECT_EQ(settings.crop_end_y, 200);
+
+  // A crop that does not fit a smaller file is dropped; no palette selects None
+  previous.palette.reset();
+  MetadataImportSettingsDialog small("/data/frame3.txt", 100, 100);
+  small.SetPaletteSources({{":/palettes", "built-in"}});
+  small.SetInitialSettings(previous);
+  EXPECT_FALSE(small.GetSettings().enable_cropping);
+  EXPECT_EQ(small.GetSettings().crop_end_x, 100);
+  EXPECT_FALSE(small.GetSettings().palette.has_value());
+}
+
 TEST(MetadataImportSettingsDialogTest, BatchOptionsDefaults)
 {
   MetadataImportSettingsDialog single("/data/frame.txt", 320, 240);

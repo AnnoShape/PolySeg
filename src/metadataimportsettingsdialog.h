@@ -50,6 +50,13 @@ class MetadataImportSettingsDialog : public QDialog
   void SetPaletteSources(const QList<thermalpalette::Source>& sources);
   const thermalpalette::Library& GetPaletteLibrary() const { return palette_library_; }
 
+  /**
+   * @brief Start from earlier settings (the previous file of a batch): range, out-of-range
+   * handling, palette (by name, None when absent or not found), automatic range and the crop
+   * (kept only when it fits this file). Call after SetPaletteSources().
+   */
+  void SetInitialSettings(const MetadataImporter::ImportSettings& settings);
+
   // QSettings key of the last palette chosen (its name; empty for None).
   static constexpr char kLastPaletteKey[] = "ImportDataAsImage/palette";
 

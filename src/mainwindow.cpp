@@ -3544,6 +3544,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     options.images_dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
     options.replace_existing = true;  // a scratch copy, rewritten on every import
   }
+  MetadataImporter::ImportSettings previous_settings = options.settings;
   datafileimport::Batch batch(options);
   for (int i = 0; i < first; ++i)
   {
@@ -3589,11 +3590,14 @@ void MainWindow::ImportDataFiles(const QStringList& files)
       }
       MetadataImportSettingsDialog file_dialog(files[next], width, height, this);
       file_dialog.SetPaletteSources(thermalpalette::DefaultSources(project_directory_));
+      // Start from the previous file's choices instead of the defaults
+      file_dialog.SetInitialSettings(previous_settings);
       if (file_dialog.exec() != QDialog::Accepted)
       {
         break;  // Cancel in the per-file dialog stops the import
       }
-      batch.SetSettings(file_dialog.GetSettings());
+      previous_settings = file_dialog.GetSettings();
+      batch.SetSettings(previous_settings);
     }
     datafileimport::FileResult result = batch.Import(files[next]);
     if (result.status == datafileimport::Status::kImported && first_imported.image.isNull())

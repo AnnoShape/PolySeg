@@ -160,6 +160,43 @@ void MetadataImportSettingsDialog::SetPaletteSources(const QList<thermalpalette:
   FillPaletteCombo(QSettings("PolySeg", "PolySeg").value(kLastPaletteKey).toString());
 }
 
+void MetadataImportSettingsDialog::SetInitialSettings(
+    const MetadataImporter::ImportSettings& settings)
+{
+  ui_->range_min_spinbox_->setValue(settings.range_min);
+  ui_->range_max_spinbox_->setValue(settings.range_max);
+  switch (settings.out_of_range_handling)
+  {
+    case MetadataImporter::ImportSettings::CLAMP_TO_BOUNDS:
+      ui_->clamp_radio_->setChecked(true);
+      break;
+    case MetadataImporter::ImportSettings::SET_TO_ZERO:
+      ui_->zero_radio_->setChecked(true);
+      break;
+    case MetadataImporter::ImportSettings::SET_TO_MAX:
+      ui_->max_radio_->setChecked(true);
+      break;
+  }
+  {
+    const QSignalBlocker blocker(auto_range_checkbox_);
+    auto_range_checkbox_->setChecked(settings.auto_range);
+  }
+  FillPaletteCombo(settings.palette.has_value() ? settings.palette->name : QString());
+
+  const bool crop_fits =
+      settings.enable_cropping && settings.crop_start_x >= 0 && settings.crop_start_y >= 0 &&
+      settings.crop_end_x <= file_width_ && settings.crop_end_y <= file_height_ &&
+      settings.crop_start_x < settings.crop_end_x && settings.crop_start_y < settings.crop_end_y;
+  if (crop_fits)
+  {
+    ui_->crop_start_x_spinbox_->setValue(settings.crop_start_x);
+    ui_->crop_start_y_spinbox_->setValue(settings.crop_start_y);
+    ui_->crop_end_x_spinbox_->setValue(settings.crop_end_x);
+    ui_->crop_end_y_spinbox_->setValue(settings.crop_end_y);
+  }
+  ui_->crop_enabled_checkbox_->setChecked(crop_fits);
+}
+
 void MetadataImportSettingsDialog::ReloadPalettes()
 {
   const thermalpalette::Palette* selected = SelectedPalette();
