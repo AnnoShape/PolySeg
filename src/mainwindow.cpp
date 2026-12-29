@@ -2607,7 +2607,7 @@ QString MainWindow::GetProjectStatistics() const
                 .arg(polygon_count)
                 .arg(image_count);
   }
-  
+
   // Ids in label files that no class has (PS-901), e.g. left by a class removed in an older
   // version: listed so that their polygons are not silently missing from the counts.
   const QList<int> unknown_ids = UnknownClassIds(classes, class_polygon_counts);
@@ -2615,8 +2615,9 @@ QString MainWindow::GetProjectStatistics() const
   {
     const int polygon_count = class_polygon_counts.value(class_id, 0);
     total_polygons += polygon_count;
-    html += QString("<tr><td align='center'>-</td><td><i>%1</i></td><td align='center'>-</td>"
-                    "<td align='center'>%2</td><td align='center'>%3</td></tr>")
+    html += QString(
+                "<tr><td align='center'>-</td><td><i>%1</i></td><td align='center'>-</td>"
+                "<td align='center'>%2</td><td align='center'>%3</td></tr>")
                 .arg(UnknownClassName(class_id))
                 .arg(polygon_count)
                 .arg(class_image_counts.value(class_id).size());
@@ -2629,13 +2630,13 @@ QString MainWindow::GetProjectStatistics() const
   html += "</table>";
 
   // Validation warnings
-  html += "<h3>⚠️ Validation</h3>";
+  html += "<h3>Validation</h3>";
   html += "<table border='0' cellpadding='4'>";
 
   if (unlabeled_images > 0)
   {
     html += QString(
-                "<tr><td>⚠️</td><td><font color='orange'>%1 image%2 without "
+                "<tr><td>Warning:</td><td><font color='orange'>%1 image%2 without "
                 "annotations</font></td></tr>")
                 .arg(unlabeled_images)
                 .arg(unlabeled_images == 1 ? "" : "s");
@@ -2643,19 +2644,20 @@ QString MainWindow::GetProjectStatistics() const
 
   if (classes.isEmpty())
   {
-    html += "<tr><td>⚠️</td><td><font color='red'>No classes defined</font></td></tr>";
+    html += "<tr><td>Warning:</td><td><font color='red'>No classes defined</font></td></tr>";
   }
 
   if (!unknown_ids.isEmpty())
   {
-    html += QString("<tr><td>⚠️</td><td><font color='red'>Polygons with a class id that no "
-                    "class has: %1</font></td></tr>")
+    html += QString(
+                "<tr><td>Warning:</td><td><font color='red'>Polygons with a class id that no "
+                "class has: %1</font></td></tr>")
                 .arg(UnknownClassSummary(classes, class_polygon_counts).toHtmlEscaped());
   }
 
   if (unlabeled_images == 0 && !classes.isEmpty())
   {
-    html += "<tr><td>✅</td><td><font color='green'>All images have annotations!</font></td></tr>";
+    html += "<tr><td>OK:</td><td><font color='green'>All images have annotations!</font></td></tr>";
   }
 
   html += "</table>";
