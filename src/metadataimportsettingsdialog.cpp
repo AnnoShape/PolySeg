@@ -203,9 +203,8 @@ void MetadataImportSettingsDialog::ShowBatchOptions(int file_count, bool has_pro
   {
     return;
   }
-  auto* group = new QGroupBox(file_count > 1 ? QString("Import (%1 files)").arg(file_count)
-                                             : QString("Import"),
-                              this);
+  auto* group = new QGroupBox(
+      file_count > 1 ? QString("Import (%1 files)").arg(file_count) : QString("Import"), this);
   group->setObjectName("batch_group_");
   auto* layout = new QVBoxLayout(group);
   if (file_count > 1)

@@ -5,6 +5,7 @@
 // main() lives in mainwindow_test.cpp (QSettings redirection).
 
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -24,8 +25,6 @@
 
 #include <memory>
 #include <string>
-
-#include <segcore/annotation_set.h>
 
 #include "mainwindow.h"
 #include "metadataimportsettingsdialog.h"
@@ -588,30 +587,30 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesPerFileCancelStops)
   QString summary;
   QTimer driver;
   driver.setInterval(10);
-  QObject::connect(&driver, &QTimer::timeout,
-                   [&]()
-                   {
-                     QWidget* modal = QApplication::activeModalWidget();
-                     if (auto* dialog = qobject_cast<MetadataImportSettingsDialog*>(modal))
-                     {
-                       if (++settings_dialogs == 1)
-                       {
-                         dialog->findChild<QCheckBox*>("same_settings_checkbox_")
-                             ->setChecked(false);
-                         dialog->findChild<QCheckBox*>("copy_source_checkbox_")->setChecked(false);
-                         dialog->findChild<QPushButton*>("import_button_")->click();
-                       }
-                       else
-                       {
-                         dialog->reject();
-                       }
-                     }
-                     else if (auto* box = qobject_cast<QMessageBox*>(modal))
-                     {
-                       summary = box->text();
-                       box->done(QMessageBox::Ok);
-                     }
-                   });
+  QObject::connect(
+      &driver, &QTimer::timeout,
+      [&]()
+      {
+        QWidget* modal = QApplication::activeModalWidget();
+        if (auto* dialog = qobject_cast<MetadataImportSettingsDialog*>(modal))
+        {
+          if (++settings_dialogs == 1)
+          {
+            dialog->findChild<QCheckBox*>("same_settings_checkbox_")->setChecked(false);
+            dialog->findChild<QCheckBox*>("copy_source_checkbox_")->setChecked(false);
+            dialog->findChild<QPushButton*>("import_button_")->click();
+          }
+          else
+          {
+            dialog->reject();
+          }
+        }
+        else if (auto* box = qobject_cast<QMessageBox*>(modal))
+        {
+          summary = box->text();
+          box->done(QMessageBox::Ok);
+        }
+      });
   driver.start();
   window_->ImportDataFiles(files);
   driver.stop();

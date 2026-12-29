@@ -1,14 +1,11 @@
 #include "mainwindow.h"
 
-#include <algorithm>
-#include <memory>
-
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
-#include <QCloseEvent>
 #include <QBrush>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
@@ -48,29 +45,32 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <memory>
+
 #include "aipluginmanager.h"
+#include "classguidelinewindow.h"
+#include "classlookup.h"
+#include "datafileimport.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
-#include "datafileimport.h"
-#include "classlookup.h"
-#include "classguidelinewindow.h"
 #include "edgeassistdialogs.h"
 #include "imageextensions.h"
 #include "imagenavigator.h"
+#include "importedimagename.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
 #include "metadataimportsettingsdialog.h"
+#include "navigationkeys.h"
 #include "newprojectdialog.h"
 #include "pluginwizard.h"
-#include "importedimagename.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
 #include "settingsdialog.h"
 #include "shortcutssettingstab.h"
-#include "navigationkeys.h"
-#include "viewfiltersummary.h"
 #include "ui_mainwindow.h"
+#include "viewfiltersummary.h"
 
 MainWindow::MainWindow(QWidget* parent, bool load_last_project)
     : QMainWindow(parent),
@@ -2712,14 +2712,13 @@ void MainWindow::ImportDataFiles(const QStringList& files)
   }
   if (first == files.size())
   {
-    QMessageBox::critical(this, "Import Failed",
-                          files.size() == 1
-                              ? header_errors.first()
-                              : QString("None of the %1 files has a valid 'width height' "
-                                        "header.\n\n%2: %3")
-                                    .arg(files.size())
-                                    .arg(QFileInfo(files.first()).fileName(),
-                                         header_errors.first()));
+    QMessageBox::critical(
+        this, "Import Failed",
+        files.size() == 1 ? header_errors.first()
+                          : QString("None of the %1 files has a valid 'width height' "
+                                    "header.\n\n%2: %3")
+                                .arg(files.size())
+                                .arg(QFileInfo(files.first()).fileName(), header_errors.first()));
     return;
   }
 
@@ -2856,8 +2855,9 @@ void MainWindow::ImportDataFiles(const QStringList& files)
     }
     const QString text =
         result.status == datafileimport::Status::kSkipped
-            ? QString("Not imported: %1.\n\nTurn on \"Replace images already in the project\" "
-                      "to render it again.")
+            ? QString(
+                  "Not imported: %1.\n\nTurn on \"Replace images already in the project\" "
+                  "to render it again.")
                   .arg(result.reason)
             : QString("Imported as %1 (%2 x %3).\n%4")
                   .arg(QFileInfo(result.image_path).fileName())
@@ -2873,8 +2873,7 @@ void MainWindow::ImportDataFiles(const QStringList& files)
   }
 
   QMessageBox box(imported == 0 ? QMessageBox::Warning : QMessageBox::Information,
-                  "Import Complete", batch.Summary(not_processed) + warning, QMessageBox::Ok,
-                  this);
+                  "Import Complete", batch.Summary(not_processed) + warning, QMessageBox::Ok, this);
   const QString details = batch.Details();
   if (!details.isEmpty())
   {
