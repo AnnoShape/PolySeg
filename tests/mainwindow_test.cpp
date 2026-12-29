@@ -513,6 +513,52 @@ TEST_F(MainWindowProjectStateTest, OpenProjectShowsWhyItFailed)
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
 }
 
+// PS-986: a project folder copied to another path opens with its paths inside
+// the copy; files missing from the copy give one warning, and the project opens.
+TEST_F(MainWindowProjectStateTest, CopiedProjectOpensAndWarnsOnceAboutMissingFiles)
+{
+  const QString original = root_.path() + "/Original";
+  ASSERT_TRUE(QDir().mkpath(original + "/images"));
+  ASSERT_TRUE(QDir().mkpath(original + "/models"));
+  ASSERT_TRUE(WriteAll(original + "/models/best.pt", "model"));
+  ProjectConfig config;
+  config.SetProjectName("Original");
+  config.SetProjectDirectory(original);
+  ModelVersion model;
+  model.name = "v1";
+  model.path = original + "/models/best.pt";  // as chosen in a file dialog
+  config.AddModelVersion(model);
+  ASSERT_TRUE(config.SaveToFile(original + "/Original.polyseg"));
+
+  const QString copy = root_.path() + "/Copy";
+  ASSERT_TRUE(QDir().mkpath(copy + "/images"));
+  ASSERT_TRUE(QDir().mkpath(copy + "/models"));
+  ASSERT_TRUE(QFile::copy(original + "/Original.polyseg", copy + "/Original.polyseg"));
+  ASSERT_TRUE(QFile::copy(original + "/models/best.pt", copy + "/models/best.pt"));
+  const QString without_model = root_.path() + "/CopyWithoutModel";
+  ASSERT_TRUE(QDir().mkpath(without_model + "/images"));
+  ASSERT_TRUE(QFile::copy(original + "/Original.polyseg", without_model + "/Original.polyseg"));
+  ASSERT_TRUE(QDir(original).removeRecursively());
+
+  DriveDialogs([&]() { window_->OpenProjectPath(copy); });
+  EXPECT_EQ(message_boxes_, QStringList{"Project Opened"});
+  ASSERT_EQ(OtherWindows(window_.get()).size(), 1);
+  const ProjectConfig& opened = OtherWindows(window_.get()).first()->Config();
+  ASSERT_EQ(opened.GetModelVersions().size(), 1);
+  EXPECT_EQ(opened.ModelFilePath(opened.GetModelVersions().first()), copy + "/models/best.pt");
+
+  // The copy without the model file: one warning naming it, and the project opens.
+  message_boxes_.clear();
+  message_texts_.clear();
+  DriveDialogs([&]() { window_->OpenProjectPath(without_model); });
+  EXPECT_EQ(message_boxes_, (QStringList{"Missing Project Files", "Project Opened"}));
+  ASSERT_FALSE(message_texts_.isEmpty());
+  const QString warning = message_texts_.first();
+  EXPECT_TRUE(warning.contains("Model 'v1': " + QDir::toNativeSeparators("models/best.pt")))
+      << warning.toStdString();
+  EXPECT_EQ(OtherWindows(window_.get()).size(), 2);
+}
+
 // A project of a newer major version opens only after the warning, and keeps
 // its version and unknown keys when saved.
 TEST_F(MainWindowProjectStateTest, NewerProjectVersionNeedsConfirmation)
