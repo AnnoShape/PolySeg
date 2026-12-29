@@ -73,9 +73,9 @@ def readme_config(section_title):
     """Args lines and settings of the "Configuration in PolySeg" block of a README section."""
     text = README.read_text(encoding="utf-8")
     start = text.index(section_title)
-    block = text[start:text.index("```\n\n", text.index("Plugin Name:", start))]
-    args = dict(re.findall(r"^(Detect|Train|Serve) Args: (.+)$", block, re.M))
-    settings = dict(re.findall(r"^  (\w+): (.*)$", block, re.M))
+    block = text[start:text.index("```\n", text.index("Interpreter:", start))]
+    args = dict(re.findall(r"^(Detect|Train|Serve) Args: +(.+)$", block, re.M))
+    settings = dict(re.findall(r"^  (\w+): +(.*)$", block, re.M))
     return args, settings
 
 
@@ -151,7 +151,7 @@ class SmpPluginTest(unittest.TestCase):
         return self.smp.build_parser().parse_args(expand(template, variables))
 
     def test_readme_args_parse(self):
-        args, settings = readme_config("### SMP Plugin")
+        args, settings = readme_config("### SMP (Segmentation Models PyTorch)")
         self.assertEqual(set(args), {"Detect", "Train", "Serve"})
         variables = {**settings, **SYSTEM_VARS}
         detect = self.parse(args["Detect"], variables)
