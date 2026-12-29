@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "name": "M2 thermal leg segmentation (thermo_detect)",
+  "interpreter": "",
+  "command": "/path/to/thermographic_image_processing/build/apps/PolySegPlugin/thermo_detect",
+  "script_path": "/path/to/thermographic_image_processing/apps/PolySegPlugin/m2_config.json",
+  "detect_args": "detect --image {image}",
+  "train_args": "",
+  "serve_args": "serve",
+  "startup_timeout_s": 10,
+  "image_timeout_s": 10,
+  "settings": {}
+}
