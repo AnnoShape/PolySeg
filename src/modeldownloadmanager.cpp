@@ -105,6 +105,13 @@ void ModelDownloadManager::StartDownload()
 void ModelDownloadManager::OnReadyRead()
 {
   const QByteArray data = current_reply_->readAll();
+  const qint64 expected_size = current_download_.size_bytes;
+  if (expected_size > 0 && output_file_->pos() + data.size() > expected_size)
+  {
+    // Not the expected file (or an endless response): stop before filling the disk.
+    Fail(tr("The download is larger than the expected %1 bytes").arg(expected_size));
+    return;
+  }
   hash_.addData(data);
   if (output_file_->write(data) != data.size())
   {
@@ -203,8 +210,7 @@ bool ModelDownloadManager::IsDownloading() const
   return current_reply_ != nullptr || existing_check_ != nullptr;
 }
 
-bool ModelDownloadManager::VerifyChecksum(const QString& file_path,
-                                          const QString& expected_sha256)
+bool ModelDownloadManager::VerifyChecksum(const QString& file_path, const QString& expected_sha256)
 {
   const QString actual = CalculateChecksum(file_path);
   return !actual.isEmpty() && actual.compare(expected_sha256, Qt::CaseInsensitive) == 0;

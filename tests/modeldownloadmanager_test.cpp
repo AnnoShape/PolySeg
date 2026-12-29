@@ -106,6 +106,27 @@ TEST_F(ModelDownloadManagerTest, ChecksumMismatchKeepsNoFile)
   EXPECT_FALSE(QFile::exists(destination + ".part"));
 }
 
+TEST_F(ModelDownloadManagerTest, LargerThanExpectedDownloadIsAborted)
+{
+  const QString destination = dir_.filePath("model.pkl");
+  ModelDownloadInfo info = Info(kAbcSha256);
+  info.size_bytes = 2;  // "abc" has 3
+  manager_.DownloadModelToPath(info, destination);
+  ASSERT_TRUE(WaitForResult());
+  ASSERT_TRUE(error_);
+  EXPECT_FALSE(finished_);
+  EXPECT_TRUE(error_->contains("larger than the expected 2 bytes")) << error_->toStdString();
+  EXPECT_FALSE(QFile::exists(destination));
+  EXPECT_FALSE(QFile::exists(destination + ".part"));
+
+  // The exact size is accepted.
+  error_.reset();
+  info.size_bytes = 3;
+  manager_.DownloadModelToPath(info, destination);
+  ASSERT_TRUE(WaitForResult());
+  EXPECT_TRUE(finished_) << error_.value_or("").toStdString();
+}
+
 TEST_F(ModelDownloadManagerTest, VerifiedExistingFileIsNotDownloadedAgain)
 {
   const QString destination = WriteFile("model.pkl", "abc");

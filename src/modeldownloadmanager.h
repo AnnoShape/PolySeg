@@ -17,7 +17,7 @@ struct ModelDownloadInfo
   QString id;
   QString name;
   QString download_url;
-  qint64 size_bytes = 0;
+  qint64 size_bytes = 0;    // Expected size; a larger download is aborted. 0: unknown
   QString checksum_sha256;  // Hex; required, a download is accepted only when it matches
   QString plugin_id;        // "detectron2" or "smp"
 };

@@ -410,8 +410,7 @@ TEST(BuiltinPluginsTest, PretrainedDownloadsHaveSha256)
   {
     const ModelDownloadInfo info = builtinplugins::PretrainedDownload(id);
     EXPECT_TRUE(info.download_url.startsWith("https://dl.fbaipublicfiles.com/")) << id;
-    EXPECT_TRUE(QRegularExpression("^[0-9a-f]{64}$").match(info.checksum_sha256).hasMatch())
-        << id;
+    EXPECT_TRUE(QRegularExpression("^[0-9a-f]{64}$").match(info.checksum_sha256).hasMatch()) << id;
     EXPECT_GT(info.size_bytes, 0);
   }
   // No verified file: the plugin loads the model zoo weights itself.
