@@ -253,6 +253,7 @@ add_executable(pluginservesession_tests
     batchdetectcontroller_test.cpp
     oneshotpluginsession_test.cpp
     pythonenvironmentmanager_test.cpp
+    modeldownloadmanager_test.cpp
 )
 # TrainingRun tests drive /bin/sh and POSIX signals (kill, pid_t).
 if(UNIX)

@@ -2,10 +2,9 @@
 
 #include <QDateTime>
 #include <QDir>
-#include <QFileInfo>
 #include <QMessageBox>
 
-#include "../atomicfile.h"
+#include "../builtinplugins.h"
 #include "../pluginwizard.h"
 #include "ui_downloadpage.h"
 
@@ -13,10 +12,8 @@ DownloadPage::DownloadPage(PluginWizard* wizard)
     : QWizardPage(wizard),
       wizard_(wizard),
       ui_(new Ui::DownloadPage),
-      network_manager_(new QNetworkAccessManager(this)),
-      current_reply_(nullptr),
+      download_manager_(new ModelDownloadManager(this)),
       download_complete_(false),
-      download_cancelled_(false),
       download_start_time_(0),
       last_bytes_received_(0),
       last_time_(0)
@@ -31,23 +28,27 @@ DownloadPage::DownloadPage(PluginWizard* wizard)
 
 DownloadPage::~DownloadPage()
 {
-  if (current_reply_)
-  {
-    current_reply_->abort();
-    current_reply_->deleteLater();
-  }
   delete ui_;
 }
 
 void DownloadPage::ConnectSignals()
 {
   connect(ui_->cancel_button_, &QPushButton::clicked, this, &DownloadPage::OnCancelDownload);
+  connect(download_manager_, &ModelDownloadManager::downloadProgress, this,
+          &DownloadPage::OnDownloadProgress);
+  connect(download_manager_, &ModelDownloadManager::downloadFinished, this,
+          &DownloadPage::OnDownloadFinished);
+  connect(download_manager_, &ModelDownloadManager::downloadError, this,
+          &DownloadPage::OnDownloadError);
+  connect(download_manager_, &ModelDownloadManager::checksumVerified, ui_->verify_checkbox_,
+          [this](bool valid, const QString&) { ui_->verify_checkbox_->setChecked(valid); });
+  connect(download_manager_, &ModelDownloadManager::statusMessage, ui_->remaining_label_,
+          &QLabel::setText);
 }
 
 void DownloadPage::initializePage()
 {
   download_complete_ = false;
-  download_cancelled_ = false;
 
   // Reset UI
   ui_->progress_bar_->setValue(0);
@@ -68,13 +69,19 @@ void DownloadPage::initializePage()
   StartDownload();
 }
 
+void DownloadPage::cleanupPage()
+{
+  // Back: the download would otherwise go on and set the model path later.
+  download_manager_->CancelDownload();
+}
+
 void DownloadPage::StartDownload()
 {
-  QString url = GetDownloadUrl();
-
-  if (url.isEmpty())
+  const ModelDownloadInfo info = builtinplugins::PretrainedDownload(wizard_->GetSelectedModelId());
+  if (info.download_url.isEmpty())
   {
-    // No download needed (e.g., SMP uses PyTorch auto-download)
+    // SMP downloads its encoder weights itself; other Detectron2 models come from the model
+    // zoo when the plugin first loads them.
     download_complete_ = true;
     ui_->progress_bar_->setValue(100);
     const QString model_id = wizard_->GetSelectedModelId();
@@ -96,59 +103,10 @@ void DownloadPage::StartDownload()
     return;
   }
 
-  // Create models directory
-  QString dest_path = GetDestinationPath();
-  QDir().mkpath(QFileInfo(dest_path).absolutePath());
-
   download_start_time_ = QDateTime::currentMSecsSinceEpoch();
   last_time_ = download_start_time_;
   last_bytes_received_ = 0;
-
-  QUrl download_url(url);
-  QNetworkRequest request{download_url};
-  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                       QNetworkRequest::NoLessSafeRedirectPolicy);
-
-  current_reply_ = network_manager_->get(request);
-
-  connect(current_reply_, &QNetworkReply::downloadProgress, this,
-          &DownloadPage::OnDownloadProgress);
-  connect(current_reply_, &QNetworkReply::finished, this, &DownloadPage::OnDownloadFinished);
-  connect(current_reply_, &QNetworkReply::errorOccurred, this, &DownloadPage::OnDownloadError);
-}
-
-QString DownloadPage::GetDownloadUrl() const
-{
-  QString plugin_id = wizard_->GetSelectedPluginId();
-  QString model_id = wizard_->GetSelectedModelId();
-
-  if (plugin_id == "smp" || model_id == "scratch" || model_id == "existing" ||
-      model_id == "imagenet_pretrained")
-  {
-    return QString();  // No download needed
-  }
-
-  // Detectron2 model URLs
-  QString arch = wizard_->GetSelectedArchitecture();
-  QString backbone = wizard_->GetSelectedBackbone();
-
-  // Map to actual Detectron2 model zoo URLs
-  if (model_id.startsWith("coco_"))
-  {
-    if (arch == "mask_rcnn" && backbone == "R_50_FPN")
-    {
-      return "https://dl.fbaipublicfiles.com/detectron2/COCO-InstanceSegmentation/"
-             "mask_rcnn_R_50_FPN_3x/137849600/model_final_f10217.pkl";
-    }
-    else if (arch == "mask_rcnn" && backbone == "R_101_FPN")
-    {
-      return "https://dl.fbaipublicfiles.com/detectron2/COCO-InstanceSegmentation/"
-             "mask_rcnn_R_101_FPN_3x/138205316/model_final_a3ec72.pkl";
-    }
-  }
-
-  // Default: return empty for unsupported configurations
-  return QString();
+  download_manager_->DownloadModelToPath(info, GetDestinationPath());
 }
 
 QString DownloadPage::GetDestinationPath() const
@@ -204,72 +162,29 @@ void DownloadPage::OnDownloadProgress(qint64 bytesReceived, qint64 bytesTotal)
   }
 }
 
-void DownloadPage::OnDownloadFinished()
+void DownloadPage::OnDownloadFinished(const QString& path)
 {
-  if (download_cancelled_)
-  {
-    return;
-  }
-
-  if (current_reply_->error() != QNetworkReply::NoError)
-  {
-    return;  // Error handled by OnDownloadError
-  }
-
-  // Save file
-  QString dest_path = GetDestinationPath();
-  QString error;
-  if (atomicfile::WriteFile(dest_path, current_reply_->readAll(), atomicfile::Mode::kBinary,
-                            &error))
-  {
-    wizard_->SetModelPath(dest_path);
-
-    download_complete_ = true;
-    ui_->cancel_button_->setEnabled(false);
-
-    ui_->progress_bar_->setValue(100);
-    ui_->remaining_label_->setText(tr("Download complete!"));
-  }
-  else
-  {
-    QMessageBox::critical(this, tr("Save Error"),
-                          tr("Failed to save model file:\n%1").arg(error));
-  }
-
-  current_reply_->deleteLater();
-  current_reply_ = nullptr;
-
+  wizard_->SetModelPath(path);
+  download_complete_ = true;
+  ui_->cancel_button_->setEnabled(false);
+  ui_->progress_bar_->setValue(100);
+  ui_->remaining_label_->setText(tr("Download complete, checksum verified."));
   emit completeChanged();
 }
 
-void DownloadPage::OnDownloadError(QNetworkReply::NetworkError error)
+void DownloadPage::OnDownloadError(const QString& error)
 {
-  (void)error;
-  if (download_cancelled_)
-  {
-    return;
-  }
-
-  QString error_msg = current_reply_ ? current_reply_->errorString() : tr("Unknown error");
-
-  QMessageBox::critical(this, tr("Download Error"),
-                        tr("Failed to download model:\n%1").arg(error_msg));
-
   ui_->cancel_button_->setEnabled(false);
   ui_->progress_label_->setText(tr("Download failed"));
+  QMessageBox::critical(this, tr("Download Error"),
+                        tr("Failed to download the model:\n%1\n\n"
+                           "Go back and forward again to retry.")
+                            .arg(error));
 }
 
 void DownloadPage::OnCancelDownload()
 {
-  download_cancelled_ = true;
-
-  if (current_reply_)
-  {
-    current_reply_->abort();
-    current_reply_->deleteLater();
-    current_reply_ = nullptr;
-  }
-
+  download_manager_->CancelDownload();
   ui_->cancel_button_->setEnabled(false);
   ui_->progress_label_->setText(tr("Download cancelled"));
   wizard()->back();

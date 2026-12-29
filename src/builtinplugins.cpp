@@ -197,6 +197,34 @@ bool CopyResource(const QString& resource, const QString& destination, QStringLi
 
 }  // namespace
 
+ModelDownloadInfo PretrainedDownload(const QString& model_id)
+{
+  // Detectron2 model zoo files; the checksums were computed from these files, whose MD5 starts
+  // with the suffix of their names (the model zoo's own check).
+  static const QList<ModelDownloadInfo> downloads = {
+      {"coco_mask_rcnn_R_50_FPN", "Mask R-CNN R50-FPN 3x (COCO)",
+       "https://dl.fbaipublicfiles.com/detectron2/COCO-InstanceSegmentation/"
+       "mask_rcnn_R_50_FPN_3x/137849600/model_final_f10217.pkl",
+       177841981, "9a737e290372f1f70994ebcbd89d8004dbb3ae30a605fd915a190fa4a782dd66",
+       "detectron2"},
+      {"coco_mask_rcnn_R_101_FPN", "Mask R-CNN R101-FPN 3x (COCO)",
+       "https://dl.fbaipublicfiles.com/detectron2/COCO-InstanceSegmentation/"
+       "mask_rcnn_R_101_FPN_3x/138205316/model_final_a3ec72.pkl",
+       254055290, "7b0dfdb34b35f7f7d8f31bb2cd99f9cbb7068b106d89be460b92c149bd037226",
+       "detectron2"},
+  };
+  for (const ModelDownloadInfo& info : downloads)
+  {
+    if (info.id == model_id)
+    {
+      return info;
+    }
+  }
+  ModelDownloadInfo none;
+  none.id = model_id;
+  return none;
+}
+
 const Spec* Find(const QString& plugin_id)
 {
   for (const Spec& spec : Specs())
