@@ -197,15 +197,15 @@ user-visible gaps are:
 
 Recently fixed: **Reject & Clear** is now undoable and asks for confirmation when approved labels
 would be removed; label lines that PolySeg cannot read are reported and the file is backed up to
-`<name>.txt.bak` before it is rewritten. Help > Keyboard Shortcuts is generated from the menus
-and shows the keys you changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which
-had no effect, were removed from Project Settings: labels are saved after every change, and the
-folders are always `images/` and `labels/`. A project folder copied or moved to another path
-keeps working: model and plugin paths inside it are stored relative to the project, and files
-that are missing are listed once when the project opens. Label and project files changed by
-other tools are detected before PolySeg overwrites them, and **File > Refresh Project** (`F5`)
-reloads the project from disk. **File > Remove Image from Project** moves the shown image with
-its label, `.meta` and statistics files to `.trash/<timestamp>/` in the project folder. Removing a class that still has polygons asks
+`<name>.txt.bak` before it is rewritten. Help > Keyboard Shortcuts is generated from the menus and
+shows the keys you changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which had no
+effect, were removed from Project Settings: labels are saved after every change, and the folders are
+always `images/` and `labels/`. A project folder copied or moved to another path keeps working:
+model and plugin paths inside it are stored relative to the project, and files that are missing are
+listed once when the project opens. Label and project files changed by other tools are detected
+before PolySeg overwrites them, and **File > Refresh Project** (`F5`) reloads the project from disk.
+**File > Remove Image from Project** moves the shown image with its label, `.meta` and statistics
+files to `.trash/<timestamp>/` in the project folder. Removing a class that still has polygons asks
 whether to reassign them to another class or delete them; ids that no class has are shown as
 "unknown class <id>" in the status bar and the project statistics.
 
