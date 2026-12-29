@@ -27,9 +27,10 @@ bool FileStamp::SameContentAs(const FileStamp& other) const
 {
   if (exists_ != other.exists_) return false;
   if (!exists_) return true;
-  if (size_ != other.size_) return false;
-  if (hash_.isEmpty() || other.hash_.isEmpty()) return modified_ == other.modified_;
-  return hash_ == other.hash_;
+  // A file that could not be read has no hash: its content cannot be shown to be the
+  // same, so it counts as changed and is never replaced without asking.
+  if (hash_.isEmpty() || other.hash_.isEmpty()) return false;
+  return size_ == other.size_ && hash_ == other.hash_;
 }
 
 QString NextBackupPath(const QString& path)

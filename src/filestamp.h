@@ -17,8 +17,9 @@
 // both exist with the same size and the same content hash. The modification
 // time alone does not count: `touch`, or a checkout that rewrites identical
 // bytes, is not a change, and a rewrite within the file system's time
-// resolution still is one. Only when a file could not be read (no hash) does
-// the modification time decide.
+// resolution still is one. A file that exists but could not be read (no hash)
+// never matches: the editor did not see its content, so it must not replace it
+// without asking.
 //
 // QtCore only, so it is unit tested without widgets.
 class FileStamp
