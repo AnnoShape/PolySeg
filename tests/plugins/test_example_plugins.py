@@ -312,7 +312,7 @@ class Detectron2PluginTest(unittest.TestCase):
         return self.d2.build_parser().parse_args(expand(template, variables))
 
     def test_readme_args_parse(self):
-        args, settings = readme_config("### Detectron2 Plugin")
+        args, settings = readme_config("### Detectron2")
         self.assertEqual(set(args), {"Detect", "Train", "Serve"})
         variables = {**settings, **SYSTEM_VARS}
         detect = self.parse(args["Detect"], variables)
