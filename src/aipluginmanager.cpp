@@ -188,32 +188,53 @@ void AIPluginManager::OnPluginConfigChanged()
 
 bool AIPluginManager::IsPluginAvailable() const
 {
+  return PluginUnavailableReason().isEmpty();
+}
+
+QString AIPluginManager::PluginUnavailableReason() const
+{
   if (project_config_ == nullptr)
   {
-    return false;
+    return QStringLiteral("No project is open.");
   }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
-
   if (!plugin.enabled)
   {
-    return false;
+    return QStringLiteral("The AI plugin is disabled.");
   }
 
   if (plugin.script_path.isEmpty())
   {
-    return false;
+    // A plugin without a script runs its command or interpreter directly.
+    if (plugin.command.trimmed().isEmpty() && plugin.interpreter.trimmed().isEmpty())
+    {
+      return QStringLiteral("No plugin command or interpreter is configured.");
+    }
+    return {};
   }
 
-  // Check if script file exists
-  QString script = plugin.script_path;
-  if (!script.startsWith("/"))
+  const QString script = plugincommand::ResolveProjectPath(plugin.script_path, project_directory_);
+  if (!QFileInfo(script).isFile())
   {
-    // Relative path - resolve from project directory
-    script = project_directory_ + "/" + script;
+    return QStringLiteral("Plugin script not found: %1").arg(QDir::toNativeSeparators(script));
   }
+  return {};
+}
 
-  return QFile::exists(script);
+bool AIPluginManager::EnsurePluginAvailable() const
+{
+  const QString reason = PluginUnavailableReason();
+  if (reason.isEmpty())
+  {
+    return true;
+  }
+  QMessageBox::warning(nullptr, "Plugin Not Available",
+                       QString("The AI plugin cannot run. %1\n\n"
+                               "Go to Edit -> Project Settings -> Plugin Configuration to set "
+                               "it up.")
+                           .arg(reason));
+  return false;
 }
 
 plugincommand::Invocation AIPluginManager::BuildInvocation(
@@ -476,11 +497,8 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output, bool mod
 
 void AIPluginManager::RunAutoDetect(const QString& current_image_path)
 {
-  if (!IsPluginAvailable())
+  if (!EnsurePluginAvailable())
   {
-    QMessageBox::warning(nullptr, "Plugin Not Available",
-                         "AI plugin is not configured or script not found.\n\n"
-                         "Go to Edit -> Project Settings -> Plugin Configuration to set it up.");
     return;
   }
 
@@ -639,11 +657,8 @@ bool AIPluginManager::WriteDataYaml(QString* error) const
 
 void AIPluginManager::RunTrainModel()
 {
-  if (!IsPluginAvailable())
+  if (!EnsurePluginAvailable())
   {
-    QMessageBox::warning(nullptr, "Plugin Not Available",
-                         "AI plugin is not configured or script not found.\n\n"
-                         "Go to Edit -> Project Settings -> Plugin Configuration to set it up.");
     return;
   }
 
@@ -868,11 +883,8 @@ void AIPluginManager::RunBatchDetect()
                        5000);
     return;
   }
-  if (!IsPluginAvailable())
+  if (!EnsurePluginAvailable())
   {
-    QMessageBox::warning(nullptr, "Plugin Not Available",
-                         "AI plugin is not configured or script not found.\n\n"
-                         "Go to Edit -> Project Settings -> Plugin Configuration to set it up.");
     return;
   }
 
