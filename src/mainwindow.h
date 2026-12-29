@@ -99,6 +99,10 @@ class MainWindow : public QMainWindow
   // images and reloads the current image's labels from disk. The current image stays shown
   // while it exists; one removed on disk is replaced by the first image of the list.
   void RefreshProject();
+  // Moves the shown image and its label, .meta and statistics files to the
+  // project trash (imageremoval.h) after a confirmation, drops its split
+  // assignment, saves the project file and shows the next image.
+  void RemoveCurrentImageFromProject();
 
   // Image Navigation
   void LoadImageAtIndex(int index);

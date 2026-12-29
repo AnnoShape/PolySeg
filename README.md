@@ -193,7 +193,6 @@ user-visible gaps are:
 | Change class of a drawn polygon | Not possible; delete and redraw | Yes |
 | Removing a class | Label files keep the removed class id without warning | Yes |
 | Image list | Navigation by keys only; no list panel or go-to-image | Yes |
-| Remove an image from the project | Not available in the UI | Yes |
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
@@ -207,7 +206,8 @@ folders are always `images/` and `labels/`. A project folder copied or moved to 
 keeps working: model and plugin paths inside it are stored relative to the project, and files
 that are missing are listed once when the project opens. Label and project files changed by
 other tools are detected before PolySeg overwrites them, and **File > Refresh Project** (`F5`)
-reloads the project from disk.
+reloads the project from disk. **File > Remove Image from Project** moves the shown image with
+its label, `.meta` and statistics files to `.trash/<timestamp>/` in the project folder.
 
 ---
 
