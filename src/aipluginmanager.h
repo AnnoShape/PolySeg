@@ -8,10 +8,13 @@
 
 #include <memory>
 
+#include "batchdetectcontroller.h"
 #include "labelstore.h"
 #include "plugincommand.h"
 
 class IPluginRunner;
+class IPluginServeSession;
+struct PluginRunRequest;
 class ProjectConfig;
 class PolygonCanvas;
 class QStatusBar;
@@ -34,6 +37,11 @@ class AIPluginManager : public QObject
   // Runs the detection plugin processes; the default, also used for a null
   // `runner`, is a QProcessPluginRunner.
   void SetPluginRunner(std::unique_ptr<IPluginRunner> runner);
+  // Sessions of the background batch: `serve` for a plugin with serve_args,
+  // `one_shot` for the others. Null restores the default
+  // (QProcessPluginServeSession, OneShotPluginSession). Cancels a running batch.
+  void SetServeSession(std::unique_ptr<IPluginServeSession> session);
+  void SetOneShotSession(std::unique_ptr<IPluginServeSession> session);
 
   // Plugin availability
   bool IsPluginAvailable() const;
@@ -41,8 +49,20 @@ class AIPluginManager : public QObject
   // Single image detection
   void RunAutoDetect(const QString& current_image_path);
 
-  // Batch detection
+  // Batch detection: asks for confirmation, then runs in the background
+  // (BatchProgress, BatchFinished); the plugin's serve mode is used when
+  // serve_args is set.
   void RunBatchDetect();
+  bool IsBatchRunning() const { return batch_->IsRunning(); }
+  void CancelBatch();
+  // Stops every detection plugin process: a running batch is cancelled and a
+  // loaded serve plugin is stopped. Training is not affected.
+  void StopPlugins();
+  // To be called after the plugin settings changed: stops a loaded serve
+  // plugin the settings no longer use (plugin disabled or serve mode left).
+  // A running batch checks the settings before each image itself and stops;
+  // the change is applied once it has finished.
+  void OnPluginConfigChanged();
   // Runs the plugin on one image and writes its .meta file. Runs nothing
   // unless the plugin is approved (see plugintrust.h).
   void BatchDetectOnImage(const QString& image_path);
@@ -69,8 +89,11 @@ class AIPluginManager : public QObject
   void DetectionComplete(int count);
   void TrainingComplete(bool success);
   void StatusMessage(const QString& message, int timeout = 0);
-  void RequestNextUnreviewed();
   void ClassesUpdated();
+  void BatchProgress(int done, int total, const QString& image_path);
+  // Emitted from the event loop after the batch ended. `report` is the
+  // summary for the user; empty when it was cancelled or not approved.
+  void BatchFinished(const BatchDetectSummary& summary, const QString& report);
 
  private:
   // Program and arguments for the configured plugin (see plugincommand.h).
@@ -84,6 +107,20 @@ class AIPluginManager : public QObject
   // True when the user trusts the current plugin (asks if new or changed);
   // otherwise reports that nothing was run.
   bool ApprovePlugin();
+  // Project and plugin settings as {placeholders}.
+  QMap<QString, QString> PluginVariables() const;
+  // One-shot detect command for one image; false with the reason in `error`.
+  bool BuildDetectRequest(const QString& image_path, PluginRunRequest* request,
+                          QString* error) const;
+  // Start parameters of a detection session started in serve mode (`serve`)
+  // or one-shot mode. False with the reason in `error` when the current
+  // settings do not allow it (plugin disabled, the mode changed, invalid
+  // serve_args).
+  bool SessionStart(bool serve, PluginServeStart* start, QString* error) const;
+  // Writes the plugin's detections for one image to its .meta file (nothing
+  // without valid detections). False with the reason in `error`.
+  bool WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections, QString* error);
+  void OnBatchFinished(const BatchDetectSummary& summary);
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
   void ParseDetectionResults(const QString& json_output);
   LabelStore Labels() const { return LabelStore(project_directory_); }
@@ -94,6 +131,13 @@ class AIPluginManager : public QObject
   QString project_directory_;
   const QStringList* image_list_;
   std::unique_ptr<IPluginRunner> plugin_runner_;
+  std::unique_ptr<IPluginServeSession> serve_session_;
+  std::unique_ptr<IPluginServeSession> one_shot_session_;
+  BatchDetectController* batch_;
+  int batch_skipped_ = 0;   // Approved images left out of the running batch.
+  int batch_detected_ = 0;  // Images of the running batch with a .meta file.
+  // OnPluginConfigChanged() came while a batch ran: applied when it finishes.
+  bool plugin_config_changed_ = false;
   QProcess* training_process_;
 };
 

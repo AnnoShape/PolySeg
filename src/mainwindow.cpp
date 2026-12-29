@@ -113,8 +113,6 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
             ui->label->update();
             UpdateStatusBar();
           });
-  connect(ai_plugin_manager_, &AIPluginManager::RequestNextUnreviewed, this,
-          &MainWindow::NextUnreviewedImage);
 
   // Setup status bar
   status_left_ = new QLabel(this);
