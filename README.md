@@ -23,21 +23,22 @@ no cloud, account or sync features, and it does not depend on any other product.
 3. [Key Features](#key-features)
 4. [Status and Known Limitations](#status-and-known-limitations)
 5. [Requirements](#requirements)
-6. [Building from Source](#building-from-source)
-7. [Projects](#projects)
-8. [Usage Guide](#usage-guide)
-9. [Edge Assist (Thermal Images)](#edge-assist-thermal-images)
-10. [Application Settings](#application-settings)
-11. [AI Plugin System](#ai-plugin-system)
-12. [Batch Detection and Review](#batch-detection-and-review)
-13. [Training](#training)
-14. [Available Plugins](#available-plugins)
-15. [Keyboard Shortcuts](#keyboard-shortcuts)
-16. [Annotation Format](#annotation-format)
-17. [Troubleshooting](#troubleshooting)
-18. [Extensions: AnnoCeller and AnnoVault (commercial)](#extensions-annoceller-and-annovault-commercial)
-19. [License](#license)
-20. [Contributing and Support](#contributing-and-support)
+6. [Installing](#installing)
+7. [Building from Source](#building-from-source)
+8. [Projects](#projects)
+9. [Usage Guide](#usage-guide)
+10. [Edge Assist (Thermal Images)](#edge-assist-thermal-images)
+11. [Application Settings](#application-settings)
+12. [AI Plugin System](#ai-plugin-system)
+13. [Batch Detection and Review](#batch-detection-and-review)
+14. [Training](#training)
+15. [Available Plugins](#available-plugins)
+16. [Keyboard Shortcuts](#keyboard-shortcuts)
+17. [Annotation Format](#annotation-format)
+18. [Troubleshooting](#troubleshooting)
+19. [Extensions: AnnoCeller and AnnoVault (commercial)](#extensions-annoceller-and-annovault-commercial)
+20. [License](#license)
+21. [Contributing and Support](#contributing-and-support)
 
 ---
 
@@ -168,7 +169,6 @@ user-visible gaps are:
 | Project Settings | "Auto-Save Settings" and "Custom Folder Paths" groups are shown but have no effect (saving happens on every change; folders are always `images/` and `labels/`) | Groups to be removed |
 | Model Versions > Compare Models | Opens a dialog whose detection is a placeholder | Hidden until implemented |
 | Help > Keyboard Shortcuts | Fixed table; does not show shortcuts you changed | Generated from the current map |
-| Packaging | Build from source only; no installer or AppImage yet | AppImage for Linux |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
 Recently fixed: **Reject & Clear** is now undoable and asks for confirmation when approved labels
@@ -203,6 +203,53 @@ Other platforms may build from source but are not supported or tested.
 - Python 3.8 or later, or any other runtime your plugin needs
 - An AI framework of your choice (PyTorch, TensorFlow, ONNX Runtime, ...)
 - Native Python, virtualenv, conda or Docker
+
+## Installing
+
+### AppImage (Ubuntu and other x86_64 Linux)
+
+Each release tag `vX.Y.Z` produces `PolySeg-X.Y.Z-x86_64.AppImage` with Qt bundled. Download it
+and its `.sha256` file from the artifacts of the `release-appimage` job in the tag's pipeline
+(GitLab, **Build > Pipelines**, filter by the tag), then:
+
+```bash
+sha256sum -c PolySeg-X.Y.Z-x86_64.AppImage.sha256
+chmod +x PolySeg-X.Y.Z-x86_64.AppImage
+./PolySeg-X.Y.Z-x86_64.AppImage
+./PolySeg-X.Y.Z-x86_64.AppImage --version
+```
+
+Supported: Ubuntu 22.04 LTS and 24.04 LTS (x86_64), X11 and Wayland sessions. The AppImage is
+built on Ubuntu 22.04 (glibc 2.35) and runs on distributions with that glibc or newer. It mounts
+itself with FUSE (`fusermount` or `fusermount3`, installed by default on Ubuntu desktops, no
+`libfuse2` needed); where FUSE is not available (containers), start it with
+`--appimage-extract-and-run`. AI plugins still need their own Python
+environment (see [AI Plugin System](#ai-plugin-system)); the example plugins are inside the
+AppImage under `usr/share/PolySeg/examples/plugins` (`--appimage-extract` unpacks them).
+
+Qt is included as shared libraries under the LGPL v3: the license texts and a notice are in
+`usr/share/doc/PolySeg/licenses` inside the AppImage, and the libraries can be replaced after
+`--appimage-extract` (see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)).
+
+### Installing a source build
+
+After [building from source](#building-from-source), `cmake --install` copies the application
+to a prefix in the standard layout:
+
+```bash
+cmake --install build --prefix ~/.local     # or: sudo cmake --install build (prefix /usr/local)
+```
+
+| Installed to | Content |
+|--------------|---------|
+| `bin/PolySeg` | the application |
+| `share/applications/polyseg.desktop` | desktop entry |
+| `share/icons/hicolor/{scalable,256x256}/apps/` | application icon |
+| `share/doc/PolySeg/` | LICENSE, NOTICE, THIRD-PARTY-LICENSES.md, README.md, `licenses/` (spdlog, {fmt}) |
+| `share/PolySeg/examples/plugins/` | example plugins, `requirements/`, `thermal/` configurations |
+
+The installed binary uses the Qt it was built against (it is not bundled); `PolySeg --version`
+prints the version.
 
 ---
 
@@ -1205,5 +1252,24 @@ Contributions are welcome: new plugins, bug fixes and documentation. Read
 
 Report bugs and request features through
 [GitLab Issues](https://gitlab.com/lustachowicz/PolySeg/-/issues).
+
+### Cutting a Release
+
+The version has a single source, `project(PolySeg VERSION X.Y.Z)` in `CMakeLists.txt`; the About
+dialog and `PolySeg --version` read it from the generated `polyseg_version.h` (builds from a git
+checkout append the short commit hash).
+
+1. Bump `VERSION` in `CMakeLists.txt` (semantic versioning) in a merge request and merge it.
+2. Tag the merge commit on `master` with the same version and push the tag:
+
+   ```bash
+   git checkout master && git pull
+   git tag -a vX.Y.Z -m "PolySeg X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+3. The tag pipeline runs all test jobs and then `release-appimage`, which fails when the tag does
+   not match the CMake version. Its artifacts (`PolySeg-X.Y.Z-x86_64.AppImage` and `.sha256`)
+   never expire; link them from the release notes.
 
 **Author:** Lukasz Stachowicz
