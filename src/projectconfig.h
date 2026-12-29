@@ -303,8 +303,9 @@ class ProjectConfig
   // path keeps pointing at the same file. Called after loading a project.
   void StoreModelPathsRelative();
   // One message listing the files the project refers to that do not exist
-  // (model versions, plugin script), e.g. after a restore without them; empty
-  // when all exist.
+  // (model versions, plugin script, the plugin's "model" setting when it is a
+  // path), each file once, e.g. after a restore without them; empty when all
+  // exist.
   QString MissingFilesWarning() const;
 
   // Edge assist parameters (EdgeAssistSettings::MergeIntoProjectBlock, stored as

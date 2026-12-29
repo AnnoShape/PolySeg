@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QSet>
 #include <QUuid>
 
 #include <algorithm>
@@ -1156,13 +1157,15 @@ void ProjectConfig::StoreModelPathsRelative()
 QString ProjectConfig::MissingFilesWarning() const
 {
   QStringList missing;
+  QSet<QString> listed;  // resolved paths, so a file shared by two entries is listed once
   const auto check = [&](const QString& what, const QString& path)
   {
-    if (path.isEmpty() ||
-        QFileInfo::exists(plugincommand::ResolveProjectPath(path, project_directory_)))
+    const QString resolved = plugincommand::ResolveProjectPath(path, project_directory_);
+    if (path.isEmpty() || QFileInfo::exists(resolved) || listed.contains(resolved))
     {
       return;
     }
+    listed.insert(resolved);
     missing << QString("%1: %2").arg(what, ShownPath(path, project_directory_));
   };
   for (const ModelVersion& model : model_versions_)
@@ -1170,6 +1173,14 @@ QString ProjectConfig::MissingFilesWarning() const
     check(QString("Model '%1'").arg(model.name), model.path);
   }
   check(QStringLiteral("Plugin script"), plugin_config_.script_path);
+  // The plugin's "model" setting only when it is a path: a bare name
+  // ("yolov8n.pt") may be a model the plugin downloads by name.
+  const QString model_setting = plugin_config_.settings.value(QStringLiteral("model")).trimmed();
+  if (QDir::isAbsolutePath(model_setting) || model_setting.contains('/') ||
+      model_setting.contains('\\'))
+  {
+    check(QStringLiteral("Plugin setting 'model'"), QDir::fromNativeSeparators(model_setting));
+  }
   if (missing.isEmpty())
   {
     return QString();

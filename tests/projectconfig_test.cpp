@@ -1934,6 +1934,49 @@ TEST(ProjectPathsTest, MissingFilesWarningListsEachMissingFileOnce)
   EXPECT_TRUE(warning.contains("base.pt (outside the project)")) << warning.toStdString();
 }
 
+// The plugin's "model" setting is checked when it is a path; it is not
+// rewritten (it is part of the plugin trust fingerprint).
+TEST(ProjectPathsTest, MissingFilesWarningIncludesModelSettingPath)
+{
+  QTemporaryDir root;
+  ASSERT_TRUE(root.isValid());
+  const QString base = QDir::cleanPath(root.path());
+  const QString project = base + "/proj";
+  ASSERT_TRUE(Touch(project + "/models/best.pt"));
+
+  ProjectConfig config;
+  config.SetProjectDirectory(project);
+  QMap<QString, QString>& settings = config.GetPluginConfig().settings;
+
+  // A bare name may be downloaded by the plugin: never reported.
+  settings["model"] = "yolov8n-seg.pt";
+  EXPECT_TRUE(config.MissingFilesWarning().isEmpty()) << config.MissingFilesWarning().toStdString();
+  settings["model"] = "models/best.pt";
+  EXPECT_TRUE(config.MissingFilesWarning().isEmpty()) << config.MissingFilesWarning().toStdString();
+
+  settings["model"] = "models/gone.pt";
+  QString warning = config.MissingFilesWarning();
+  EXPECT_TRUE(warning.startsWith("1 file(s)")) << warning.toStdString();
+  EXPECT_TRUE(
+      warning.contains("Plugin setting 'model': " + QDir::toNativeSeparators("models/gone.pt")))
+      << warning.toStdString();
+
+  settings["model"] = base + "/old disk/best.pt";
+  warning = config.MissingFilesWarning();
+  EXPECT_TRUE(warning.contains("best.pt (outside the project)")) << warning.toStdString();
+
+  // The same missing file as a model version is listed once.
+  settings["model"] = "models/gone.pt";
+  ModelVersion model;
+  model.name = "v1";
+  model.path = project + "/models/gone.pt";
+  config.AddModelVersion(model);
+  warning = config.MissingFilesWarning();
+  EXPECT_TRUE(warning.startsWith("1 file(s)")) << warning.toStdString();
+  EXPECT_TRUE(warning.contains("Model 'v1'")) << warning.toStdString();
+  EXPECT_EQ(settings.value("model"), "models/gone.pt");
+}
+
 // The copy-and-open test: a project with a registered model and split files is
 // copied byte for byte under another folder name, the original is deleted,
 // and the copy opens with every path inside the copy.
