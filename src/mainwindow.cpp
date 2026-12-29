@@ -58,8 +58,8 @@
 #include "filestamp.h"
 #include "imageextensions.h"
 #include "imagenavigator.h"
-#include "importedimagename.h"
 #include "imageremoval.h"
+#include "importedimagename.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
@@ -1647,11 +1647,13 @@ void MainWindow::RemoveCurrentImageFromProject()
   {
     names << "    " + project.relativeFilePath(path);
   }
-  QString question = QString("Remove %1 from the project?\n\nThese files move to a new folder in "
-                             "%2/ of the project; moving them back restores the image:\n%3\n")
+  QString question = QString(
+                         "Remove %1 from the project?\n\nThese files move to a new folder in "
+                         "%2/ of the project; moving them back restores the image:\n%3\n")
                          .arg(image_file, imageremoval::kTrashDirectory, names.join('\n'));
   const QString split = project_config_.GetImageSplit(image_file);
-  if (!split.isEmpty()) question += QString("\nIts split assignment (%1) is removed.").arg(split);
+  if (!split.isEmpty())
+    question += QString("\nIts split assignment (%1) is removed.").arg(split);
   const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet();
   if (set != nullptr && set->GetInProgress() != nullptr)
     question += "\nThe polygon being drawn is discarded.";
@@ -1659,7 +1661,8 @@ void MainWindow::RemoveCurrentImageFromProject()
   const QMessageBox::StandardButton answer =
       QMessageBox::question(this, "Remove Image from Project", question,
                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-  if (answer != QMessageBox::Yes) return;
+  if (answer != QMessageBox::Yes)
+    return;
 
   // The deferred statistics CSV of the image must not be written once its
   // files are in the trash; it is kept only if the image stays.
@@ -1683,10 +1686,12 @@ void MainWindow::RemoveCurrentImageFromProject()
   // and updates the image counts saved below.
   ScanProjectImages();
   const int next_index = imageremoval::IndexAfterRemoval(removed_index, image_list_.size());
-  if (next_index >= 0) LoadImageAtIndex(next_index);
+  if (next_index >= 0)
+    LoadImageAtIndex(next_index);
   // No image left, or the next one failed to load: nothing of the removed
   // image may stay on screen, where an edit would write its label again.
-  if (current_image_path_ == removed_path) ClearShownImage();
+  if (current_image_path_ == removed_path)
+    ClearShownImage();
   UpdateWindowTitle();
   UpdateStatusBar();
 

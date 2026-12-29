@@ -84,7 +84,8 @@ class MainWindowRemoveImageTest : public ::testing::Test
                      [&]()
                      {
                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                       if (box == nullptr) return;
+                       if (box == nullptr)
+                         return;
                        boxes_.push_back(box->windowTitle().toStdString());
                        texts_.push_back(box->text());
                        QAbstractButton* button = box->button(answer);
@@ -113,8 +114,7 @@ class MainWindowRemoveImageTest : public ::testing::Test
   // The single trash folder created by a removal.
   QString TrashFolder() const
   {
-    const QStringList entries =
-        QDir(dir_ + "/.trash").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const QStringList entries = QDir(dir_ + "/.trash").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     return entries.size() == 1 ? dir_ + "/.trash/" + entries.first() : QString();
   }
 
