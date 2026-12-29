@@ -777,6 +777,73 @@ TEST_F(MainWindowGuidelineTest, EditedClassColorIsDrawnAtOnce)
   EXPECT_EQ(DominantPixels(Channel::kRed), 0);
 }
 
+// PS-900: Ctrl+1-9 moves the selected polygon to a class (plain 1-9 only picks the class for
+// drawing); the change is drawn at once, auto-saved, undoable and read back from the label file.
+TEST_F(MainWindowGuidelineTest, CtrlNumberMovesSelectedPolygonToClass)
+{
+  ReloadWithLabel("5 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n");
+  const segcore::IAnnotationSet* set = Canvas()->GetAnnotationSet();
+  ASSERT_NE(set, nullptr);
+  ASSERT_EQ(set->GetSegments().size(), 1u);
+  auto class_in_file = [this]() { return ReadAll(label_a_).left(2); };
+
+  // Without a selection Ctrl+2 only selects the class, like 2
+  QTest::keyClick(window_.get(), Qt::Key_2, Qt::ControlModifier);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  EXPECT_EQ(set->GetSegments()[0].class_id, 5);
+  EXPECT_FALSE(Canvas()->CanUndo());
+
+  Canvas()->SelectPolygon(QPointF(8, 6));
+  ASSERT_NE(set->GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+  QTest::keyClick(window_.get(), Qt::Key_1);  // leg: the selection keeps its class
+  EXPECT_EQ(window_->CurrentClassId(), 5);
+  EXPECT_EQ(set->GetSegments()[0].class_id, 5);
+  EXPECT_EQ(class_in_file(), "5 ");
+
+  QTest::keyClick(window_.get(), Qt::Key_2, Qt::ControlModifier);
+  EXPECT_EQ(window_->CurrentClassId(), 2);
+  EXPECT_EQ(set->GetSegments()[0].class_id, 2);
+  EXPECT_EQ(set->GetSelectedSegmentId(), set->GetSegments()[0].id);
+  EXPECT_EQ(class_in_file(), "2 ");
+  EXPECT_TRUE(window_->statusBar()->currentMessage().contains("arm"));
+  EXPECT_GT(DominantPixels(Channel::kGreen), 0);
+  EXPECT_EQ(DominantPixels(Channel::kRed), 0);
+
+  window_->Undo();
+  EXPECT_EQ(set->GetSegments()[0].class_id, 5);
+  EXPECT_EQ(class_in_file(), "5 ");
+  window_->Redo();
+  EXPECT_EQ(class_in_file(), "2 ");
+
+  // Reopening the project reads the new class back
+  window_.reset();
+  window_ = std::make_unique<MainWindow>();
+  ASSERT_NE(Canvas(), nullptr);
+  ASSERT_EQ(Canvas()->GetAnnotationSet()->GetSegments().size(), 1u);
+  EXPECT_EQ(Canvas()->GetAnnotationSet()->GetSegments()[0].class_id, 2);
+}
+
+// "Change Class of Selected" (Shift+C by default) moves the selection to the current class.
+TEST_F(MainWindowGuidelineTest, ChangeClassActionUsesCurrentClass)
+{
+  ReloadWithLabel("5 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n");
+  auto* action = window_->findChild<QAction*>("actionChangeSelectedClass");
+  ASSERT_NE(action, nullptr);
+  EXPECT_EQ(action->shortcut(), QKeySequence("Shift+C"));
+  EXPECT_EQ(ShortcutsSettingsTab::DefaultShortcuts().value("Change Class of Selected"), "Shift+C");
+
+  window_->SelectClassByNumber(2);
+  action->trigger();  // nothing selected: nothing changes
+  const segcore::IAnnotationSet* set = Canvas()->GetAnnotationSet();
+  EXPECT_EQ(set->GetSegments()[0].class_id, 5);
+  EXPECT_FALSE(Canvas()->CanUndo());
+
+  Canvas()->SelectPolygon(QPointF(8, 6));
+  action->trigger();
+  EXPECT_EQ(set->GetSegments()[0].class_id, 2);
+  EXPECT_TRUE(ReadAll(label_a_).startsWith("2 "));
+}
+
 // A class created by a plugin (AddClass + ClassesUpdated, as in AIPluginManager) is drawn in
 // its own color; the canvas used to keep the fallback red until the next image load.
 TEST_F(MainWindowGuidelineTest, ClassCreatedByPluginIsDrawnInItsColor)

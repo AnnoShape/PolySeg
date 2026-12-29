@@ -44,6 +44,9 @@ class IAnnotationSet
   // the baseline, not an undoable edit.
   virtual void LoadSegments(const std::vector<Segment>& segments) = 0;
   virtual void DeleteSegment(SegmentId id) = 0;
+  // Changes the class of a committed segment as a single undoable step. Returns false and
+  // records nothing for an unknown id (or the segment being drawn) and for an unchanged class.
+  virtual bool SetSegmentClass(SegmentId id, int class_id) = 0;
   // Deletes every committed segment as a single undoable step and drops the
   // segment being drawn (like CancelInProgress). Does nothing without committed
   // segments.

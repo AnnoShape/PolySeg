@@ -347,6 +347,26 @@ void AnnotationSet::DeleteSegment(SegmentId id)
                     }});
 }
 
+bool AnnotationSet::SetSegmentClass(SegmentId id, int class_id)
+{
+  const Segment* seg = FindSegment(id);
+  if (seg == nullptr || seg->class_id == class_id)
+  {
+    return false;
+  }
+  auto apply = [this, id](int new_class_id)
+  {
+    Segment* s = FindSegment(id);
+    if (s != nullptr)
+    {
+      s->class_id = new_class_id;
+    }
+  };
+  undo_stack_.Push({[apply, old_class_id = seg->class_id]() { apply(old_class_id); },
+                    [apply, class_id]() { apply(class_id); }});
+  return true;
+}
+
 void AnnotationSet::DeleteAllSegments()
 {
   CancelInProgress();

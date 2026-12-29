@@ -160,7 +160,7 @@ rejected by it; Edge Assist and the statistics still read them.
 - **Polygon editing**: click to add vertices, drag to move, `Ctrl+Click` to insert or delete a
   vertex, `Ctrl+Shift+Click` to move the nearest vertex to the cursor.
 - **Multiple objects and classes** per image, color-coded; quick class switching with `Tab`,
-  `Shift+Tab` and number keys `1`-`9`.
+  `Shift+Tab` and number keys `1`-`9`; `Ctrl+1`-`Ctrl+9` moves the selected polygon to a class.
 - **Class guidelines**: a description and example images per class, shown with `F2` while you
   annotate.
 - **Undo/redo** (50 steps) and copy/paste of polygons between images.
@@ -190,23 +190,23 @@ user-visible gaps are:
 
 | Area | Current behaviour | Planned |
 |------|-------------------|---------|
-| Change class of a drawn polygon | Not possible; delete and redraw | Yes |
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
-Recently fixed: **Reject & Clear** applies only to AI detections under review and always asks first;
-label lines that PolySeg cannot read are reported and the file is backed up to `<name>.txt.bak`
-before it is rewritten. Help > Keyboard Shortcuts is generated from the menus and shows the keys you
-changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which had no effect, were
-removed from Project Settings: labels are saved after every change, and the folders are always
-`images/` and `labels/`. A project folder copied or moved to another path keeps working: model and
-plugin paths inside it are stored relative to the project, and files that are missing are listed
-once when the project opens. Label and project files changed by other tools are detected before
-PolySeg overwrites them, and **File > Refresh Project** (`F5`) reloads the project from disk.
-**File > Remove Image from Project** moves the shown image with its label, `.meta` and statistics
-files to `.trash/<timestamp>/` in the project folder. Removing a class that still has polygons asks
-whether to reassign them to another class or delete them; ids that no class has are shown as
+Recently fixed: The class of a drawn polygon can be changed (`Ctrl+1`-`Ctrl+9`, `Shift+C`). **Reject
+& Clear** applies only to AI detections under review and always asks first; label lines that PolySeg
+cannot read are reported and the file is backed up to `<name>.txt.bak` before it is rewritten.
+Help > Keyboard Shortcuts is generated from the menus and shows the keys you changed. The "Auto-Save
+Settings" and "Custom Folder Paths" groups, which had no effect, were removed from Project Settings:
+labels are saved after every change, and the folders are always `images/` and `labels/`. A project
+folder copied or moved to another path keeps working: model and plugin paths inside it are stored
+relative to the project, and files that are missing are listed once when the project opens. Label
+and project files changed by other tools are detected before PolySeg overwrites them, and
+**File > Refresh Project** (`F5`) reloads the project from disk. **File > Remove Image from
+Project** moves the shown image with its label, `.meta` and statistics files to
+`.trash/<timestamp>/` in the project folder. Removing a class that still has polygons asks whether
+to reassign them to another class or delete them; ids that no class has are shown as
 `unknown class <id>` in the status bar and the project statistics.
 
 ---
@@ -438,6 +438,11 @@ reloads the shown image's labels; an image removed on disk leaves the list.
    next/previous image without a label file.
 
 Labels are saved automatically after each change; `Ctrl+S` saves explicitly.
+
+To fix the class of a drawn polygon, click it to select it, then press `Ctrl+1`-`Ctrl+9` to move it
+to that class (which also becomes the class for drawing), or `Shift+C` (**Edit > Change Class of
+Selected**) to move it to the current class. Plain `1`-`9` and `Tab` only choose the class of the
+next polygon, also while a polygon is selected. The change is one undo step and is auto-saved.
 
 The **Images** panel (View > Images) lists the project's images with a color marker per state
 (gray untouched, orange AI detections to review, blue reviewed with no objects, green annotated)
@@ -1114,7 +1119,9 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `C` | Current class only |
 | | `Ctrl+E` / `Ctrl+Shift+E` | Snap to image edges / show edge map only |
 | Classes | `Tab` / `Shift+Tab` | Next / previous class (canvas focused) |
-| | `1`-`9` | Select class |
+| | `1`-`9` | Select class (for the next polygon; never changes the selected one) |
+| | `Ctrl+1`-`Ctrl+9` | Select class and move the selected polygon to it |
+| | `Shift+C` | Move the selected polygon to the current class |
 | | `F2` | Class guideline |
 | AI | `Ctrl+D` | Auto-detect current image |
 | | `Ctrl+Shift+D` | Batch detect all |

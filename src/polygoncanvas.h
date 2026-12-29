@@ -75,6 +75,10 @@ class PolygonCanvas : public QLabel
   void DeselectAll();
   void DeleteSelectedPolygon();
   int GetSelectedPolygonIndex() const;
+  // Re-classifies the selected polygon as one undoable step and emits PolygonsChanged.
+  // Returns false (nothing changed) without a visible selected polygon or if it already has
+  // class_id.
+  bool SetSelectedPolygonClass(int class_id);
 
   // Annotation set injection
   void SetAnnotationSet(segcore::IAnnotationSet* set);
