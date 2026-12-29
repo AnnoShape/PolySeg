@@ -971,7 +971,7 @@ void PolygonCanvas::DeleteSelectedPolygon()
 
 bool PolygonCanvas::SetSelectedPolygonClass(int class_id)
 {
-  if (annotation_set_ == nullptr)
+  if (annotation_set_ == nullptr || read_only_)
     return false;
   DeselectIfHidden();
   const auto sel_id = annotation_set_->GetSelectedSegmentId();

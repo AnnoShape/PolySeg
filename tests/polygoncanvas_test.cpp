@@ -167,6 +167,7 @@ TEST_F(PolygonCanvasTest, ReadOnlyCanvasIgnoresEdits)
   EXPECT_CALL(mock_, Redo()).Times(0);
   EXPECT_CALL(mock_, ClearAll()).Times(0);
   EXPECT_CALL(mock_, DeleteAllSegments()).Times(0);
+  EXPECT_CALL(mock_, SetSegmentClass(testing::_, testing::_)).Times(0);
   QSignalSpy changes(canvas_, &PolygonCanvas::PolygonsChanged);
 
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(10, 20));
@@ -179,6 +180,7 @@ TEST_F(PolygonCanvasTest, ReadOnlyCanvasIgnoresEdits)
   canvas_->DeleteSelectedPolygon();
   canvas_->ClearAllPolygons();
   canvas_->DeleteAllPolygons();
+  EXPECT_FALSE(canvas_->SetSelectedPolygonClass(3));
   EXPECT_FALSE(canvas_->AddPolygonFromNormalized({{0.1, 0.1}, {0.5, 0.1}, {0.5, 0.5}}, 0));
   EXPECT_EQ(changes.count(), 0);
 
