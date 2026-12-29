@@ -294,6 +294,30 @@ QJsonObject ImportPathConfig::ToJson() const
   return obj;
 }
 
+QString ImportPathConfig::FilePrefix(const QString& source_path) const
+{
+  return base_path.isEmpty() ? QString() : FolderPathPrefix(source_path);
+}
+
+QString ImportPathConfig::FolderPathPrefix(const QString& source_path) const
+{
+  const QString dir_path = QFileInfo(source_path).absolutePath();
+  QString remaining_path = dir_path;
+  if (!base_path.isEmpty() && dir_path.startsWith(base_path))
+  {
+    remaining_path = dir_path.mid(base_path.length());
+  }
+  QStringList parts;
+  for (const QString& part : remaining_path.split("/", Qt::SkipEmptyParts))
+  {
+    if (!skip_folders.contains(part))
+    {
+      parts.append(part);
+    }
+  }
+  return parts.isEmpty() ? QString() : parts.join("_") + "_";
+}
+
 ImportPathConfig ImportPathConfig::FromJson(const QJsonObject& json)
 {
   ImportPathConfig ipc;

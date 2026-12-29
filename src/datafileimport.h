@@ -6,6 +6,8 @@
 #include <QString>
 #include <QVector>
 
+#include <optional>
+
 #include "metadataimporter.h"
 #include "projectconfig.h"
 
@@ -22,6 +24,11 @@ struct Options
   QString thermal_dir;            // receives the temperature copy; empty = do not copy the source
   CropConfig project_crop;        // applied after rendering when enabled
   bool replace_existing = false;  // false: an image already in images_dir is skipped
+  // Folder-prefix naming of Add Images: the source base becomes FilePrefix(source) + base, for
+  // the image and the temperature copy (an image already imported under the plain base keeps
+  // that name). Without a base path the plain base is used unless another file holds it, then
+  // FolderPathPrefix(source) + base. Unset: the plain file name (no project).
+  std::optional<ImportPathConfig> folder_prefix;
 };
 
 enum class Status
@@ -38,7 +45,7 @@ struct FileResult
   QString image_path;        // the PNG (also set when skipped because it already exists)
   QString temperature_path;  // the copy of the source, empty when not copied
   QString reason;            // why the file was skipped or failed
-  QString note;              // warning for an imported file (e.g. a stale temperature copy)
+  QString note;              // extra information (a stale copy, a copy added to a skipped file)
   QImage image;              // the saved image (null unless imported; not kept in Results())
 };
 
@@ -48,7 +55,9 @@ bool ApplyProjectCrop(const QImage& image, const CropConfig& crop, QImage* out, 
 
 // Text of the temperature matrix restricted to the data crop of `settings` ("W H" header, then
 // the original values of the cropped cells), so that the copy matches the rendered image. The
-// whole input is returned unchanged when cropping is off.
+// whole input is returned unchanged when cropping is off. A file with a text header (ESRI,
+// "[Settings]", see HasTextHeader) is read with edgefit; its cropped copy holds the parsed
+// values (NODATA cells already filled) in the "W H" format.
 bool CropDataText(const QByteArray& text, const MetadataImporter::ImportSettings& settings,
                   QByteArray* out, QString* error);
 
@@ -78,12 +87,33 @@ class Batch
   // Counts for the final message box. `not_processed` is the number of files left when the
   // user cancelled.
   QString Summary(int not_processed) const;
-  // One line per skipped or failed file with the reason and one per imported file with a note
-  // (empty when all were imported without notes).
+  // One line per skipped or failed file with the reason and one per file with a note (empty
+  // when all were imported without notes).
   QString Details() const;
 
  private:
   FileResult ImportOne(const QString& source_path);
+  // Source base used in the image and temperature copy names (with the folder prefix).
+  QString SourceBase(const QString& source_path) const;
+  // Who holds the image and temperature copy names of source base `base` (Import Data without
+  // a base path). `copy_text` caches the expected temperature copy of `source_path`.
+  enum class Occupant
+  {
+    kFree,        // neither the image nor the copy exists
+    kSameSource,  // they hold this source (same copy content, else same image pixels)
+    kOther,       // they hold another file
+    kThisBatch,   // written by another file of this batch
+    kError        // the source could not be read (error set)
+  };
+  Occupant CheckBase(const QString& source_path, const QString& base, const QImage& image,
+                     int width, int height, std::optional<QByteArray>* copy_text, QString* error);
+  // Without a base path: the plain source base unless another file holds it, then the whole
+  // folder path base (FolderPathPrefix). Sets `base` and result->image_path; false (with
+  // result->reason) when both names hold other files and Replace is off.
+  bool ChooseBaseWithoutBasePath(const QImage& image, int width, int height, QString* base,
+                                 FileResult* result);
+  // Creates the missing temperature copy of a file whose image was skipped (Replace off).
+  void AddMissingCopy(const QString& source_base, FileResult* result);
 
   Options options_;
   QVector<FileResult> results_;

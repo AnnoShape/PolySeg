@@ -1,14 +1,19 @@
 #include "datafileimport.h"
 
+#include <edgefit/temperature_file.h>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryFile>
 
+#include <charconv>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "atomicfile.h"
 #include "importedimagename.h"
@@ -37,11 +42,10 @@ QString FileName(const QString& path)
 }
 
 // Temperature file that edge assist would pick up from <project>/thermal for the image of
-// `source_path` (any of the extensions it searches), or an empty string.
-QString ExistingTemperatureCopy(const QString& images_dir, const QString& source_path)
+// source base `base` (any of the extensions it searches), or an empty string.
+QString ExistingTemperatureCopy(const QString& images_dir, const QString& base)
 {
   const QDir thermal(QDir(images_dir).filePath(QString("../%1").arg(kImportedTemperatureDir)));
-  const QString base = ImportedSourceBase(source_path);
   for (const char* ext : {"txt", "TXT", "asc", "ASC"})
   {
     const QString path = QDir::cleanPath(thermal.filePath(base + "." + ext));
@@ -84,6 +88,42 @@ bool CommitCopy(QTemporaryFile* staged, const QString& target, QString* error)
   return true;
 }
 
+// CropDataText for a file with a text header: the matrix as edgefit reads it, cropped, written
+// as "W H" and rows of values (shortest text that reads back as the same float).
+bool CropParsedMatrix(const QByteArray& text, int x, int y, int width, int height, QByteArray* out,
+                      QString* error)
+{
+  std::string parse_error;
+  const edgefit::TemperatureMatrix matrix =
+      edgefit::ParseTemperatureText(text.toStdString(), 0, 0, &parse_error);
+  if (!matrix.IsValid())
+  {
+    *error =
+        QString("cannot read the temperature matrix: %1").arg(QString::fromStdString(parse_error));
+    return false;
+  }
+  std::vector<float> cells;
+  if (!edgefit::CropTemperature(matrix, x, y, width, height, &cells))
+  {
+    *error = "data crop does not fit the temperature matrix";
+    return false;
+  }
+  QByteArray result = QString("%1 %2\n").arg(width).arg(height).toUtf8();
+  char buffer[32];
+  for (int row = 0; row < height; ++row)
+  {
+    for (int col = 0; col < width; ++col)
+    {
+      const float value = cells[static_cast<size_t>(row) * width + col];
+      const auto end = std::to_chars(buffer, buffer + sizeof(buffer), value).ptr;
+      result.append(buffer, static_cast<qsizetype>(end - buffer));
+      result.append(col + 1 < width ? ' ' : '\n');
+    }
+  }
+  *out = result;
+  return true;
+}
+
 }  // namespace
 
 bool ApplyProjectCrop(const QImage& image, const CropConfig& crop, QImage* out, QString* error)
@@ -119,6 +159,10 @@ bool CropDataText(const QByteArray& text, const MetadataImporter::ImportSettings
   const int start_y = settings.crop_start_y;
   const int width = settings.crop_end_x - start_x;
   const int height = settings.crop_end_y - start_y;
+  if (HasTextHeader(lines.first()))
+  {
+    return CropParsedMatrix(text, start_x, start_y, width, height, out, error);
+  }
   // Line 0 is the "W H" header; data row y is line y + 1.
   if (start_x < 0 || start_y < 0 || width <= 0 || height <= 0 ||
       settings.crop_end_y + 1 > lines.size())
@@ -198,7 +242,7 @@ QString Batch::Summary(int not_processed) const
   int notes = 0;
   for (const auto& result : results_)
   {
-    if (result.status == Status::kImported && !result.note.isEmpty())
+    if (!result.note.isEmpty())
       ++notes;
   }
   if (notes > 0)
@@ -230,7 +274,7 @@ QString Batch::Details() const
   QStringList notes;
   for (const auto& result : results_)
   {
-    if (result.status == Status::kImported && !result.note.isEmpty())
+    if (!result.note.isEmpty())
     {
       notes << QString("  %1: %2").arg(FileName(result.source_path), result.note);
     }
@@ -240,6 +284,139 @@ QString Batch::Details() const
     text += QString(text.isEmpty() ? "" : "\n") + "Notes:\n" + notes.join('\n') + '\n';
   }
   return text;
+}
+
+QString Batch::SourceBase(const QString& source_path) const
+{
+  const QString prefix =
+      options_.folder_prefix ? options_.folder_prefix->FilePrefix(source_path) : QString();
+  return prefix + ImportedSourceBase(source_path);
+}
+
+void Batch::AddMissingCopy(const QString& source_base, FileResult* result)
+{
+  if (options_.thermal_dir.isEmpty())
+    return;
+  const QString target =
+      QDir(options_.thermal_dir)
+          .filePath(ImportedTemperatureFileName(source_base, result->source_path));
+  // Any copy edge assist would use (also another extension) is left alone: without Replace
+  // nothing that belongs to the existing image is changed.
+  if (QFileInfo::exists(target) || written_by_.contains(target) ||
+      !ExistingTemperatureCopy(options_.images_dir, source_base).isEmpty())
+    return;
+
+  QString error;
+  QByteArray source_text;
+  QByteArray copy_text;
+  std::unique_ptr<QTemporaryFile> staged;
+  if (!ReadAll(result->source_path, &source_text, &error) ||
+      !CropDataText(source_text, options_.settings, &copy_text, &error))
+  {
+    result->note = "temperature copy not added: " + error;
+    return;
+  }
+  if (!QDir().mkpath(options_.thermal_dir))
+  {
+    result->note =
+        QString("temperature copy not added: cannot create %1").arg(options_.thermal_dir);
+    return;
+  }
+  staged = StageCopy(target, copy_text, &error);
+  if (!staged || !CommitCopy(staged.get(), target, &error))
+  {
+    result->note = "temperature copy not added: " + error;
+    return;
+  }
+  written_by_.insert(target, result->source_path);
+  result->temperature_path = target;
+  result->note = "temperature copy added";
+}
+
+Batch::Occupant Batch::CheckBase(const QString& source_path, const QString& base,
+                                 const QImage& image, int width, int height,
+                                 std::optional<QByteArray>* copy_text, QString* error)
+{
+  const QString image_path =
+      QDir(options_.images_dir).filePath(ImportedImageFileName(base, width, height));
+  const QString copy_path =
+      options_.thermal_dir.isEmpty()
+          ? QString()
+          : QDir(options_.thermal_dir).filePath(ImportedTemperatureFileName(base, source_path));
+  if (written_by_.contains(image_path) || (!copy_path.isEmpty() && written_by_.contains(copy_path)))
+    return Occupant::kThisBatch;
+  // The temperature copy holds the source values, so it identifies the source also after a
+  // change of the render settings; without one the rendered pixels are compared.
+  if (!copy_path.isEmpty() && QFileInfo::exists(copy_path))
+  {
+    if (!copy_text->has_value())
+    {
+      QByteArray source_text;
+      QByteArray cropped_text;
+      if (!ReadAll(source_path, &source_text, error) ||
+          !CropDataText(source_text, options_.settings, &cropped_text, error))
+        return Occupant::kError;
+      *copy_text = cropped_text;
+    }
+    QByteArray existing;
+    if (!ReadAll(copy_path, &existing, error))
+      return Occupant::kError;
+    return existing == **copy_text ? Occupant::kSameSource : Occupant::kOther;
+  }
+  if (!QFileInfo::exists(image_path))
+    return Occupant::kFree;
+  const QImage existing(image_path);
+  return !existing.isNull() && existing.convertToFormat(image.format()) == image
+             ? Occupant::kSameSource
+             : Occupant::kOther;
+}
+
+bool Batch::ChooseBaseWithoutBasePath(const QImage& image, int width, int height, QString* base,
+                                      FileResult* result)
+{
+  const QString& source_path = result->source_path;
+  const QString plain = ImportedSourceBase(source_path);
+  QStringList candidates{plain};
+  const QString full = options_.folder_prefix->FolderPathPrefix(source_path) + plain;
+  if (full != plain)
+    candidates << full;
+
+  std::optional<QByteArray> copy_text;
+  QString chosen;
+  Occupant last = Occupant::kFree;
+  for (const QString& candidate : candidates)
+  {
+    last = CheckBase(source_path, candidate, image, width, height, &copy_text, &result->reason);
+    if (last == Occupant::kError)
+      return false;
+    if (last == Occupant::kSameSource)
+    {
+      chosen = candidate;
+      break;
+    }
+    if (last == Occupant::kFree && chosen.isEmpty())
+      chosen = candidate;
+  }
+  const QDir images_dir(options_.images_dir);
+  if (chosen.isEmpty())
+  {
+    // Every name holds another file. Replace overwrites the last one (the whole folder path
+    // name); a name written by this batch is reported by ImportOne.
+    chosen = candidates.last();
+    if (last == Occupant::kOther && !options_.replace_existing)
+    {
+      QStringList names;
+      for (const QString& candidate : candidates)
+        names << ImportedImageFileName(candidate, width, height);
+      result->image_path = images_dir.filePath(ImportedImageFileName(chosen, width, height));
+      result->reason =
+          QString("%1 already in the project from other files").arg(names.join(" and "));
+      return false;
+    }
+  }
+  *base = chosen;
+  result->image_path = images_dir.filePath(ImportedImageFileName(chosen, width, height));
+  return true;
 }
 
 FileResult Batch::ImportOne(const QString& source_path)
@@ -257,9 +434,26 @@ FileResult Batch::ImportOne(const QString& source_path)
   }
 
   // The name keeps the size before the project crop, as single-file import always did.
-  const QString base = ImportedSourceBase(source_path);
-  result.image_path = QDir(options_.images_dir)
-                          .filePath(ImportedImageFileName(base, image.width(), image.height()));
+  const int name_width = image.width();
+  const int name_height = image.height();
+  QString base = SourceBase(source_path);
+  const QDir images_dir(options_.images_dir);
+  result.image_path =
+      images_dir.filePath(ImportedImageFileName(base, image.width(), image.height()));
+  // Images imported before the folder prefix (PS-100) are named after the plain source base.
+  // Such an image (not written by this batch) is this file, already in the project: it keeps
+  // its name and so does its temperature copy, so no second image is created.
+  const QString legacy_base = ImportedSourceBase(source_path);
+  if (base != legacy_base && !QFileInfo::exists(result.image_path))
+  {
+    const QString legacy_path =
+        images_dir.filePath(ImportedImageFileName(legacy_base, image.width(), image.height()));
+    if (QFileInfo::exists(legacy_path) && !written_by_.contains(legacy_path))
+    {
+      base = legacy_base;
+      result.image_path = legacy_path;
+    }
+  }
   if (options_.project_crop.enabled)
   {
     // Not imported uncropped: LoadImageAtIndex would still shift the temperatures by the
@@ -270,6 +464,11 @@ FileResult Batch::ImportOne(const QString& source_path)
       return result;
     }
     image = cropped;
+  }
+  if (options_.folder_prefix && options_.folder_prefix->base_path.isEmpty() &&
+      !ChooseBaseWithoutBasePath(image, name_width, name_height, &base, &result))
+  {
+    return result;
   }
 
   if (written_by_.contains(result.image_path))
@@ -283,6 +482,7 @@ FileResult Batch::ImportOne(const QString& source_path)
   {
     result.status = Status::kSkipped;
     result.reason = QString("%1 is already in the project").arg(FileName(result.image_path));
+    AddMissingCopy(base, &result);
     return result;
   }
 
@@ -291,7 +491,7 @@ FileResult Batch::ImportOne(const QString& source_path)
   if (!options_.thermal_dir.isEmpty())
   {
     temperature_path =
-        QDir(options_.thermal_dir).filePath(ImportedTemperatureFileName(source_path));
+        QDir(options_.thermal_dir).filePath(ImportedTemperatureFileName(base, source_path));
     if (written_by_.contains(temperature_path))
     {
       result.reason =
@@ -332,7 +532,7 @@ FileResult Batch::ImportOne(const QString& source_path)
   }
   else
   {
-    const QString stale = ExistingTemperatureCopy(options_.images_dir, source_path);
+    const QString stale = ExistingTemperatureCopy(options_.images_dir, base);
     if (!stale.isEmpty())
     {
       result.note = QString("existing %1/%2 kept; it may not match this import")

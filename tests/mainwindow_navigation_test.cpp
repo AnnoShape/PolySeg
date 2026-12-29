@@ -153,6 +153,52 @@ class MainWindowNavigationTest : public ::testing::Test
     driver.stop();
   }
 
+  // Writes <root>/import/<relative> and returns its path.
+  QString WriteImportFile(const QString& relative, const QByteArray& content) const
+  {
+    const QString path = root_.path() + "/import/" + relative;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size())
+      return {};
+    return path;
+  }
+
+  // Runs Import Data as Image for `files` with the default settings for all files and returns
+  // the text of the final message box (with its details).
+  QString ImportData(const QStringList& files, bool replace)
+  {
+    QString summary;
+    QTimer driver;
+    driver.setInterval(10);
+    QObject::connect(
+        &driver, &QTimer::timeout,
+        [&]()
+        {
+          QWidget* modal = QApplication::activeModalWidget();
+          if (auto* dialog = qobject_cast<MetadataImportSettingsDialog*>(modal))
+          {
+            dialog->findChild<QCheckBox*>("replace_existing_checkbox_")->setChecked(replace);
+            dialog->findChild<QPushButton*>("import_button_")->click();
+          }
+          else if (auto* box = qobject_cast<QMessageBox*>(modal))
+          {
+            summary = box->text() + "\n" + box->detailedText();
+            box->done(QMessageBox::Ok);
+          }
+        });
+    driver.start();
+    window_->ImportDataFiles(files);
+    driver.stop();
+    return summary;
+  }
+
+  // Gray value of the canvas image at `pos`.
+  int CanvasGray(const QPoint& pos) const
+  {
+    return qGray(canvas_->GetPixmap().toImage().pixel(pos));
+  }
+
   // labels/b.txt with one valid polygon and one YOLO box line (PS-904).
   void WriteUnreadableLabelB()
   {
@@ -619,4 +665,148 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesPerFileCancelStops)
   EXPECT_TRUE(summary.contains("Imported: 1")) << summary.toStdString();
   EXPECT_TRUE(summary.contains("Not processed (cancelled): 2"));
   EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal"));
+}
+
+// Replace rewrites the image that is shown: it is reloaded in place, not left stale (PS-100).
+TEST_F(MainWindowNavigationTest, ImportDataFilesReloadsTheShownImage)
+{
+  const QString t1 = WriteImportFile("t1.txt", "2 2\n30 30\n30 30\n");
+  const QString t2 = WriteImportFile("t2.txt", "2 2\n30 30\n30 30\n");
+  ImportData({t1, t2}, false);
+  const int shown = window_->ImageList().indexOf("metadata_t2_2x2.png");
+  ASSERT_GE(shown, 0);
+  window_->LoadImageAtIndex(shown);
+  ASSERT_EQ(CanvasGray(QPoint(0, 0)), 76);  // 30 in the default range 0..100
+
+  WriteImportFile("t1.txt", "2 2\n80 80\n80 80\n");
+  WriteImportFile("t2.txt", "2 2\n80 80\n80 80\n");
+  const QString summary = ImportData({t1, t2}, true);
+  EXPECT_TRUE(summary.contains("Imported: 2")) << summary.toStdString();
+  EXPECT_EQ(Current(), "metadata_t2_2x2.png");
+  EXPECT_EQ(CanvasGray(QPoint(0, 0)), 204);
+
+  // Without the shown image in the batch the first imported image is shown, as before
+  const QString t3 = WriteImportFile("t3.txt", "2 2\n30 30\n30 30\n");
+  ImportData({t3}, false);
+  EXPECT_EQ(Current(), "metadata_t3_2x2.png");
+}
+
+// Same file name in different folders: the Add Images folder prefix keeps them apart (PS-100).
+TEST_F(MainWindowNavigationTest, ImportDataFilesUsesTheFolderPrefix)
+{
+  const QString a = WriteImportFile("cam1/frame.txt", "2 2\n30 31\n32 33\n");
+  const QString b = WriteImportFile("cam2/frame.txt", "2 2\n40 41\n42 43\n");
+  const QString summary = ImportData({a, b}, false);
+
+  EXPECT_TRUE(summary.contains("Imported: 2")) << summary.toStdString();
+  EXPECT_TRUE(window_->ImageList().contains("metadata_cam1_frame_2x2.png"));
+  EXPECT_TRUE(window_->ImageList().contains("metadata_cam2_frame_2x2.png"));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/cam1_frame.txt"), ReadFile(a));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/cam2_frame.txt"), ReadFile(b));
+}
+
+// An image already in the project without its temperature copy gets the copy (PS-100).
+TEST_F(MainWindowNavigationTest, ImportDataFilesAddsTheMissingCopyOfASkippedImage)
+{
+  const QString t1 = WriteImportFile("t1.txt", "2 2\n30 31\n32 33\n");
+  ImportData({t1}, false);
+  ASSERT_TRUE(QFile::remove(dir_ + "/thermal/t1.txt"));
+
+  const QString message = ImportData({t1}, false);
+  EXPECT_TRUE(message.contains("already in the project")) << message.toStdString();
+  EXPECT_TRUE(message.contains("Note: temperature copy added.")) << message.toStdString();
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t1.txt"), ReadFile(t1));
+}
+
+// PS-100: with the default import path config (no base path) Add Images and Import Data as
+// Image keep the plain names, and images added under the old names (Add Images: the whole
+// folder path as prefix; Import Data: no prefix) are not added a second time.
+TEST_F(MainWindowNavigationTest, DefaultImportPathsKeepPlainAndLegacyNames)
+{
+  ProjectConfig config = window_->Config();
+  config.SetImportPathConfig(ImportPathConfig());
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(config));
+
+  const QString x = ImportImage("x.png");
+  ASSERT_FALSE(x.isEmpty());
+  AddImages({x});
+  EXPECT_TRUE(window_->ImageList().contains("x.png"));
+
+  // An image added before PS-100 with the folder path prefix is already in the project
+  const QString y = ImportImage("y.png");
+  ASSERT_FALSE(y.isEmpty());
+  const QString legacy_y = ImportPathConfig().FolderPathPrefix(y) + "y.png";
+  ASSERT_TRUE(QFile::copy(y, dir_ + "/images/" + legacy_y));
+  AddImages({y});
+  EXPECT_FALSE(window_->ImageList().contains("y.png"));
+  EXPECT_TRUE(window_->ImageList().contains(legacy_y));
+
+  const QString t = WriteImportFile("cam1/t.txt", "2 2\n30 31\n32 33\n");
+  const QString first = ImportData({t}, false);
+  EXPECT_TRUE(first.contains("Imported as metadata_t_2x2.png")) << first.toStdString();
+  EXPECT_TRUE(window_->ImageList().contains("metadata_t_2x2.png"));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t));
+}
+
+// PS-100: a data file imported before the folder prefix (plain image name) is skipped on a new
+// import with a base path, and its missing temperature copy is added under the old name.
+TEST_F(MainWindowNavigationTest, ImportDataFilesKeepsALegacyImage)
+{
+  const QString t = WriteImportFile("cam1/t.txt", "2 2\n30 31\n32 33\n");
+  QImage legacy(2, 2, QImage::Format_Grayscale8);
+  legacy.fill(0);
+  ASSERT_TRUE(legacy.save(dir_ + "/images/metadata_t_2x2.png"));
+  AddImages({});
+  const int images_before = window_->ImageList().size();
+
+  const QString message = ImportData({t}, false);
+  EXPECT_TRUE(message.contains("already in the project")) << message.toStdString();
+  EXPECT_TRUE(message.contains("Note: temperature copy added.")) << message.toStdString();
+  EXPECT_EQ(window_->ImageList().size(), images_before);
+  EXPECT_FALSE(window_->ImageList().contains("metadata_cam1_t_2x2.png"));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t));
+  EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal/cam1_t.txt"));
+}
+
+// PS-100: without a base path two different files with the same name from two folders are both
+// added (the second with the whole folder path prefix); adding the same file again is skipped.
+TEST_F(MainWindowNavigationTest, DefaultImportPathsAddSameNamedFilesFromTwoFolders)
+{
+  ProjectConfig config = window_->Config();
+  config.SetImportPathConfig(ImportPathConfig());
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(config));
+
+  QStringList sources;
+  for (const QString& folder : {"a", "b"})
+  {
+    QDir().mkpath(root_.path() + "/import/" + folder);
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(folder == QString("a") ? Qt::white : Qt::black);
+    sources << root_.path() + "/import/" + folder + "/same.png";
+    ASSERT_TRUE(image.save(sources.last()));
+  }
+  const QString full_b = ImportPathConfig().FolderPathPrefix(sources[1]) + "same.png";
+  AddImages({sources[0]});
+  AddImages({sources[1]});
+  EXPECT_TRUE(window_->ImageList().contains("same.png"));
+  EXPECT_TRUE(window_->ImageList().contains(full_b));
+  EXPECT_EQ(ReadFile(dir_ + "/images/same.png"), ReadFile(sources[0]));
+  EXPECT_EQ(ReadFile(dir_ + "/images/" + full_b), ReadFile(sources[1]));
+
+  const int images_before = window_->ImageList().size();
+  AddImages(sources);
+  EXPECT_EQ(window_->ImageList().size(), images_before);
+
+  // Import Data as Image follows the same rule
+  const QString t1 = WriteImportFile("cam1/t.txt", "2 2\n30 31\n32 33\n");
+  const QString t2 = WriteImportFile("cam2/t.txt", "2 2\n33 32\n31 30\n");
+  const QString full_t2 = ImportPathConfig().FolderPathPrefix(t2) + "t";
+  ImportData({t1}, false);
+  const QString message = ImportData({t2}, false);
+  EXPECT_TRUE(message.contains("Imported as metadata_" + full_t2 + "_2x2.png"))
+      << message.toStdString();
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t1));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/" + full_t2 + ".txt"), ReadFile(t2));
+  const QString again = ImportData({t1, t2}, false);
+  EXPECT_TRUE(again.contains("Skipped: 2")) << again.toStdString();
 }

@@ -34,12 +34,13 @@ inline QString ImportedSourceBase(const QString& source_path)
   return QFileInfo(source_path).completeBaseName();
 }
 
-// Name of the temperature file copy: <source base>.asc for ASC exports, <source base>.txt for
-// everything else (edge assist looks for these two extensions).
-inline QString ImportedTemperatureFileName(const QString& source_path)
+// Name of the temperature file copy of `source_path` imported as `source_base` (the source
+// base, with the folder prefix when one is used): <source base>.asc for ASC exports,
+// <source base>.txt for everything else (edge assist looks for these two extensions).
+inline QString ImportedTemperatureFileName(const QString& source_base, const QString& source_path)
 {
   const bool asc = QFileInfo(source_path).suffix().compare("asc", Qt::CaseInsensitive) == 0;
-  return ImportedSourceBase(source_path) + (asc ? ".asc" : ".txt");
+  return source_base + (asc ? ".asc" : ".txt");
 }
 
 #endif  // IMPORTEDIMAGENAME_H

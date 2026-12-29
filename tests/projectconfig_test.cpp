@@ -2040,3 +2040,25 @@ TEST(ProjectPathsTest, CopiedProjectFolderDoesNotPointIntoOriginal)
   const QByteArray train_list = train.readAll();
   EXPECT_EQ(train_list.trimmed(), (copy + "/images/a.png").toUtf8());
 }
+
+TEST(ImportPathConfigTest, FilePrefixUsesFoldersBelowTheBasePath)
+{
+  ImportPathConfig config;
+  config.base_path = "/data/Projects";
+  config.skip_folders = QStringList{"BMP", "RawData"};
+  EXPECT_EQ(config.FilePrefix("/data/Projects/BMP/RawData/Location_A/photo.jpg"), "Location_A_");
+  EXPECT_EQ(config.FilePrefix("/data/Projects/photo.jpg"), "");
+  // Outside the base path the whole folder path is used
+  EXPECT_EQ(config.FilePrefix("/other/cam1/photo.jpg"), "other_cam1_");
+}
+
+// PS-100: without a base path (the default) no prefix is used; the folder path prefix that Add
+// Images used then is still available to recognise images added that way.
+TEST(ImportPathConfigTest, DefaultConfigHasNoFilePrefix)
+{
+  const ImportPathConfig config;
+  ASSERT_TRUE(config.base_path.isEmpty());
+  EXPECT_EQ(config.FilePrefix("/home/user/data/cam1/frame.png"), "");
+  EXPECT_EQ(config.FolderPathPrefix("/home/user/data/cam1/frame.png"), "home_user_data_cam1_");
+  EXPECT_EQ(config.FolderPathPrefix("/home/user/BMP/frame.png"), "home_user_");
+}

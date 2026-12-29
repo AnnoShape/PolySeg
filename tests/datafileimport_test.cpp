@@ -368,6 +368,342 @@ TEST_F(DataFileImportTest, EdgeAssistFindsTheCopyAfterTheProjectIsMoved)
   EXPECT_TRUE(matrix.IsValid());
 }
 
+// ESRI ASCII grid and "[Settings]" exports (PS-100): read with edgefit like edge assist does.
+TEST(MetadataImporterTextHeaderTest, ReadsEsriGridWithNoData)
+{
+  const QString path = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
+  int width = 0;
+  int height = 0;
+  MetadataImporter::ImportError error;
+  ASSERT_TRUE(MetadataImporter::ParseHeaderWithError(path, width, height, error))
+      << error.message.toStdString();
+  EXPECT_EQ(QSize(width, height), QSize(4, 3));
+
+  const QImage image = MetadataImporter::ImportMetadataFileWithError(path, Settings(), error);
+  ASSERT_FALSE(image.isNull()) << error.message.toStdString();
+  EXPECT_EQ(image.size(), QSize(4, 3));
+  EXPECT_EQ(qGray(image.pixel(0, 0)), 0);    // 30
+  EXPECT_EQ(qGray(image.pixel(3, 2)), 255);  // 41, clamped to 40
+  // NODATA takes the nearest valid value (31), as edge assist reads it
+  EXPECT_EQ(qGray(image.pixel(1, 1)), 25);
+  const auto matrix = edgefit::LoadTemperatureFile(path.toStdString(), 4, 3);
+  ASSERT_TRUE(matrix.IsValid());
+  EXPECT_FLOAT_EQ(matrix.values[5], 31.0f);
+}
+
+TEST(MetadataImporterTextHeaderTest, ReadsSettingsBlockWithDecimalComma)
+{
+  const QString path = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/settings_3x2.txt";
+  MetadataImporter::ImportError error;
+  const QImage image = MetadataImporter::ImportMetadataFileWithError(path, Settings(), error);
+  ASSERT_FALSE(image.isNull()) << error.message.toStdString();
+  EXPECT_EQ(image.size(), QSize(3, 2));
+  EXPECT_EQ(qGray(image.pixel(1, 0)), 63);  // 32,5
+  EXPECT_EQ(qGray(image.pixel(2, 1)), 255);
+
+  MetadataImporter::ImportSettings cropped = Settings();
+  cropped.enable_cropping = true;
+  cropped.crop_start_x = 1;
+  cropped.crop_start_y = 0;
+  cropped.crop_end_x = 4;  // outside the 3 x 2 matrix
+  cropped.crop_end_y = 2;
+  EXPECT_TRUE(MetadataImporter::ImportMetadataFileWithError(path, cropped, error).isNull());
+  EXPECT_EQ(error.type, MetadataImporter::ImportError::CROP_BOUNDARY_ERROR);
+}
+
+TEST(MetadataImporterTextHeaderTest, OnlyKnownHeadersAreText)
+{
+  EXPECT_TRUE(HasTextHeader("ncols 320"));
+  EXPECT_TRUE(HasTextHeader("NODATA_value -9999"));
+  EXPECT_TRUE(HasTextHeader("[Settings]"));
+  EXPECT_TRUE(HasTextHeader(QString(QChar(0xFEFF)) + "[Settings]"));
+  EXPECT_FALSE(HasTextHeader("320 240"));
+  EXPECT_FALSE(HasTextHeader("abc def"));
+  EXPECT_FALSE(HasTextHeader(""));
+}
+
+TEST_F(DataFileImportTest, TextHeaderFileWithoutDataIsReported)
+{
+  Batch batch(ProjectOptions());
+  const auto result = batch.Import(WriteSource("src/empty.asc", "ncols 2\nnrows 2\n"));
+  EXPECT_EQ(result.status, Status::kFailed);
+  EXPECT_TRUE(result.reason.contains("No 'width height' header")) << result.reason.toStdString();
+}
+
+TEST_F(DataFileImportTest, EsriFileIsImportedAndCopiedUnchanged)
+{
+  const QString fixture = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
+  Batch batch(ProjectOptions());
+  const auto result = batch.Import(WriteSource("src/esri.asc", ReadFile(fixture)));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(QFileInfo(result.image_path).fileName(), "metadata_esri_4x3.png");
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/esri.asc"));
+  EXPECT_EQ(ReadFile(result.temperature_path), ReadFile(fixture));
+}
+
+TEST_F(DataFileImportTest, DataCropOfATextHeaderFileWritesTheParsedMatrix)
+{
+  Options options = ProjectOptions();
+  options.settings.enable_cropping = true;
+  options.settings.crop_start_x = 1;
+  options.settings.crop_start_y = 1;
+  options.settings.crop_end_x = 3;
+  options.settings.crop_end_y = 3;
+  Batch batch(options);
+  const QString fixture = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
+  const auto result = batch.Import(WriteSource("src/esri.asc", ReadFile(fixture)));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(QImage(result.image_path).size(), QSize(2, 2));
+  // NODATA is already filled with the nearest value (31)
+  EXPECT_EQ(ReadFile(result.temperature_path), QByteArray("2 2\n31 36\n39 40\n"));
+
+  // Decimal comma in the source: the copy is written with '.'
+  MetadataImporter::ImportSettings first_row = Settings();
+  first_row.enable_cropping = true;
+  first_row.crop_start_x = 0;
+  first_row.crop_start_y = 0;
+  first_row.crop_end_x = 2;
+  first_row.crop_end_y = 1;
+  QByteArray decimal;
+  QString error;
+  ASSERT_TRUE(datafileimport::CropDataText("[Settings]\n[Data]\n30,25;31\n32;33,5\n", first_row,
+                                           &decimal, &error))
+      << error.toStdString();
+  EXPECT_EQ(decimal, QByteArray("2 1\n30.25 31\n"));
+}
+
+TEST_F(DataFileImportTest, FolderPrefixSeparatesSameNamesFromDifferentFolders)
+{
+  Options options = ProjectOptions();
+  ImportPathConfig paths;
+  paths.base_path = Path("src");
+  options.folder_prefix = paths;
+  Batch batch(options);
+  const auto first = batch.Import(WriteSource("src/p1/frame.txt", kFrame));
+  const auto second = batch.Import(WriteSource("src/p2/BMP/frame.txt", "3 2\n1 1 1\n1 1 1\n"));
+  const auto top = batch.Import(WriteSource("src/top.txt", kFrame));
+
+  ASSERT_EQ(first.status, Status::kImported) << first.reason.toStdString();
+  ASSERT_EQ(second.status, Status::kImported) << second.reason.toStdString();
+  ASSERT_EQ(top.status, Status::kImported) << top.reason.toStdString();
+  // Same prefix as Add Images: folders below the base path, skip folders (BMP) dropped
+  EXPECT_EQ(first.image_path, Path("project/images/metadata_p1_frame_3x2.png"));
+  EXPECT_EQ(second.image_path, Path("project/images/metadata_p2_frame_3x2.png"));
+  EXPECT_EQ(top.image_path, Path("project/images/metadata_top_3x2.png"));
+  EXPECT_EQ(first.temperature_path, Path("project/thermal/p1_frame.txt"));
+  EXPECT_EQ(ReadFile(second.temperature_path), QByteArray("3 2\n1 1 1\n1 1 1\n"));
+
+  // Edge assist finds the prefixed copy for the prefixed image name
+  QString found;
+  for (const auto& candidate : EdgeAssist::TemperatureFileCandidates(second.image_path, QString()))
+  {
+    if (QFileInfo::exists(candidate))
+    {
+      found = candidate;
+      break;
+    }
+  }
+  EXPECT_EQ(found, QDir::cleanPath(Path("project/thermal/p2_frame.txt")));
+}
+
+// PS-100: the default import path config (no base path) adds no prefix, not the whole
+// absolute source folder.
+TEST_F(DataFileImportTest, DefaultFolderPrefixKeepsThePlainName)
+{
+  Options options = ProjectOptions();
+  options.folder_prefix = ImportPathConfig();
+  Batch batch(options);
+  const auto result = batch.Import(WriteSource("src/cam1/frame.txt", kFrame));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(result.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/frame.txt"));
+}
+
+// PS-100: without a base path a different file with the same name gets the whole folder path
+// name instead of being skipped as "already in the project"; the same file is skipped.
+TEST_F(DataFileImportTest, DefaultFolderPrefixFallsBackToTheFolderPathForAnotherFile)
+{
+  Options options = ProjectOptions();
+  options.folder_prefix = ImportPathConfig();
+  const QString cam1 = WriteSource("src/cam1/frame.txt", kFrame);
+  const QString cam2 = WriteSource("src/cam2/frame.txt", "3 2\n31 31 31\n31 31 31\n");
+  const QString cam3 = WriteSource("src/cam3/frame.txt", "3 2\n32 32 32\n32 32 32\n");
+  const QString full2 = ImportPathConfig().FolderPathPrefix(cam2) + "frame";
+  ASSERT_EQ(Batch(options).Import(cam1).status, Status::kImported);
+
+  Batch batch(options);
+  const auto second = batch.Import(cam2);
+  ASSERT_EQ(second.status, Status::kImported) << second.reason.toStdString();
+  EXPECT_EQ(second.image_path, Path("project/images/" + ImportedImageFileName(full2, 3, 2)));
+  EXPECT_EQ(second.temperature_path, Path("project/thermal/" + full2 + ".txt"));
+  EXPECT_EQ(ReadFile(Path("project/thermal/frame.txt")), kFrame);
+
+  // The same files again: both are already in the project, under their own names
+  Batch again(options);
+  const auto first_again = again.Import(cam1);
+  const auto second_again = again.Import(cam2);
+  EXPECT_EQ(first_again.status, Status::kSkipped) << first_again.reason.toStdString();
+  EXPECT_EQ(first_again.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(second_again.status, Status::kSkipped) << second_again.reason.toStdString();
+  EXPECT_EQ(second_again.image_path, second.image_path);
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files).size(), 2);
+
+  // A third file whose folder path name is taken by another file (cam2's copy moved there)
+  // fails without Replace and replaces that name with it
+  const QString full3 = ImportPathConfig().FolderPathPrefix(cam3) + "frame";
+  ASSERT_TRUE(
+      QFile::copy(second.image_path, Path("project/images/" + ImportedImageFileName(full3, 3, 2))));
+  ASSERT_TRUE(QFile::copy(second.temperature_path, Path("project/thermal/" + full3 + ".txt")));
+  const auto third = Batch(options).Import(cam3);
+  EXPECT_EQ(third.status, Status::kFailed);
+  EXPECT_TRUE(third.reason.contains("already in the project from other files"))
+      << third.reason.toStdString();
+  options.replace_existing = true;
+  const auto replaced = Batch(options).Import(cam3);
+  EXPECT_EQ(replaced.status, Status::kImported) << replaced.reason.toStdString();
+  EXPECT_EQ(replaced.image_path, Path("project/images/" + ImportedImageFileName(full3, 3, 2)));
+  EXPECT_EQ(ReadFile(replaced.temperature_path), ReadFile(cam3));
+  EXPECT_EQ(ReadFile(Path("project/thermal/frame.txt")), kFrame);
+}
+
+// Same rule in one batch and without temperature copies (the image pixels are compared).
+TEST_F(DataFileImportTest, DefaultFolderPrefixWithoutCopiesComparesThePixels)
+{
+  Options options = ProjectOptions();
+  options.thermal_dir.clear();
+  options.folder_prefix = ImportPathConfig();
+  const QString cam1 = WriteSource("src/cam1/frame.txt", kFrame);
+  const QString cam2 = WriteSource("src/cam2/frame.txt", "3 2\n31 31 31\n31 31 31\n");
+  Batch batch(options);
+  const auto first = batch.Import(cam1);
+  const auto second = batch.Import(cam2);
+  ASSERT_EQ(first.status, Status::kImported) << first.reason.toStdString();
+  ASSERT_EQ(second.status, Status::kImported) << second.reason.toStdString();
+  EXPECT_EQ(first.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(second.image_path,
+            Path("project/images/" +
+                 ImportedImageFileName(ImportPathConfig().FolderPathPrefix(cam2) + "frame", 3, 2)));
+
+  Batch again(options);
+  EXPECT_EQ(again.Import(cam1).status, Status::kSkipped);
+  EXPECT_EQ(again.Import(cam2).status, Status::kSkipped);
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files).size(), 2);
+}
+
+// PS-100: an image imported before the folder prefix (plain name) is the image of that file:
+// it is skipped under its old name and gets its missing copy under the old name too.
+TEST_F(DataFileImportTest, LegacyUnprefixedImageIsAlreadyInTheProject)
+{
+  const QString source = WriteSource("src/cam1/frame.txt", kFrame);
+  {
+    Options legacy = ProjectOptions();
+    legacy.thermal_dir.clear();
+    ASSERT_EQ(Batch(legacy).Import(source).status, Status::kImported);
+  }
+  const QString legacy_image = Path("project/images/metadata_frame_3x2.png");
+  const QByteArray image_bytes = ReadFile(legacy_image);
+  ASSERT_FALSE(image_bytes.isEmpty());
+
+  Options options = ProjectOptions();
+  ImportPathConfig paths;
+  paths.base_path = Path("src");
+  options.folder_prefix = paths;
+  Batch batch(options);
+  const auto result = batch.Import(source);
+
+  EXPECT_EQ(result.status, Status::kSkipped) << result.reason.toStdString();
+  EXPECT_EQ(result.image_path, legacy_image);
+  EXPECT_EQ(result.note, "temperature copy added");
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/frame.txt"));
+  EXPECT_FALSE(QFileInfo::exists(Path("project/images/metadata_cam1_frame_3x2.png")));
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files),
+            QStringList{"metadata_frame_3x2.png"});
+  EXPECT_EQ(ReadFile(legacy_image), image_bytes);
+
+  // Replace rewrites the old image in place
+  options.replace_existing = true;
+  Batch replace(options);
+  const auto replaced = replace.Import(source);
+  EXPECT_EQ(replaced.status, Status::kImported) << replaced.reason.toStdString();
+  EXPECT_EQ(replaced.image_path, legacy_image);
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files),
+            QStringList{"metadata_frame_3x2.png"});
+}
+
+// A plain name written by this batch (a file directly in the base path) is not taken for a
+// legacy image of a same-named file in a subfolder.
+TEST_F(DataFileImportTest, PlainNameFromThisBatchIsNotLegacy)
+{
+  Options options = ProjectOptions();
+  ImportPathConfig paths;
+  paths.base_path = Path("src");
+  options.folder_prefix = paths;
+  Batch batch(options);
+  const auto top = batch.Import(WriteSource("src/frame.txt", kFrame));
+  const auto sub = batch.Import(WriteSource("src/cam1/frame.txt", kFrame));
+
+  ASSERT_EQ(top.status, Status::kImported) << top.reason.toStdString();
+  ASSERT_EQ(sub.status, Status::kImported) << sub.reason.toStdString();
+  EXPECT_EQ(top.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(sub.image_path, Path("project/images/metadata_cam1_frame_3x2.png"));
+}
+
+TEST_F(DataFileImportTest, SkippedImageGetsTheMissingTemperatureCopy)
+{
+  const QString source = WriteSource("src/a.txt", "4 2\n30 31 32 33\n34 35 36 37\n");
+  Options options = ProjectOptions();
+  options.settings.enable_cropping = true;
+  options.settings.crop_start_x = 1;
+  options.settings.crop_start_y = 0;
+  options.settings.crop_end_x = 3;
+  options.settings.crop_end_y = 2;
+  {
+    Options no_copy = options;
+    no_copy.thermal_dir.clear();
+    Batch batch(no_copy);
+    ASSERT_EQ(batch.Import(source).status, Status::kImported);
+  }
+  const QString image_path = Path("project/images/metadata_a_2x2.png");
+  const QByteArray image_bytes = ReadFile(image_path);
+  ASSERT_FALSE(image_bytes.isEmpty());
+
+  options.settings.range_max = 100.0;  // would render differently: the image must stay
+  Batch batch(options);
+  const auto result = batch.Import(source);
+  EXPECT_EQ(result.status, Status::kSkipped);
+  EXPECT_EQ(result.note, "temperature copy added");
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/a.txt"));
+  EXPECT_EQ(ReadFile(result.temperature_path), QByteArray("2 2\n31 32\n35 36\n"));
+  EXPECT_EQ(ReadFile(image_path), image_bytes);
+  EXPECT_TRUE(batch.Summary(0).contains("Skipped: 1"));
+  EXPECT_TRUE(batch.Summary(0).contains("With notes (see details): 1"));
+  EXPECT_TRUE(batch.Details().contains("a.txt: temperature copy added"));
+
+  // A copy that exists (even a different one) is left alone
+  WriteSource("project/thermal/a.txt", "2 2\n0 0\n0 0\n");
+  Batch again(options);
+  const auto skipped = again.Import(source);
+  EXPECT_EQ(skipped.status, Status::kSkipped);
+  EXPECT_TRUE(skipped.note.isEmpty());
+  EXPECT_EQ(ReadFile(Path("project/thermal/a.txt")), QByteArray("2 2\n0 0\n0 0\n"));
+}
+
+TEST_F(DataFileImportTest, SkippedImageWithoutCopyOptionGetsNoCopy)
+{
+  const QString source = WriteSource("src/a.txt", kFrame);
+  Options options = ProjectOptions();
+  options.thermal_dir.clear();
+  ASSERT_EQ(Batch(options).Import(source).status, Status::kImported);
+  Batch batch(options);
+  const auto result = batch.Import(source);
+  EXPECT_EQ(result.status, Status::kSkipped);
+  EXPECT_TRUE(result.note.isEmpty());
+  EXPECT_FALSE(QFileInfo::exists(Path("project/thermal")));
+}
+
 TEST(ApplyProjectCropTest, ZeroSizeMeansToTheEdge)
 {
   QImage image(4, 3, QImage::Format_Grayscale8);
