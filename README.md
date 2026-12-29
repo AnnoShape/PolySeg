@@ -197,14 +197,15 @@ user-visible gaps are:
 | Thermal import | ASC exports with header lines are not accepted by Import Data as Image (Edge Assist reads them) | Yes |
 | Refresh from disk | Files changed by other tools are not detected while the project is open | Yes |
 | Project moved to another path | Relies on relative paths; full support still being verified | Yes |
-| Project Settings | "Auto-Save Settings" and "Custom Folder Paths" groups are shown but have no effect (saving happens on every change; folders are always `images/` and `labels/`) | Groups to be removed |
-| Model Versions > Compare Models | Opens a dialog whose detection is a placeholder | Hidden until implemented |
-| Help > Keyboard Shortcuts | Fixed table; does not show shortcuts you changed | Generated from the current map |
+| Model Versions > Compare Models | Disabled; model comparison does not run detections yet | Yes |
 | Platforms | Linux (Ubuntu) is the supported platform | Windows and macOS are proposals, not planned |
 
 Recently fixed: **Reject & Clear** is now undoable and asks for confirmation when approved labels
 would be removed; label lines that PolySeg cannot read are reported and the file is backed up to
-`<name>.txt.bak` before it is rewritten.
+`<name>.txt.bak` before it is rewritten. Help > Keyboard Shortcuts is generated from the menus
+and shows the keys you changed. The "Auto-Save Settings" and "Custom Folder Paths" groups, which
+had no effect, were removed from Project Settings: labels are saved after every change, and the
+folders are always `images/` and `labels/`.
 
 ---
 
@@ -502,9 +503,6 @@ Import/Export and Shortcuts. Settings are stored in the project file unless note
 - **Class guidelines.** A description and example images per class (example images are copied to
   `guidelines/` in the project), shown with `F2`.
 
-The "Auto-Save Settings" and "Custom Folder Paths" groups on this tab currently have no effect
-(see [Status](#status-and-known-limitations)).
-
 ### Import/Export Settings Tab
 
 #### Image Crop
@@ -634,7 +632,7 @@ missing (for example on an unmounted drive) all assignments are kept.
 #### Model Versions
 
 A list of trained model versions with name, date, image count, path and notes (Add, Edit Notes,
-Remove). **Compare Models** is not functional yet (placeholder).
+Remove). **Compare Models** is disabled until model comparison runs detections.
 
 ### Shortcuts Tab
 
@@ -1054,8 +1052,8 @@ one process for a whole batch (about 10 ms per 320x240 frame). Optional argument
 
 ## Keyboard Shortcuts
 
-Defaults; all can be changed in the Shortcuts tab. **Help > Keyboard Shortcuts** (`F1`) shows a
-summary.
+Defaults; all can be changed in the Shortcuts tab. **Help > Keyboard Shortcuts** (`F1`) lists
+the keys currently set on the menu actions, plus the canvas keys and mouse gestures.
 
 | Area | Shortcut | Action |
 |------|----------|--------|
