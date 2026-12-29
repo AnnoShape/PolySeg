@@ -249,6 +249,16 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
   EXPECT_EQ(config.GetAnnotationType(), AnnotationType::BoundingBox);
 }
 
+// Labels are saved after every edit; the auto-save group was never read or written (PS-910).
+TEST(ProjectSettingsTabTest, HasNoAutoSaveSettings)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ProjectSettingsTab tab(config, "/tmp/project");
+  EXPECT_EQ(tab.findChild<QWidget*>("auto_save_group_"), nullptr);
+  EXPECT_EQ(tab.findChild<QCheckBox*>("auto_save_checkbox_"), nullptr);
+  EXPECT_EQ(tab.findChild<QSpinBox*>("auto_save_interval_spinbox_"), nullptr);
+}
+
 TEST(AIModelSettingsTabTest, RoundTripKeepsConfig)
 {
   ProjectConfig config = MakeNonDefaultConfig();

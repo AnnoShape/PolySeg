@@ -19,7 +19,6 @@ class ProjectSettingsTab;
  *
  * Manages:
  * - Project name
- * - Auto-save settings
  * - Annotation classes (add/edit/remove/reorder)
  * - Class guidelines (description and example images of the selected class)
  * - Custom folder paths (images, labels)
