@@ -465,6 +465,12 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
     return;
   }
   if (StartPan(ev)) return;
+  if (read_only_)
+  {
+    // Neither this press nor its release may edit, select or draw
+    swallowed_buttons_.setFlag(ev->button(), true);
+    return;
+  }
   const QPointF pos = WidgetToImage(ev->position());
 
   if (annotation_set_ == nullptr) return;
@@ -683,6 +689,11 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     update();
     return;
   }
+  if (read_only_ && !ev->matches(QKeySequence::Copy))
+  {
+    QLabel::keyPressEvent(ev);
+    return;
+  }
   if (drag_segment_id_ != segcore::kInvalidSegmentId)
   {
     // Escape cancels only the drag. Edits change point indices, so the pending drag is dropped
@@ -883,7 +894,7 @@ void PolygonCanvas::DeleteAllPolygons()
 
 bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id)
 {
-  if (annotation_set_ == nullptr)
+  if (annotation_set_ == nullptr || read_only_)
     return false;
   const QSize size = GetOriginalImageSize();
   const std::vector<segcore::Point2D> pts =
@@ -934,9 +945,15 @@ void PolygonCanvas::DeselectAll()
   repaint();
 }
 
+void PolygonCanvas::SetReadOnly(bool read_only)
+{
+  read_only_ = read_only;
+  if (read_only_) ResetDrag();
+}
+
 void PolygonCanvas::DeleteSelectedPolygon()
 {
-  if (annotation_set_ == nullptr) return;
+  if (annotation_set_ == nullptr || read_only_) return;
   DeselectIfHidden();
   auto sel_id = annotation_set_->GetSelectedSegmentId();
   if (sel_id != segcore::kInvalidSegmentId)
@@ -983,7 +1000,7 @@ int PolygonCanvas::GetAnnotationCount() const
 
 void PolygonCanvas::Undo()
 {
-  if (annotation_set_ == nullptr || !annotation_set_->CanUndo()) return;
+  if (annotation_set_ == nullptr || read_only_ || !annotation_set_->CanUndo()) return;
   annotation_set_->Undo();
   DeselectIfHidden();
   emit PolygonsChanged();
@@ -994,7 +1011,7 @@ void PolygonCanvas::Undo()
 
 void PolygonCanvas::Redo()
 {
-  if (annotation_set_ == nullptr || !annotation_set_->CanRedo()) return;
+  if (annotation_set_ == nullptr || read_only_ || !annotation_set_->CanRedo()) return;
   annotation_set_->Redo();
   DeselectIfHidden();
   emit PolygonsChanged();
@@ -1024,7 +1041,7 @@ void PolygonCanvas::CopySelectedPolygon()
 
 void PolygonCanvas::PastePolygon()
 {
-  if (annotation_set_ == nullptr) return;
+  if (annotation_set_ == nullptr || read_only_) return;
   segcore::SegmentId pasted_id = annotation_set_->PasteSegment();
   if (pasted_id == segcore::kInvalidSegmentId) return;
   annotation_set_->SelectSegment(pasted_id);
@@ -1809,7 +1826,7 @@ PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
 
 int PolygonCanvas::ApplyFitProposal(const FitProposal& proposal)
 {
-  if (annotation_set_ == nullptr || proposal.IsEmpty()) return 0;
+  if (annotation_set_ == nullptr || read_only_ || proposal.IsEmpty()) return 0;
   const size_t n = proposal.ids.size();
   if (proposal.before.size() != n || proposal.after.size() != n)
   {

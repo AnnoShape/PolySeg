@@ -989,6 +989,26 @@ TEST_F(AIPluginManagerRunnerTest, RunBatchDetectEmptyResultRemovesMetaAndErrorKe
   EXPECT_TRUE(report.contains("Failed: 1 images")) << report.toStdString();
 }
 
+// PS-905: images that share a label file are left out of the batch and listed in the report
+TEST_F(AIPluginManagerRunnerTest, RunBatchDetectSkipsAndReportsSharedLabelFiles)
+{
+  const QStringList images{"img.png", "x.jpg", "x.png"};
+  manager_.SetImageList(&images);
+  manager_.SetLabelBlockedImages({"x.jpg", "x.png"});
+
+  modals_.Expect({QMessageBox::Yes});
+  manager_.RunBatchDetect();
+  ASSERT_EQ(one_shot_->requests.size(), 1);
+  EXPECT_EQ(one_shot_->requests.first().image_path, image_path_);
+  one_shot_->EmitResult(Detections(kOneDetection));
+
+  const QString report = WaitForBatchReport();
+  EXPECT_TRUE(report.contains("Processed: 1 images")) << report.toStdString();
+  EXPECT_TRUE(report.contains("Skipped (shared label file): 2 images: x.jpg, x.png"))
+      << report.toStdString();
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/x.meta"));
+}
+
 // The one-shot session builds the same command as single image batch detection.
 TEST_F(AIPluginManagerRunnerTest, DefaultOneShotSessionRunsDetectCommand)
 {

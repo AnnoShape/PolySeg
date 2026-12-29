@@ -143,6 +143,48 @@ TEST_F(PolygonCanvasTest, MouseReleaseInDrawingModeCallsAddPoint)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(10, 20));
 }
 
+// PS-905: an image whose labels cannot be saved is shown read-only
+TEST_F(PolygonCanvasTest, ReadOnlyCanvasIgnoresEdits)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  canvas_->SetDrawingMode(0);
+  QPixmap image(200, 200);
+  image.fill(Qt::black);
+  canvas_->setPixmap(image);
+  canvas_->SetReadOnly(true);
+  ASSERT_TRUE(canvas_->IsReadOnly());
+  ON_CALL(mock_, CanUndo()).WillByDefault(testing::Return(true));
+  ON_CALL(mock_, CanRedo()).WillByDefault(testing::Return(true));
+  ON_CALL(mock_, GetSelectedSegmentId()).WillByDefault(testing::Return(segcore::SegmentId{1}));
+
+  EXPECT_CALL(mock_, BeginSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock_, AddPoint(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, AddSegment(testing::_, testing::_)).Times(0);
+  EXPECT_CALL(mock_, CommitSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock_, DeleteSegment(testing::_)).Times(0);
+  EXPECT_CALL(mock_, PasteSegment()).Times(0);
+  EXPECT_CALL(mock_, Undo()).Times(0);
+  EXPECT_CALL(mock_, Redo()).Times(0);
+  QSignalSpy changes(canvas_, &PolygonCanvas::PolygonsChanged);
+
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(10, 20));
+  QTest::mouseClick(canvas_, Qt::RightButton, Qt::NoModifier, QPoint(10, 20));
+  QTest::keyClick(canvas_, Qt::Key_Delete);
+  QTest::keyClick(canvas_, Qt::Key_Z, Qt::ControlModifier);
+  canvas_->Undo();
+  canvas_->Redo();
+  canvas_->PastePolygon();
+  canvas_->DeleteSelectedPolygon();
+  EXPECT_FALSE(canvas_->AddPolygonFromNormalized({{0.1, 0.1}, {0.5, 0.1}, {0.5, 0.5}}, 0));
+  EXPECT_EQ(changes.count(), 0);
+
+  // Editable again once the flag is cleared
+  canvas_->SetReadOnly(false);
+  testing::Mock::VerifyAndClearExpectations(&mock_);
+  EXPECT_CALL(mock_, Undo());
+  canvas_->Undo();
+}
+
 TEST_F(PolygonCanvasTest, MouseReleaseRightButtonCallsCommitSegment)
 {
   canvas_->SetAnnotationSet(&mock_);

@@ -820,3 +820,25 @@ TEST(LabelStoreStemTest, OwnerIsAnotherImageWithTheSameStem)
   EXPECT_TRUE(LabelStore::FindLabelStemOwner("/p/images/x.png", images).isEmpty());
   EXPECT_TRUE(LabelStore::FindLabelStemOwner("b.png", images).isEmpty());
 }
+
+TEST(LabelStoreStemTest, CaseSensitiveFindsOnlyExactStems)
+{
+  const QStringList images{"x.jpg", "X.PNG", "x.png", "b.png", "B.bmp"};
+  EXPECT_EQ(LabelStore::LabelStemKey("X.PNG", Qt::CaseSensitive), "X");
+  const QList<QStringList> groups =
+      LabelStore::FindLabelStemCollisions(images, Qt::CaseSensitive);
+  ASSERT_EQ(groups.size(), 1);
+  EXPECT_EQ(groups[0], (QStringList{"x.jpg", "x.png"}));
+}
+
+// Import Data as Image checks its generated name against every file in images/
+TEST_F(LabelStoreTest, StemOwnerInProjectChecksEveryImageFile)
+{
+  WriteFile("images/metadata_a_4x2.jpg", "x");
+  WriteFile("images/b.tif", "x");
+  EXPECT_EQ(store_.FindLabelStemOwnerInProject("metadata_a_4x2.png"), "metadata_a_4x2.jpg");
+  EXPECT_EQ(store_.FindLabelStemOwnerInProject("B.png"), "b.tif");
+  // Replacing the same file is not a collision
+  EXPECT_TRUE(store_.FindLabelStemOwnerInProject("metadata_a_4x2.jpg").isEmpty());
+  EXPECT_TRUE(store_.FindLabelStemOwnerInProject("metadata_c_4x2.png").isEmpty());
+}

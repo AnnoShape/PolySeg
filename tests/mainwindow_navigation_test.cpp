@@ -853,39 +853,79 @@ TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)
   EXPECT_FALSE(QFile::exists(dir_ + "/images/A.png"));
 }
 
-// A project that already holds such images warns on open, once per change, and never writes
-// the shared label file (PS-905).
+// A project that already holds such images warns on open, once per change, shows the image
+// read-only and never writes the shared label file (PS-905).
 TEST_F(MainWindowNavigationTest, ExistingSharedLabelFileWarnsAndBlocksSave)
 {
   QImage image(20, 10, QImage::Format_RGB32);
   image.fill(Qt::gray);
   ASSERT_TRUE(image.save(dir_ + "/images/a.jpg", "JPG"));
+  const QByteArray meta = "0 0.1 0.1 0.9 0.1 0.9 0.9\n";
+  QFile meta_file(dir_ + "/labels/a.meta");
+  ASSERT_TRUE(meta_file.open(QIODevice::WriteOnly));
+  ASSERT_EQ(meta_file.write(meta), meta.size());
+  meta_file.close();
 
   const QStringList open_boxes = RecordMessageBoxes([&]() { OpenWindow(dir_ + "/Nav.polyseg"); });
   ASSERT_EQ(open_boxes.size(), 1);
   EXPECT_TRUE(open_boxes[0].startsWith("Images Share Label Files:")) << open_boxes[0].toStdString();
-  EXPECT_TRUE(open_boxes[0].contains("a.jpg, a.png")) << open_boxes[0].toStdString();
+  EXPECT_TRUE(open_boxes[0].contains("a.jpg, a.png - labels not saved"))
+      << open_boxes[0].toStdString();
+  EXPECT_TRUE(open_boxes[0].contains("File > Open Project...")) << open_boxes[0].toStdString();
   ASSERT_EQ(window_->ImageList(), (QStringList{"a.jpg", "a.png", "b.png", "c.png"}));
 
   // A rescan with the same groups does not warn again
-  EXPECT_EQ(RecordMessageBoxes([&]() { window_->AddImageFiles({}); }).size(), 1);
+  const QStringList rescan = RecordMessageBoxes([&]() { window_->AddImageFiles({}); });
+  ASSERT_EQ(rescan.size(), 1);
+  EXPECT_TRUE(rescan[0].startsWith("Add Images Complete:")) << rescan[0].toStdString();
 
   ASSERT_EQ(Current(), "a.jpg");
+  EXPECT_TRUE(canvas_->IsReadOnly());
+  EXPECT_EQ(ImageStatus(), "Image 1/4 - Annotated - a.jpg (20x10) [labels not saved: shared "
+                           "name with a.png]");
   const QStringList save_boxes = RecordMessageBoxes([&]() { window_->Save(); });
   ASSERT_EQ(save_boxes.size(), 1);
   EXPECT_TRUE(save_boxes[0].startsWith("Save Failed:")) << save_boxes[0].toStdString();
   EXPECT_TRUE(save_boxes[0].contains("a.jpg shares the label file labels/a.txt with a.png"))
       << save_boxes[0].toStdString();
+  // Approve neither writes the label nor removes the shared .meta
+  EXPECT_TRUE(RecordMessageBoxes([&]() { window_->ApproveCurrentAnnotations(); }).isEmpty());
   EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
+  EXPECT_EQ(ReadFile(dir_ + "/labels/a.meta"), meta);
   Press(Qt::Key_Right);
   ASSERT_EQ(Current(), "a.png");
+  EXPECT_TRUE(canvas_->IsReadOnly());
   EXPECT_EQ(RecordMessageBoxes([&]() { window_->Save(); }).size(), 1);
   EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
 
   // Removing one image of the group lifts the block
   ASSERT_TRUE(QFile::remove(dir_ + "/images/a.jpg"));
   EXPECT_EQ(RecordMessageBoxes([&]() { window_->AddImageFiles({}); }).size(), 1);
+  EXPECT_FALSE(canvas_->IsReadOnly());
   const QStringList saved = RecordMessageBoxes([&]() { window_->Save(); });
   ASSERT_EQ(saved.size(), 1);
   EXPECT_TRUE(saved[0].startsWith("Success:")) << saved[0].toStdString();
+}
+
+// Case-only groups use separate label files on this file system: warned about, still editable.
+TEST_F(MainWindowNavigationTest, CaseOnlySharedNameWarnsButStaysEditable)
+{
+  QImage image(20, 10, QImage::Format_RGB32);
+  image.fill(Qt::gray);
+  ASSERT_TRUE(image.save(dir_ + "/images/B.png", "PNG"));
+  const QStringList listed = QDir(dir_ + "/images").entryList(QDir::Files);
+  if (!listed.contains("B.png") || !listed.contains("b.png"))
+    GTEST_SKIP() << "case-insensitive file system";
+
+  const QStringList boxes = RecordMessageBoxes([&]() { OpenWindow(dir_ + "/Nav.polyseg"); });
+  ASSERT_EQ(boxes.size(), 1);
+  EXPECT_TRUE(boxes[0].contains("B.png, b.png - differ only in case")) << boxes[0].toStdString();
+  window_->LoadImageAtIndex(static_cast<int>(window_->ImageList().indexOf("B.png")));
+  ASSERT_EQ(Current(), "B.png");
+  EXPECT_FALSE(canvas_->IsReadOnly());
+  const QStringList saved = RecordMessageBoxes([&]() { window_->Save(); });
+  ASSERT_EQ(saved.size(), 1);
+  EXPECT_TRUE(saved[0].startsWith("Success:")) << saved[0].toStdString();
+  EXPECT_TRUE(QFile::exists(LabelPath("B")));
+  EXPECT_FALSE(QFile::exists(LabelPath("b")));
 }

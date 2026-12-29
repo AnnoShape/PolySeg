@@ -624,8 +624,8 @@ void MainWindow::AddImageFiles(const QStringList& files)
   QStringList failed;
   // Images that would share a label file with another project image (PS-905)
   QStringList stem_conflicts;
-  QStringList project_images =
-      imageextensions::ListImageFiles(images_dir, project_config_.GetImageExtensions());
+  // Every file, not only the listed extensions (see LabelStore::FindLabelStemOwnerInProject)
+  QStringList project_images = QDir(images_dir).entryList(QDir::Files);
 
   for (const QString& source_path : files)
   {
@@ -1053,7 +1053,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
     last_save_error_ = "The label file is being reloaded from disk.";
     return false;
   }
-  if (label_stem_collision_images_.contains(QFileInfo(current_image_path_).fileName()))
+  if (IsLabelBlocked(current_image_path_))
   {
     // Writing would overwrite the labels of the other image with this image's polygons
     last_save_error_ = LabelStemCollisionSaveError(current_image_path_);
@@ -1271,6 +1271,7 @@ void MainWindow::LoadImageAtIndex(int index)
   label_edits_unsaved_ = false;
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
+  ui->label->SetReadOnly(IsLabelBlocked(imagePath));
 
   ui->label->update();
   UpdateWindowTitle();
@@ -1814,25 +1815,43 @@ void MainWindow::ScanProjectImages()
 
 void MainWindow::UpdateLabelStemCollisions()
 {
-  const QList<QStringList> groups = LabelStore::FindLabelStemCollisions(image_list_);
-  label_stem_collision_images_.clear();
-  for (const QStringList& group : groups)
+  // Only exact stems share a file here; case-only groups are warned about but stay editable
+  label_blocked_images_.clear();
+  for (const QStringList& group :
+       LabelStore::FindLabelStemCollisions(image_list_, Qt::CaseSensitive))
   {
-    for (const QString& image : group) label_stem_collision_images_.insert(image);
+    for (const QString& image : group) label_blocked_images_.insert(image);
   }
+  ai_plugin_manager_->SetLabelBlockedImages(label_blocked_images_);
+  ui->label->SetReadOnly(IsLabelBlocked(current_image_path_));
+
   // Warn once per change, not on every rescan of the same project state
+  const QList<QStringList> groups = LabelStore::FindLabelStemCollisions(image_list_);
   if (groups == warned_label_stem_collisions_) return;
   warned_label_stem_collisions_ = groups;
   if (groups.isEmpty()) return;
 
   QStringList lines;
-  for (const QStringList& group : groups) lines << group.join(", ");
-  spdlog::warn("Images sharing a label file: {}", lines.join("; ").toStdString());
-  QMessageBox::warning(this, "Images Share Label Files",
-                       "These images differ only in extension or case and would share one label "
-                       "file:\n\n" + lines.join("\n") +
-                           "\n\nLabels of these images are not saved. Rename or remove all "
-                           "but one image of each group in images/ and rescan the project.");
+  for (const QStringList& group : groups)
+  {
+    lines << group.join(", ") + (IsLabelBlocked(group.first())
+                                     ? " - labels not saved"
+                                     : " - differ only in case: editable here, but they share "
+                                       "one label file on Windows and macOS");
+  }
+  spdlog::warn("Images sharing a label file name: {}", lines.join("; ").toStdString());
+  QMessageBox::warning(
+      this, "Images Share Label Files",
+      "These images differ only in extension or case and map to the same label file name:\n\n" +
+          lines.join("\n") +
+          "\n\nImages whose labels are not saved are shown read-only. Rename or remove all but "
+          "one image of each group in images/, then close this window and open the project "
+          "again (File > Open Project...) to rescan it.");
+}
+
+bool MainWindow::IsLabelBlocked(const QString& image) const
+{
+  return !image.isEmpty() && label_blocked_images_.contains(QFileInfo(image).fileName());
 }
 
 QString MainWindow::LabelStemCollisionSaveError(const QString& image) const
@@ -1974,6 +1993,12 @@ void MainWindow::RemoveCurrentImageFromProject()
 
 void MainWindow::RunAutoDetect()
 {
+  if (IsLabelBlocked(current_image_path_))
+  {
+    statusBar()->showMessage(LabelStemCollisionSaveError(current_image_path_),
+                             kSaveErrorTimeoutMs);
+    return;
+  }
   ai_plugin_manager_->RunAutoDetect(current_image_path_);
 }
 
@@ -2163,6 +2188,13 @@ void MainWindow::RejectCurrentAnnotations()
   if (current_image_path_.isEmpty())
   {
     QMessageBox::warning(this, "No Image", "Please load an image first.");
+    return;
+  }
+
+  if (IsLabelBlocked(current_image_path_))
+  {
+    statusBar()->showMessage(LabelStemCollisionSaveError(current_image_path_),
+                             kSaveErrorTimeoutMs);
     return;
   }
 
@@ -2714,13 +2746,20 @@ void MainWindow::UpdateStatusBar()
             ? QString(" (%1 unreadable label line(s))").arg(unreadable_label_lines_)
             : QString();
     QPixmap pixmap = ui->label->GetPixmap();
-    status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)")
+    QString blocked;
+    if (IsLabelBlocked(img_name))
+    {
+      blocked = QString(" [labels not saved: shared name with %1]")
+                    .arg(LabelStore::FindLabelStemOwner(img_name, image_list_));
+    }
+    status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)%7")
                                 .arg(current_image_index_ + 1)
                                 .arg(image_list_.size())
                                 .arg(annotated + unreadable)
                                 .arg(img_name)
                                 .arg(pixmap.width())
-                                .arg(pixmap.height()));
+                                .arg(pixmap.height())
+                                .arg(blocked));
   }
   else
   {
