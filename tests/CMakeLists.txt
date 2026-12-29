@@ -107,6 +107,7 @@ add_test(NAME labelstore_unit_tests COMMAND labelstore_tests)
 # Atomic write helper: QtCore only.
 add_executable(atomicfile_tests
     atomicfile_test.cpp
+    filestamp_test.cpp
 )
 
 target_link_libraries(atomicfile_tests PRIVATE gtest_main atomicfile)
@@ -327,6 +328,7 @@ add_executable(mainwindow_tests
     mainwindow_test.cpp
     mainwindow_navigation_test.cpp
     mainwindow_review_test.cpp
+    mainwindow_external_change_test.cpp
 )
 
 target_link_libraries(mainwindow_tests PRIVATE

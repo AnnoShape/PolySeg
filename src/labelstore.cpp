@@ -6,6 +6,7 @@
 #include <QTextStream>
 
 #include "atomicfile.h"
+#include "filestamp.h"
 
 namespace
 {
@@ -99,13 +100,7 @@ std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(
 
 QString LabelStore::NextBackupPath(const QString& image) const
 {
-  const QString source = LabelPath(image);
-  QString target = source + ".bak";
-  for (int i = 1; QFile::exists(target); ++i)
-  {
-    target = QString("%1.bak.%2").arg(source).arg(i);
-  }
-  return target;
+  return ::NextBackupPath(LabelPath(image));
 }
 
 QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
@@ -119,6 +114,23 @@ QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
       *error = QString("Cannot back up %1: %2").arg(source, file.errorString());
     return {};
   }
+  return target;
+}
+
+QString LabelStore::BackupLabelText(const QString& image, const std::string& text,
+                                    QString* error) const
+{
+  const QString labels_dir = LabelsDirectory();
+  if (!QDir().mkpath(labels_dir))
+  {
+    if (error != nullptr)
+      *error = QString("Cannot create labels directory %1").arg(labels_dir);
+    return {};
+  }
+  const QString target = NextBackupPath(image);
+  if (!atomicfile::WriteFile(target, QByteArray::fromStdString(text), atomicfile::Mode::kText,
+                             error))
+    return {};
   return target;
 }
 

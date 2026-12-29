@@ -258,6 +258,25 @@ TEST_F(LabelStoreTest, BackupOfMissingLabelFails)
   EXPECT_FALSE(error.isEmpty());
 }
 
+TEST_F(LabelStoreTest, BackupLabelTextKeepsLabelFileAndOlderBackups)
+{
+  WriteFile("labels/img.txt", "disk\n");
+  WriteFile("labels/img.txt.bak", "older\n");
+  QString error;
+  EXPECT_EQ(store_.BackupLabelText("img.png", "mine\n", &error),
+            project_ + "/labels/img.txt.bak.1");
+  EXPECT_EQ(ReadFile("labels/img.txt.bak.1"), "mine\n");
+  EXPECT_EQ(ReadFile("labels/img.txt.bak"), "older\n");
+  EXPECT_EQ(ReadFile("labels/img.txt"), "disk\n");
+}
+
+TEST_F(LabelStoreTest, BackupLabelTextCreatesLabelsDirectory)
+{
+  EXPECT_EQ(store_.BackupLabelText("img.png", ""), project_ + "/labels/img.txt.bak");
+  EXPECT_TRUE(QFile::exists(project_ + "/labels/img.txt.bak"));
+  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.txt"));
+}
+
 TEST_F(LabelStoreTest, WriteCreatesLabelsDirectory)
 {
   ASSERT_FALSE(QDir(project_ + "/labels").exists());

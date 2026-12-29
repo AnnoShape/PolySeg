@@ -306,10 +306,13 @@ configure_file(src/polyseg_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/po
 add_library(polyseg_version INTERFACE)
 target_include_directories(polyseg_version INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
-# Atomic (QSaveFile based) writes of user data files; QtCore only
+# Atomic (QSaveFile based) writes of user data files, file stamps and backup
+# names for external change detection; QtCore only
 add_library(atomicfile STATIC
     src/atomicfile.cpp
     src/atomicfile.h
+    src/filestamp.cpp
+    src/filestamp.h
 )
 
 target_include_directories(atomicfile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
