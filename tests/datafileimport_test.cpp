@@ -276,6 +276,58 @@ TEST_F(DataFileImportTest, FailedImageSaveRemovesTheNewTemperatureCopy)
   EXPECT_FALSE(QFileInfo::exists(Path("project/thermal/a.txt")));
 }
 
+TEST_F(DataFileImportTest, FailedImageSaveKeepsTheReplacedTemperatureCopy)
+{
+  const QByteArray old_copy = "3 2\n0 0 0\n0 0 0\n";
+  WriteSource("project/thermal/a.txt", old_copy);
+  WriteSource("project/images", "not a folder");
+  Options options = ProjectOptions();
+  options.replace_existing = true;
+  Batch batch(options);
+  const auto result = batch.Import(WriteSource("src/a.txt", kFrame));
+
+  EXPECT_EQ(result.status, Status::kFailed);
+  EXPECT_EQ(ReadFile(Path("project/thermal/a.txt")), old_copy);
+  // No staged copy is left behind
+  EXPECT_EQ(QDir(Path("project/thermal")).entryList(QDir::Files | QDir::Hidden),
+            QStringList{"a.txt"});
+}
+
+TEST_F(DataFileImportTest, ReplaceOverwritesADifferentTemperatureCopy)
+{
+  WriteSource("project/thermal/a.txt", "3 2\n0 0 0\n0 0 0\n");
+  Options options = ProjectOptions();
+  options.replace_existing = true;
+  Batch batch(options);
+  const auto result = batch.Import(WriteSource("src/a.txt", kFrame));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(ReadFile(Path("project/thermal/a.txt")), kFrame);
+  EXPECT_EQ(QDir(Path("project/thermal")).entryList(QDir::Files | QDir::Hidden),
+            QStringList{"a.txt"});
+  EXPECT_TRUE(result.note.isEmpty());
+}
+
+TEST_F(DataFileImportTest, CopyOffReportsAStaleTemperatureCopy)
+{
+  const QByteArray stale = "3 2\n0 0 0\n0 0 0\n";
+  WriteSource("project/thermal/a.txt", stale);
+  Options options = ProjectOptions();
+  options.thermal_dir.clear();
+  Batch batch(options);
+  const auto a = batch.Import(WriteSource("src/a.txt", kFrame));
+  const auto b = batch.Import(WriteSource("src/b.txt", kFrame));
+
+  ASSERT_EQ(a.status, Status::kImported) << a.reason.toStdString();
+  ASSERT_EQ(b.status, Status::kImported) << b.reason.toStdString();
+  EXPECT_EQ(a.note, "existing thermal/a.txt kept; it may not match this import");
+  EXPECT_TRUE(b.note.isEmpty());
+  EXPECT_EQ(ReadFile(Path("project/thermal/a.txt")), stale);
+  EXPECT_TRUE(batch.Summary(0).contains("With notes (see details): 1"));
+  EXPECT_EQ(batch.Details(),
+            "Notes:\n  a.txt: existing thermal/a.txt kept; it may not match this import\n");
+}
+
 TEST_F(DataFileImportTest, InvalidDataIsReportedWithTheReason)
 {
   Batch batch(ProjectOptions());

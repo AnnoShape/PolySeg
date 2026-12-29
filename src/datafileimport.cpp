@@ -3,7 +3,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QTemporaryFile>
 
+#include <filesystem>
+#include <memory>
+#include <system_error>
 #include <utility>
 
 #include "atomicfile.h"
@@ -32,14 +36,62 @@ QString FileName(const QString& path)
   return QFileInfo(path).fileName();
 }
 
+// Temperature file that edge assist would pick up from <project>/thermal for the image of
+// `source_path` (any of the extensions it searches), or an empty string.
+QString ExistingTemperatureCopy(const QString& images_dir, const QString& source_path)
+{
+  const QDir thermal(QDir(images_dir).filePath(QString("../%1").arg(kImportedTemperatureDir)));
+  const QString base = ImportedSourceBase(source_path);
+  for (const char* ext : {"txt", "TXT", "asc", "ASC"})
+  {
+    const QString path = QDir::cleanPath(thermal.filePath(base + "." + ext));
+    if (QFileInfo::exists(path))
+      return path;
+  }
+  return QString();
+}
+
+// Writes `data` to a hidden temporary file next to `target`. The caller renames it over the
+// target once the image is saved, so a failed import never changes an existing copy.
+std::unique_ptr<QTemporaryFile> StageCopy(const QString& target, const QByteArray& data,
+                                          QString* error)
+{
+  const QFileInfo info(target);
+  auto file = std::make_unique<QTemporaryFile>(
+      info.absoluteDir().filePath(QString(".%1.XXXXXX").arg(info.fileName())));
+  if (!file->open() || file->write(data) != data.size() || !file->flush())
+  {
+    *error = QString("cannot write a temporary copy of %1: %2").arg(target, file->errorString());
+    return nullptr;
+  }
+  file->close();
+  return file;
+}
+
+// Moves the staged copy over `target`, replacing an existing file in one step (QFile::rename
+// refuses to overwrite).
+bool CommitCopy(QTemporaryFile* staged, const QString& target, QString* error)
+{
+  std::error_code ec;
+  std::filesystem::rename(std::filesystem::path(staged->fileName().toStdWString()),
+                          std::filesystem::path(target.toStdWString()), ec);
+  if (ec)
+  {
+    *error = QString::fromStdString(ec.message());
+    return false;
+  }
+  staged->setAutoRemove(false);
+  return true;
+}
+
 }  // namespace
 
 bool ApplyProjectCrop(const QImage& image, const CropConfig& crop, QImage* out, QString* error)
 {
   const int width = crop.width > 0 ? crop.width : image.width() - crop.x;
   const int height = crop.height > 0 ? crop.height : image.height() - crop.y;
-  if (crop.x < 0 || crop.y < 0 || width <= 0 || height <= 0 ||
-      crop.x + width > image.width() || crop.y + height > image.height())
+  if (crop.x < 0 || crop.y < 0 || width <= 0 || height <= 0 || crop.x + width > image.width() ||
+      crop.y + height > image.height())
   {
     *error = QString("project crop (x %1, y %2, %3 x %4) does not fit the %5 x %6 image")
                  .arg(crop.x)
@@ -127,7 +179,8 @@ int Batch::Count(Status status) const
   int count = 0;
   for (const auto& result : results_)
   {
-    if (result.status == status) ++count;
+    if (result.status == status)
+      ++count;
   }
   return count;
 }
@@ -141,6 +194,16 @@ QString Batch::Summary(int not_processed) const
   if (not_processed > 0)
   {
     text += QString("Not processed (cancelled): %1\n").arg(not_processed);
+  }
+  int notes = 0;
+  for (const auto& result : results_)
+  {
+    if (result.status == Status::kImported && !result.note.isEmpty())
+      ++notes;
+  }
+  if (notes > 0)
+  {
+    text += QString("With notes (see details): %1\n").arg(notes);
   }
   return text;
 }
@@ -161,9 +224,20 @@ QString Batch::Details() const
     if (!lines.isEmpty())
     {
       text += QString(text.isEmpty() ? "" : "\n") +
-              (status == Status::kSkipped ? "Skipped:\n" : "Failed:\n") + lines.join('\n') +
-              '\n';
+              (status == Status::kSkipped ? "Skipped:\n" : "Failed:\n") + lines.join('\n') + '\n';
     }
+  }
+  QStringList notes;
+  for (const auto& result : results_)
+  {
+    if (result.status == Status::kImported && !result.note.isEmpty())
+    {
+      notes << QString("  %1: %2").arg(FileName(result.source_path), result.note);
+    }
+  }
+  if (!notes.isEmpty())
+  {
+    text += QString(text.isEmpty() ? "" : "\n") + "Notes:\n" + notes.join('\n') + '\n';
   }
   return text;
 }
@@ -200,9 +274,9 @@ FileResult Batch::ImportOne(const QString& source_path)
 
   if (written_by_.contains(result.image_path))
   {
-    result.reason = QString("same image name as %1 (%2)")
-                        .arg(FileName(written_by_.value(result.image_path)),
-                             FileName(result.image_path));
+    result.reason =
+        QString("same image name as %1 (%2)")
+            .arg(FileName(written_by_.value(result.image_path)), FileName(result.image_path));
     return result;
   }
   if (QFileInfo::exists(result.image_path) && !options_.replace_existing)
@@ -213,16 +287,16 @@ FileResult Batch::ImportOne(const QString& source_path)
   }
 
   QString temperature_path;
-  bool temperature_created = false;
+  std::unique_ptr<QTemporaryFile> staged_copy;  // renamed over temperature_path after the PNG
   if (!options_.thermal_dir.isEmpty())
   {
     temperature_path =
         QDir(options_.thermal_dir).filePath(ImportedTemperatureFileName(source_path));
     if (written_by_.contains(temperature_path))
     {
-      result.reason = QString("same temperature file name as %1 (%2)")
-                          .arg(FileName(written_by_.value(temperature_path)),
-                               FileName(temperature_path));
+      result.reason =
+          QString("same temperature file name as %1 (%2)")
+              .arg(FileName(written_by_.value(temperature_path)), FileName(temperature_path));
       return result;
     }
     QByteArray source_text;
@@ -246,17 +320,23 @@ FileResult Batch::ImportOne(const QString& source_path)
                             .arg(kImportedTemperatureDir, FileName(temperature_path));
         return result;
       }
-      if (!QDir().mkpath(options_.thermal_dir) ||
-          !atomicfile::WriteFile(temperature_path, copy_text, atomicfile::Mode::kBinary,
-                                 &result.reason))
+      if (!QDir().mkpath(options_.thermal_dir))
       {
-        if (result.reason.isEmpty())
-        {
-          result.reason = QString("cannot create %1").arg(options_.thermal_dir);
-        }
+        result.reason = QString("cannot create %1").arg(options_.thermal_dir);
         return result;
       }
-      temperature_created = !exists;
+      staged_copy = StageCopy(temperature_path, copy_text, &result.reason);
+      if (!staged_copy)
+        return result;
+    }
+  }
+  else
+  {
+    const QString stale = ExistingTemperatureCopy(options_.images_dir, source_path);
+    if (!stale.isEmpty())
+    {
+      result.note = QString("existing %1/%2 kept; it may not match this import")
+                        .arg(kImportedTemperatureDir, FileName(stale));
     }
   }
 
@@ -264,12 +344,16 @@ FileResult Batch::ImportOne(const QString& source_path)
   if (!QDir().mkpath(options_.images_dir) ||
       !SaveImageAtomically(image, result.image_path, &save_error))
   {
-    result.reason = save_error.isEmpty() ? QString("cannot create %1").arg(options_.images_dir)
-                                         : save_error;
-    if (temperature_created)
-    {
-      QFile::remove(temperature_path);  // do not leave a copy without its image
-    }
+    // The staged copy is removed with its QTemporaryFile; an existing copy stays untouched.
+    result.reason =
+        save_error.isEmpty() ? QString("cannot create %1").arg(options_.images_dir) : save_error;
+    return result;
+  }
+  QString commit_error;
+  if (staged_copy && !CommitCopy(staged_copy.get(), temperature_path, &commit_error))
+  {
+    result.reason =
+        QString("image saved, but %1 could not be written: %2").arg(temperature_path, commit_error);
     return result;
   }
 

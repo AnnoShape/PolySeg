@@ -18,9 +18,9 @@ namespace datafileimport
 struct Options
 {
   MetadataImporter::ImportSettings settings{};
-  QString images_dir;   // receives metadata_<base>_<W>x<H>.png
-  QString thermal_dir;  // receives the temperature copy; empty = do not copy the source
-  CropConfig project_crop;         // applied after rendering when enabled
+  QString images_dir;             // receives metadata_<base>_<W>x<H>.png
+  QString thermal_dir;            // receives the temperature copy; empty = do not copy the source
+  CropConfig project_crop;        // applied after rendering when enabled
   bool replace_existing = false;  // false: an image already in images_dir is skipped
 };
 
@@ -38,6 +38,7 @@ struct FileResult
   QString image_path;        // the PNG (also set when skipped because it already exists)
   QString temperature_path;  // the copy of the source, empty when not copied
   QString reason;            // why the file was skipped or failed
+  QString note;              // warning for an imported file (e.g. a stale temperature copy)
   QImage image;              // the saved image (null unless imported; not kept in Results())
 };
 
@@ -77,7 +78,8 @@ class Batch
   // Counts for the final message box. `not_processed` is the number of files left when the
   // user cancelled.
   QString Summary(int not_processed) const;
-  // One line per skipped or failed file with the reason (empty when all were imported).
+  // One line per skipped or failed file with the reason and one per imported file with a note
+  // (empty when all were imported without notes).
   QString Details() const;
 
  private:
