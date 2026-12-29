@@ -35,6 +35,7 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   QMap<QString, QString> defaults;
   defaults["New Project"] = "Ctrl+N";
   defaults["Open Project"] = "Ctrl+O";
+  defaults["Refresh Project"] = "F5";
   defaults["Save"] = "Ctrl+S";
   defaults["Undo"] = "Ctrl+Z";
   defaults["Redo"] = "Ctrl+Y";

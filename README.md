@@ -414,6 +414,15 @@ Keys of the project file that this version does not know (written by a newer Pol
 tool) are kept when the project is saved. A project whose `version` has a newer major number
 opens only after a warning, and its version is written back unchanged.
 
+The project folder is plain files, so other programs (sync or backup tools, git, scripts) may
+change it while PolySeg is open. Before PolySeg writes the label file of the shown image or the
+project file, it checks that the file on disk is still the one it loaded or last wrote. If not, it
+asks: for a label file **Reload from Disk** or **Keep Mine**, for the project file **Overwrite** or
+**Cancel**. The version that is not kept is copied next to the file as `<file>.bak` (or `.bak.1`,
+`.bak.2`, ...); nothing is overwritten silently. **File → Refresh Project** (F5, configurable)
+saves pending edits of the shown image, then re-reads the project file, rescans `images/` and
+reloads the shown image's labels; an image removed on disk leaves the list.
+
 ---
 
 ## Usage Guide
