@@ -2419,6 +2419,16 @@ void MainWindow::UpdateStatusBar()
   if (polygon_count > 0)
   {
     left_text += QString("%1 polygon%2").arg(polygon_count).arg(polygon_count == 1 ? "" : "s");
+    // Polygons whose class id no class has (PS-901): drawn in the fallback color, so say why
+    QMap<int, int> class_counts;
+    if (const auto* set = ui->label->GetAnnotationSet(); set != nullptr)
+    {
+      for (const segcore::Segment& seg : set->GetSegments())
+        class_counts[seg.class_id]++;
+    }
+    const QString unknown = UnknownClassSummary(project_config_.GetClasses(), class_counts);
+    if (!unknown.isEmpty())
+      left_text += " (" + unknown + ")";
   }
   else
   {
@@ -2598,6 +2608,20 @@ QString MainWindow::GetProjectStatistics() const
                 .arg(image_count);
   }
   
+  // Ids in label files that no class has (PS-901), e.g. left by a class removed in an older
+  // version: listed so that their polygons are not silently missing from the counts.
+  const QList<int> unknown_ids = UnknownClassIds(classes, class_polygon_counts);
+  for (const int class_id : unknown_ids)
+  {
+    const int polygon_count = class_polygon_counts.value(class_id, 0);
+    total_polygons += polygon_count;
+    html += QString("<tr><td align='center'>-</td><td><i>%1</i></td><td align='center'>-</td>"
+                    "<td align='center'>%2</td><td align='center'>%3</td></tr>")
+                .arg(UnknownClassName(class_id))
+                .arg(polygon_count)
+                .arg(class_image_counts.value(class_id).size());
+  }
+
   html += QString("<tr style='background-color: #e8e8e8; font-weight: bold;'>"
                   "<td colspan='3' align='right'>Total:</td><td align='center'>%1</td><td align='center'>%2</td></tr>")
               .arg(total_polygons)
@@ -2620,6 +2644,13 @@ QString MainWindow::GetProjectStatistics() const
   if (classes.isEmpty())
   {
     html += "<tr><td>⚠️</td><td><font color='red'>No classes defined</font></td></tr>";
+  }
+
+  if (!unknown_ids.isEmpty())
+  {
+    html += QString("<tr><td>⚠️</td><td><font color='red'>Polygons with a class id that no "
+                    "class has: %1</font></td></tr>")
+                .arg(UnknownClassSummary(classes, class_polygon_counts).toHtmlEscaped());
   }
 
   if (unlabeled_images == 0 && !classes.isEmpty())

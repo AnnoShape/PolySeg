@@ -112,3 +112,32 @@ int DetectionClassId(const QJsonValue& value)
   }
   return -1;
 }
+
+QString UnknownClassName(int class_id)
+{
+  return QString("unknown class %1").arg(class_id);
+}
+
+QList<int> UnknownClassIds(const QVector<ProjectClass>& classes,
+                           const QMap<int, int>& polygon_counts)
+{
+  QList<int> unknown;
+  for (auto it = polygon_counts.cbegin(); it != polygon_counts.cend(); ++it)
+  {
+    if (FindClassById(classes, it.key()) == nullptr)
+      unknown.append(it.key());
+  }
+  return unknown;  // QMap keys are already sorted
+}
+
+QString UnknownClassSummary(const QVector<ProjectClass>& classes,
+                            const QMap<int, int>& polygon_counts)
+{
+  QStringList parts;
+  for (const int class_id : UnknownClassIds(classes, polygon_counts))
+  {
+    parts.append(
+        QString("%1 x %2").arg(polygon_counts.value(class_id)).arg(UnknownClassName(class_id)));
+  }
+  return parts.join(", ");
+}
