@@ -21,6 +21,19 @@ bool RenameFile(const QString& source, const QString& target, QString* error)
   return false;
 }
 
+// True when another image in <project>/images uses the label path of `image_file`.
+bool LabelPathIsShared(const LabelStore& labels, const QString& image_file)
+{
+  const QString name = QFileInfo(image_file).fileName();
+  const QString label_path = labels.LabelPath(name);
+  const QStringList entries = QDir(labels.ProjectDirectory() + "/images").entryList(QDir::Files);
+  for (const QString& entry : entries)
+  {
+    if (entry != name && labels.LabelPath(entry) == label_path) return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 QStringList RelatedFiles(const LabelStore& labels, const QString& image_file)
@@ -28,6 +41,8 @@ QStringList RelatedFiles(const LabelStore& labels, const QString& image_file)
   QStringList files;
   const QString image_path = labels.ImagePath(QFileInfo(image_file).fileName());
   if (QFile::exists(image_path)) files.append(image_path);
+  // A shared label belongs to the image that stays as well.
+  if (LabelPathIsShared(labels, image_file)) return files;
   files.append(labels.ExistingLabelFiles(image_file));
 
   const QString label_path = labels.LabelPath(image_file);

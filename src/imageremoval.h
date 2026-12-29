@@ -28,6 +28,8 @@ inline constexpr char kTrashDirectory[] = ".trash";
 // label backups, .meta) and the temperature statistics CSVs kept next to the
 // label (EdgeAssist::StatsCsvPathForLabel() and ManualStatsCsvPath()).
 // Temperature matrices are source data that may be shared, so they stay.
+// Label files that another project image maps to as well (same label stem,
+// e.g. x.png and x.jpg) also stay: they hold that image's annotations too.
 QStringList RelatedFiles(const LabelStore& labels, const QString& image_file);
 
 // <project>/.trash/<yyyyMMdd-HHmmss-zzz> for `now`, with "-2", "-3", ...

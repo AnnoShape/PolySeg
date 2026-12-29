@@ -192,3 +192,22 @@ TEST(ImageRemovalIndexTest, IndexAfterRemoval)
   // No image was shown.
   EXPECT_EQ(imageremoval::IndexAfterRemoval(-1, 3), 0);
 }
+
+TEST_F(ImageRemovalTest, LabelFilesSharedWithAnotherImageStay)
+{
+  // a.jpg maps to labels/a.txt too (label stem collision): its annotations stay.
+  WriteFile("images/a.jpg", "image a jpg");
+  WriteFile("labels/a.meta", "meta a");
+
+  EXPECT_EQ(imageremoval::RelatedFiles(labels_, "a.png"),
+            QStringList{project_ + "/images/a.png"});
+  const imageremoval::RemovalResult result =
+      imageremoval::MoveImageToTrash(labels_, "a.png", kNow, &config_);
+
+  ASSERT_TRUE(result.ok) << result.error.toStdString();
+  EXPECT_EQ(result.moved_files, QStringList{"images/a.png"});
+  EXPECT_FALSE(Exists("images/a.png"));
+  EXPECT_TRUE(Exists("images/a.jpg"));
+  EXPECT_EQ(ReadFile("labels/a.txt"), "0 0.1 0.1 0.2 0.2 0.3 0.3\n");
+  EXPECT_EQ(ReadFile("labels/a.meta"), "meta a");
+}
