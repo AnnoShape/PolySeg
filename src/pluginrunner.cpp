@@ -14,7 +14,6 @@ PluginRunResult QProcessPluginRunner::Run(const PluginRunRequest& request)
   PluginRunResult result;
 
   QProcess process;
-  process.setProcessChannelMode(QProcess::MergedChannels);
   if (!request.working_directory.isEmpty())
   {
     process.setWorkingDirectory(request.working_directory);
@@ -41,7 +40,8 @@ PluginRunResult QProcessPluginRunner::Run(const PluginRunRequest& request)
     return result;
   }
 
-  result.output = process.readAll();
+  result.output = process.readAllStandardOutput();
+  result.standard_error = process.readAllStandardError();
   result.exit_code = process.exitCode();
   result.exit_status = process.exitStatus();
   return result;

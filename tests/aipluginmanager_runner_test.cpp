@@ -62,11 +62,13 @@ QJsonArray Detections(const char* output)
 }
 
 PluginRunResult Finished(const QByteArray& output, int exit_code = 0,
-                         QProcess::ExitStatus exit_status = QProcess::NormalExit)
+                         QProcess::ExitStatus exit_status = QProcess::NormalExit,
+                         const QByteArray& standard_error = QByteArray())
 {
   PluginRunResult result;
   result.started = true;
   result.output = output;
+  result.standard_error = standard_error;
   result.exit_code = exit_code;
   result.exit_status = exit_status;
   return result;
@@ -470,6 +472,36 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsNonZeroExitWithOutput)
   EXPECT_TRUE(modals_.texts.first().contains("Traceback: model not found"));
 }
 
+// The plugin's error object is shown, not the exit code, with the end of stderr.
+TEST_F(AIPluginManagerRunnerTest, AutoDetectNonZeroExitShowsPluginErrorAndStderrTail)
+{
+  AttachCanvas();
+  runner_->result = Finished(R"({"status": "error", "message": "Model not found: m.pt"})", 1,
+                             QProcess::NormalExit, "Traceback (most recent call last)\n");
+
+  modals_.Expect();
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(modals_.titles, QStringList{"Plugin Error"});
+  const QString text = modals_.texts.first();
+  EXPECT_TRUE(text.startsWith("Model not found: m.pt")) << text.toStdString();
+  EXPECT_TRUE(text.contains("stderr (last lines):\nTraceback")) << text.toStdString();
+  EXPECT_FALSE(text.contains("error code")) << text.toStdString();
+}
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectShowsPluginErrorWithExitZero)
+{
+  AttachCanvas();
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+
+  modals_.Expect();
+  AutoDetect(R"({"success": false, "error": "Weights not found: unet.pth"})");
+
+  EXPECT_EQ(done.count(), 0);
+  ASSERT_EQ(modals_.titles, QStringList{"Plugin Error"});
+  EXPECT_EQ(modals_.texts.first(), "Weights not found: unet.pth");
+}
+
 // A crash is an error whatever the exit code (it is not meaningful then) and
 // however valid the output looks.
 TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsCrash)
@@ -486,6 +518,25 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsCrash)
 }
 
 // --- Output parsing, single image ---------------------------------------------
+
+// Only stdout is parsed: warnings on stderr (braces included) and text after the JSON object
+// on stdout do not break the result.
+TEST_F(AIPluginManagerRunnerTest, AutoDetectParsesStdoutWithWarningsOnStderrAndTrailingText)
+{
+  AttachCanvas();
+  QSignalSpy done(&manager_, &AIPluginManager::DetectionComplete);
+  runner_->result =
+      Finished(QByteArray(kOneDetection) + "\nDone in 0.3 s {gpu: 0}\n", 0, QProcess::NormalExit,
+               "UserWarning: {\"detections\" is deprecated\n{\"status\": \"error\"}\n");
+
+  modals_.Expect();
+  manager_.RunAutoDetect(image_path_);
+
+  ASSERT_EQ(done.count(), 1);
+  EXPECT_EQ(done.first().first().toInt(), 1);
+  ASSERT_EQ(modals_.titles, QStringList{"Detection Complete"});
+  EXPECT_EQ(annotations_.GetSegments().size(), 1u);
+}
 
 TEST_F(AIPluginManagerRunnerTest, AutoDetectAddsPolygonAfterLogLines)
 {
@@ -637,8 +688,8 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsInvalidOutput)
       {R"({"detections": [)", "valid JSON"},
       {R"(log line {"detections": )", "valid JSON"},
       {R"([{"class": "leg"}])", "valid JSON"},
-      {R"({"success": true})", "missing 'detections'"},
-      {R"({"detections": {"class": "leg"}})", "missing 'detections'"},
+      {R"({"success": true})", "no detections array"},
+      {R"({"detections": {"class": "leg"}})", "no detections array"},
   };
   for (const auto& c : cases)
   {
@@ -648,7 +699,7 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsInvalidOutput)
     AutoDetect(c.output);
 
     EXPECT_EQ(done.count(), 0);
-    ASSERT_EQ(modals_.titles, QStringList{"Parse Error"});
+    ASSERT_EQ(modals_.titles, QStringList{"Plugin Error"});
     EXPECT_TRUE(modals_.texts.first().contains(c.message)) << modals_.texts.first().toStdString();
   }
   EXPECT_TRUE(annotations_.GetSegments().empty());

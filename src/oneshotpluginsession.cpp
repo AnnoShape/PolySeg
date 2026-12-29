@@ -4,14 +4,18 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QStringList>
+
+#include "logger.h"
 
 namespace
 {
 
 // Upper bound for reaping killed plugins in the destructor.
 constexpr int kKillWaitMs = 5000;
-// Characters of plugin output quoted in an exit code error.
-constexpr int kOutputTailChars = 500;
+// Limits of the plugin output quoted in an error message.
+constexpr int kTailLines = 20;
+constexpr int kTailChars = 2000;
 
 // True for an object that looks like detect output rather than a log message in JSON.
 bool IsOutputObject(const QJsonObject& object)
@@ -19,7 +23,7 @@ bool IsOutputObject(const QJsonObject& object)
   return object.contains("detections") || object.contains("success") || object.contains("status");
 }
 
-// The JSON object in merged plugin stdout and stderr: the whole output, or else the first
+// The JSON object in plugin stdout: the whole output, or else the first
 // object in it that looks like detect output (log lines before or after it, also with braces,
 // are skipped), or else the first object at all. False when there is none or the whole output is
 // JSON but not an object.
@@ -66,11 +70,22 @@ bool FindOutputObject(const QByteArray& output, QJsonObject* found_object)
   return found;
 }
 
-}  // namespace
+// The last `kTailLines` lines and `kTailChars` characters of `bytes`.
+QString Tail(const QByteArray& bytes)
+{
+  QStringList lines = QString::fromUtf8(bytes).trimmed().split('\n');
+  if (lines.size() > kTailLines)
+  {
+    lines = lines.mid(lines.size() - kTailLines);
+  }
+  return lines.join('\n').right(kTailChars);
+}
 
-PluginServeResult ParseOneShotOutput(const QByteArray& output)
+// ParseOneShotOutput; `plugin_error` tells whether the plugin reported the error itself.
+PluginServeResult ParseOutput(const QByteArray& output, bool* plugin_error)
 {
   PluginServeResult result;
+  *plugin_error = false;
   QJsonObject root;
   if (!FindOutputObject(output, &root))
   {
@@ -80,6 +95,7 @@ PluginServeResult ParseOneShotOutput(const QByteArray& output)
   if ((root.contains("success") && !root.value("success").toBool()) ||
       root.value("status").toString() == "error")
   {
+    *plugin_error = true;
     result.error = root.value("error").toString(root.value("message").toString());
     if (result.error.isEmpty())
     {
@@ -95,6 +111,54 @@ PluginServeResult ParseOneShotOutput(const QByteArray& output)
   result.success = true;
   result.detections = root.value("detections").toArray();
   return result;
+}
+
+}  // namespace
+
+PluginServeResult ParseOneShotOutput(const QByteArray& output)
+{
+  bool plugin_error = false;
+  return ParseOutput(output, &plugin_error);
+}
+
+PluginServeResult InterpretOneShotRun(const PluginRunResult& run)
+{
+  if (!run.standard_error.isEmpty())
+  {
+    spdlog::info("Plugin stderr:\n{}", run.standard_error.toStdString());
+  }
+  PluginServeResult result;
+  if (run.exit_status != QProcess::NormalExit)
+  {
+    result.error = "Plugin crashed";
+  }
+  else
+  {
+    bool plugin_error = false;
+    result = ParseOutput(run.output, &plugin_error);
+    if (run.exit_code != 0 && !plugin_error)
+    {
+      // The exit code says why; the output may be a traceback, not an error object
+      result = PluginServeResult();
+      result.error = QString("Plugin exited with error code %1").arg(run.exit_code);
+      const QString output_tail = Tail(run.output);
+      if (!output_tail.isEmpty())
+      {
+        result.error += "\n\nPlugin output (last lines):\n" + output_tail;
+      }
+    }
+  }
+  const QString stderr_tail = PluginStderrTail(run.standard_error);
+  if (!result.success && !stderr_tail.isEmpty())
+  {
+    result.error += "\n\nPlugin stderr (last lines):\n" + stderr_tail;
+  }
+  return result;
+}
+
+QString PluginStderrTail(const QByteArray& standard_error)
+{
+  return Tail(standard_error);
 }
 
 OneShotPluginSession::OneShotPluginSession(CommandBuilder builder, QObject* parent)
@@ -161,7 +225,6 @@ QString OneShotPluginSession::Detect(const QString& image_path, int /*width*/, i
     return id;
   }
   process_ = new QProcess(this);
-  process_->setProcessChannelMode(QProcess::MergedChannels);
   if (!request.working_directory.isEmpty())
   {
     process_->setWorkingDirectory(request.working_directory);
@@ -194,23 +257,13 @@ void OneShotPluginSession::Stop()
 
 void OneShotPluginSession::OnFinished(int exit_code, QProcess::ExitStatus exit_status)
 {
-  const QByteArray output = process_->readAll();
-  PluginServeResult result;
-  if (exit_status != QProcess::NormalExit)
-  {
-    result.error = "Plugin crashed";
-  }
-  else if (exit_code != 0)
-  {
-    result.error = QString("Plugin exited with error code %1: %2")
-                       .arg(exit_code)
-                       .arg(QString::fromUtf8(output.right(kOutputTailChars)).trimmed());
-  }
-  else
-  {
-    result = ParseOneShotOutput(output);
-  }
-  Answer(pending_id_, result);
+  PluginRunResult run;
+  run.started = true;
+  run.exit_code = exit_code;
+  run.exit_status = exit_status;
+  run.output = process_->readAllStandardOutput();
+  run.standard_error = process_->readAllStandardError();
+  Answer(pending_id_, InterpretOneShotRun(run));
 }
 
 void OneShotPluginSession::FailLater(const QString& id, const QString& error)

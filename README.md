@@ -539,6 +539,16 @@ return valid JSON, and batch detection skips the image.
   "message": "Model not found: model.pt"
 }
 ```
+`{"success": false, "error": "..."}` is accepted as the same error reply. The plugin's message is
+shown as the error, also when the plugin exits with a non-zero code; without an error reply a
+non-zero exit code or a crash is the error.
+
+**Channels:** PolySeg reads stdout and stderr separately and parses stdout only. Logs, progress
+and library warnings belong on stderr: it is written to the PolySeg log, and its last 20 lines
+(at most 2000 characters) are added to the error message when detection fails.
+If stdout is not a single JSON object, PolySeg takes the first complete JSON object on it that
+has a `detections`, `success` or `status` field; text before and after it, braces in log lines
+included, is ignored.
 
 ### Serve mode
 

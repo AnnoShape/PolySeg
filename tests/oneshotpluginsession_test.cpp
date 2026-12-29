@@ -115,12 +115,29 @@ TEST_F(OneShotPluginSessionTest, PluginErrorsAreFailedResults)
             "CUDA out of memory");
   EXPECT_EQ(RunOne(R"(echo '{"status": "error", "message": "Model not found"}')").error,
             "Model not found");
-  const PluginServeResult exit_code = RunOne("echo 'Traceback'; exit 3");
+  const PluginServeResult exit_code = RunOne("echo 'Traceback' >&2; exit 3");
   EXPECT_FALSE(exit_code.success);
-  EXPECT_EQ(exit_code.error, "Plugin exited with error code 3: Traceback");
+  EXPECT_EQ(exit_code.error,
+            "Plugin exited with error code 3\n\nPlugin stderr (last lines):\nTraceback");
+  // An error object wins over the exit code
+  EXPECT_EQ(RunOne(R"(echo '{"success": false, "error": "no weights"}'; exit 1)").error,
+            "no weights");
   EXPECT_EQ(RunOne("kill -KILL $$").error, "Plugin crashed");
   EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kReady);
   EXPECT_TRUE(failures_.isEmpty());
+}
+
+// Warnings on stderr, also with braces, do not reach the parser.
+TEST_F(OneShotPluginSessionTest, ParsesStdoutOnlyWithWarningsOnStderr)
+{
+  StartAndWaitReady();
+
+  const PluginServeResult result = RunOne(
+      R"(echo 'UserWarning: {"detections": "deprecated"}' >&2; )"
+      R"(echo '{"detections": [{"class": "leg"}]}'; echo 'Exception ignored in {' >&2)");
+
+  EXPECT_TRUE(result.success) << result.error.toStdString();
+  EXPECT_EQ(result.detections.size(), 1);
 }
 
 TEST_F(OneShotPluginSessionTest, CommandAndStartErrorsAreFailedResults)
@@ -261,6 +278,68 @@ TEST(ParseOneShotOutputTest, RejectsEmptyOutputAndNonObjectRoot)
   EXPECT_EQ(ParseOneShotOutput(R"([{"detections": []}])").error,
             "Plugin did not return valid JSON output");
   EXPECT_EQ(ParseOneShotOutput("{}").error, "Plugin output has no detections array");
+}
+
+TEST(InterpretOneShotRunTest, PluginErrorWithExitZeroGivesItsMessageAndStderrTail)
+{
+  PluginRunResult run;
+  run.started = true;
+  run.output = R"({"success": false, "error": "Weights not found: m.pth"})";
+  run.standard_error = "Traceback\nFileNotFoundError: m.pth\n";
+
+  const PluginServeResult result = InterpretOneShotRun(run);
+
+  EXPECT_FALSE(result.success);
+  EXPECT_EQ(result.error,
+            "Weights not found: m.pth\n\nPlugin stderr (last lines):\n"
+            "Traceback\nFileNotFoundError: m.pth");
+}
+
+TEST(InterpretOneShotRunTest, SuccessIgnoresStderr)
+{
+  PluginRunResult run;
+  run.started = true;
+  run.output = R"({"status": "success", "detections": [{"class": "leg"}]} trailing)";
+  run.standard_error = "warning\n";
+
+  const PluginServeResult result = InterpretOneShotRun(run);
+
+  EXPECT_TRUE(result.success) << result.error.toStdString();
+  EXPECT_TRUE(result.error.isEmpty());
+  EXPECT_EQ(result.detections.size(), 1);
+}
+
+// Without an error object the exit code is the error, even when stdout has detections.
+TEST(InterpretOneShotRunTest, NonZeroExitWithoutErrorObjectQuotesStdout)
+{
+  PluginRunResult run;
+  run.started = true;
+  run.exit_code = 2;
+  run.output = R"({"detections": []})";
+
+  EXPECT_EQ(InterpretOneShotRun(run).error,
+            "Plugin exited with error code 2\n\nPlugin output (last lines):\n"
+            R"({"detections": []})");
+  run.exit_status = QProcess::CrashExit;
+  EXPECT_EQ(InterpretOneShotRun(run).error, "Plugin crashed");
+}
+
+TEST(PluginStderrTailTest, KeepsLastTwentyLinesAndTwoThousandChars)
+{
+  QByteArray many;
+  for (int i = 1; i <= 30; ++i)
+  {
+    many += "line " + QByteArray::number(i) + "\n";
+  }
+  const QStringList lines = PluginStderrTail(many).split('\n');
+  ASSERT_EQ(lines.size(), 20);
+  EXPECT_EQ(lines.first(), "line 11");
+  EXPECT_EQ(lines.last(), "line 30");
+
+  const QString tail = PluginStderrTail(QByteArray(5000, 'x') + "END");
+  EXPECT_EQ(tail.size(), 2000);
+  EXPECT_TRUE(tail.endsWith("END"));
+  EXPECT_TRUE(PluginStderrTail("  \n").isEmpty());
 }
 
 // A request started after Stop() and Start() gets exactly one result, its own, while the killed

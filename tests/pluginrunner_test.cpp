@@ -24,7 +24,7 @@ PluginRunRequest ShellRequest(const QString& script)
 
 }  // namespace
 
-TEST(QProcessPluginRunnerTest, ReturnsMergedOutputAndExitCode)
+TEST(QProcessPluginRunnerTest, ReturnsSeparateOutputChannelsAndExitCode)
 {
   QProcessPluginRunner runner;
   const PluginRunResult result = runner.Run(ShellRequest("echo out; echo err >&2; exit 3"));
@@ -33,7 +33,8 @@ TEST(QProcessPluginRunnerTest, ReturnsMergedOutputAndExitCode)
   EXPECT_FALSE(result.timed_out);
   EXPECT_EQ(result.exit_code, 3);
   EXPECT_EQ(result.exit_status, QProcess::NormalExit);
-  EXPECT_EQ(result.output, QByteArray("out\nerr\n"));
+  EXPECT_EQ(result.output, QByteArray("out\n"));
+  EXPECT_EQ(result.standard_error, QByteArray("err\n"));
 }
 
 TEST(QProcessPluginRunnerTest, RunsInWorkingDirectory)

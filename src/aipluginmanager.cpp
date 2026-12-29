@@ -8,7 +8,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QStatusBar>
@@ -301,32 +300,19 @@ void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invo
     return;
   }
 
-  QString output = QString::fromUtf8(result.output);
-  int exitCode = result.exit_code;
+  spdlog::info("Plugin exit code: {}", result.exit_code);
+  spdlog::info("Plugin output:\n{}", result.output.toStdString());
 
-  spdlog::info("Plugin exit code: {}", exitCode);
-  spdlog::info("Plugin output:\n{}", output.toStdString());
-
-  // The exit code is only meaningful after a normal exit.
-  if (result.exit_status != QProcess::NormalExit)
+  const PluginServeResult parsed = InterpretOneShotRun(result);
+  if (!parsed.success)
   {
-    QMessageBox::critical(nullptr, "Plugin Error", "Plugin crashed:\n\n" + output);
+    QMessageBox::critical(nullptr, "Plugin Error", parsed.error);
     return;
   }
-
-  if (exitCode != 0)
-  {
-    QMessageBox::critical(
-        nullptr, "Plugin Error",
-        QString("Plugin exited with error code %1:\n\n%2").arg(exitCode).arg(output));
-    return;
-  }
-
-  // Parse JSON output for detection results
-  ParseDetectionResults(output);
+  ApplyDetections(parsed.detections);
 }
 
-void AIPluginManager::ParseDetectionResults(const QString& json_output, bool modal)
+void AIPluginManager::ApplyDetections(const QJsonArray& detections, bool modal)
 {
   const auto warn = [this, modal](const QString& title, const QString& text)
   {
@@ -339,35 +325,6 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output, bool mod
       ShowNonModalWarning(title, text);
     }
   };
-  // Try to parse the output directly first
-  QJsonDocument doc = QJsonDocument::fromJson(json_output.toUtf8());
-
-  // If parsing failed, try to find JSON object in output (skip warnings/logs)
-  if (doc.isNull() || !doc.isObject())
-  {
-    int json_start = json_output.indexOf('{');
-    if (json_start > 0)
-    {
-      QString json_str = json_output.mid(json_start);
-      doc = QJsonDocument::fromJson(json_str.toUtf8());
-    }
-  }
-
-  if (doc.isNull() || !doc.isObject())
-  {
-    warn("Parse Error", "Plugin did not return valid JSON output.");
-    return;
-  }
-
-  QJsonObject root = doc.object();
-
-  if (!root.contains("detections") || !root["detections"].isArray())
-  {
-    warn("Parse Error", "Plugin output missing 'detections' array.");
-    return;
-  }
-
-  QJsonArray detections = root["detections"].toArray();
   int added = 0;
 
   // Detections are placed on the current image
@@ -594,10 +551,10 @@ void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summar
     QTimer::singleShot(0, this, [this, reason]() { ShowNonModalWarning("Plugin Error", reason); });
     return;
   }
-  const QJsonDocument output(QJsonObject{{"detections", auto_detect_detections_}});
+  const QJsonArray detections = auto_detect_detections_;
   const QString image = auto_detect_image_;
   QTimer::singleShot(0, this,
-                     [this, output, image]()
+                     [this, detections, image]()
                      {
                        // The path, not the pixmap: a reload of the same image (display mode)
                        // keeps the detections
@@ -606,7 +563,7 @@ void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summar
                          emit StatusMessage(kImageChangedMessage, 10000);
                          return;
                        }
-                       ParseDetectionResults(QString::fromUtf8(output.toJson()), false);
+                       ApplyDetections(detections, false);
                      });
 }
 
@@ -1133,21 +1090,7 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     return;
   }
 
-  // The exit code is only meaningful after a normal exit.
-  if (result.exit_status != QProcess::NormalExit)
-  {
-    spdlog::error("Plugin crashed for: {}", image_path.toStdString());
-    return;
-  }
-
-  if (result.exit_code != 0)
-  {
-    spdlog::error("Plugin error for: {} (exit code: {})", image_path.toStdString(),
-                  result.exit_code);
-    return;
-  }
-
-  const PluginServeResult parsed = ParseOneShotOutput(result.output);
+  const PluginServeResult parsed = InterpretOneShotRun(result);
   if (!parsed.success)
   {
     spdlog::error("Plugin error for {}: {}", image_path.toStdString(), parsed.error.toStdString());
