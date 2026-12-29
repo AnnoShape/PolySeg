@@ -23,7 +23,8 @@ enum class NavigationKeyRoute
 inline NavigationKeyRoute RouteNavigationKey(QObject* target, const QWidget* main_window)
 {
   auto* widget = qobject_cast<QWidget*>(target);
-  if (widget == nullptr) return NavigationKeyRoute::kIgnore;
+  if (widget == nullptr)
+    return NavigationKeyRoute::kIgnore;
   // A floating dock widget is a window of its own, but Qt still runs the main window's
   // shortcuts in it, so its widgets are routed like docked ones
   const QWidget* window = widget->window();
@@ -31,7 +32,8 @@ inline NavigationKeyRoute RouteNavigationKey(QObject* target, const QWidget* mai
   {
     window = window->parentWidget()->window();
   }
-  if (window != main_window) return NavigationKeyRoute::kIgnore;
+  if (window != main_window)
+    return NavigationKeyRoute::kIgnore;
   if (QApplication::activePopupWidget() != nullptr) return NavigationKeyRoute::kIgnore;
   const bool uses_keys = qobject_cast<QMenuBar*>(widget) != nullptr ||
                          qobject_cast<QLineEdit*>(widget) != nullptr ||

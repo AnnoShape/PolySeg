@@ -2,6 +2,7 @@
 // main() lives in mainwindow_test.cpp (QSettings redirection).
 
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
 
 #include <QAction>
 #include <QApplication>
@@ -21,8 +22,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-
-#include <segcore/annotation_set.h>
 
 #include "imagelistdock.h"
 #include "imagelistmodel.h"
@@ -96,7 +95,8 @@ class MainWindowImageListTest : public ::testing::Test
                      []()
                      {
                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                       if (box != nullptr) box->done(QMessageBox::Ok);
+                       if (box != nullptr)
+                         box->done(QMessageBox::Ok);
                      });
     driver.start();
     action();
@@ -160,6 +160,18 @@ TEST_F(MainWindowImageListTest, ActivatingSavesThePolygonBeingDrawn)
   EXPECT_EQ(model_->StateAt(1), ImageState::kAnnotated);
 }
 
+// Activating a row that does not show another image (here the shown one, while the list
+// selection had moved) marks the shown image again, so the list never points elsewhere.
+TEST_F(MainWindowImageListTest, ActivationWithoutImageChangeKeepsTheMark)
+{
+  ASSERT_EQ(Current(), "a.png");
+  dock_->View()->setCurrentIndex(dock_->FilterModel()->mapFromSource(model_->index(2)));
+  ASSERT_EQ(MarkedRow(), 2);
+  emit dock_->ImageActivated(0);
+  EXPECT_EQ(Current(), "a.png");
+  EXPECT_EQ(MarkedRow(), 0);
+}
+
 TEST_F(MainWindowImageListTest, SaveAndApproveUpdateTheState)
 {
   emit dock_->ImageActivated(1);
@@ -199,7 +211,8 @@ TEST_F(MainWindowImageListTest, GoToHasAConfigurableShortcut)
   QAction* go_to = nullptr;
   for (QAction* action : window_->findChildren<QAction*>())
   {
-    if (action->objectName() == "actionGoToImage") go_to = action;
+    if (action->objectName() == "actionGoToImage")
+      go_to = action;
   }
   ASSERT_NE(go_to, nullptr);
   EXPECT_EQ(go_to->shortcut(), QKeySequence("Ctrl+J"));

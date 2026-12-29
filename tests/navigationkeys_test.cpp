@@ -1,3 +1,5 @@
+#include "navigationkeys.h"
+
 #include <gtest/gtest.h>
 
 #include <QComboBox>
@@ -7,8 +9,6 @@
 #include <QListWidget>
 #include <QMainWindow>
 #include <QWidget>
-
-#include "navigationkeys.h"
 
 TEST(NavigationKeysTest, TextAndListWidgetsKeepTheirKeys)
 {

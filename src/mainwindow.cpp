@@ -1226,8 +1226,11 @@ void MainWindow::LastImage()
 
 void MainWindow::NavigateToImage(int index)
 {
-  if (index == current_image_index_ || !BeginImageNavigation()) return;
-  LoadImageAtIndex(index);
+  if (index != current_image_index_ && BeginImageNavigation())
+    LoadImageAtIndex(index);
+  // The row the user activated is already selected in the list: when no other image is shown
+  // (same image, refused or failed load) the list must mark the shown image again.
+  image_list_dock_->SetCurrentImage(current_image_index_);
 }
 
 void MainWindow::GoToImage()
@@ -1239,10 +1242,10 @@ void MainWindow::GoToImage()
   }
   bool ok = false;
   const QString input = QInputDialog::getText(
-      this, "Go to Image",
-      QString("Image number (1-%1) or file name:").arg(image_list_.size()), QLineEdit::Normal,
-      QString(), &ok);
-  if (!ok || input.trimmed().isEmpty()) return;
+      this, "Go to Image", QString("Image number (1-%1) or file name:").arg(image_list_.size()),
+      QLineEdit::Normal, QString(), &ok);
+  if (!ok || input.trimmed().isEmpty())
+    return;
   if (!GoToImageInput(input))
   {
     QMessageBox::information(this, "Go to Image", "No image matches \"" + input.trimmed() + "\".");
@@ -1252,7 +1255,8 @@ void MainWindow::GoToImage()
 bool MainWindow::GoToImageInput(const QString& input)
 {
   const int index = ImageNavigator(image_list_, current_image_index_).Find(input);
-  if (index == ImageNavigator::kNone) return false;
+  if (index == ImageNavigator::kNone)
+    return false;
   NavigateToImage(index);
   return true;
 }
@@ -1283,7 +1287,8 @@ void MainWindow::SetupImageListDock()
 void MainWindow::OnImageShown()
 {
   image_list_dock_->SetCurrentImage(current_image_index_);
-  if (project_file_path_.isEmpty()) return;
+  if (project_file_path_.isEmpty())
+    return;
   QSettings settings("PolySeg", "PolySeg");
   imageresume::Store(settings, project_file_path_, image_list_[current_image_index_]);
 }
@@ -1697,6 +1702,7 @@ void MainWindow::ClearShownImage()
   }
   current_image_path_.clear();
   current_image_index_ = -1;
+  image_list_dock_->SetCurrentImage(-1);
   ui->label->update();
 }
 

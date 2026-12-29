@@ -62,12 +62,9 @@ ImageListDock::ImageListDock(ImageListModel* model, QWidget* parent)
   connect(view_, &QListView::activated, this, &ImageListDock::OnViewActivated);
   // Filter changes, rescans and state changes under a state filter all change the shown rows.
   connect(filter_model_, &QAbstractItemModel::modelReset, this, &ImageListDock::UpdateShownRows);
-  connect(filter_model_, &QAbstractItemModel::layoutChanged, this,
-          &ImageListDock::UpdateShownRows);
-  connect(filter_model_, &QAbstractItemModel::rowsInserted, this,
-          &ImageListDock::UpdateShownRows);
-  connect(filter_model_, &QAbstractItemModel::rowsRemoved, this,
-          &ImageListDock::UpdateShownRows);
+  connect(filter_model_, &QAbstractItemModel::layoutChanged, this, &ImageListDock::UpdateShownRows);
+  connect(filter_model_, &QAbstractItemModel::rowsInserted, this, &ImageListDock::UpdateShownRows);
+  connect(filter_model_, &QAbstractItemModel::rowsRemoved, this, &ImageListDock::UpdateShownRows);
   UpdateShownRows();
 }
 
@@ -88,15 +85,15 @@ void ImageListDock::SetCurrentImage(int row)
 void ImageListDock::OnStateFilterChanged(int combo_index)
 {
   const QVariant state = state_filter_->itemData(combo_index);
-  filter_model_->SetStateFilter(state.isValid()
-                                    ? std::optional<ImageState>(ImageState(state.toInt()))
-                                    : std::nullopt);
+  filter_model_->SetStateFilter(
+      state.isValid() ? std::optional<ImageState>(ImageState(state.toInt())) : std::nullopt);
 }
 
 void ImageListDock::OnViewActivated(const QModelIndex& proxy_index)
 {
   const QModelIndex source = filter_model_->mapToSource(proxy_index);
-  if (source.isValid()) emit ImageActivated(source.row());
+  if (source.isValid())
+    emit ImageActivated(source.row());
 }
 
 void ImageListDock::UpdateShownRows()
