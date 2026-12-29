@@ -2308,21 +2308,6 @@ void MainWindow::LoadShortcuts()
   settings.endGroup();
 }
 
-void MainWindow::SaveShortcuts()
-{
-  QSettings settings("PolySeg", "PolySeg");
-  settings.beginGroup("Shortcuts");
-
-  settings.clear();
-  for (auto it = shortcuts_.begin(); it != shortcuts_.end(); ++it)
-  {
-    settings.setValue(it.key(), it.value());
-  }
-
-  settings.endGroup();
-  settings.sync();
-}
-
 QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
 {
   // Keys are the action names of the shortcut settings (ShortcutsSettingsTab::DefaultShortcuts).

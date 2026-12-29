@@ -178,7 +178,6 @@ class MainWindow : public QMainWindow
   void ClearShownImage();
   void UpdateStatusBar();
   void LoadShortcuts();
-  void SaveShortcuts();
   void ApplyShortcuts();
   // Actions whose keys are customizable, by their name in the shortcut settings.
   QMap<QString, QAction*> ShortcutActionMap() const;
