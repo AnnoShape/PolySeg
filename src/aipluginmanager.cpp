@@ -3,7 +3,6 @@
 #include <segcore/normalized_format_serializer.h>
 #include <segcore/segment.h>
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -14,6 +13,7 @@
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTextStream>
+#include <QTimer>
 
 #include <vector>
 
@@ -21,6 +21,7 @@
 #include "classlookup.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
+#include "oneshotpluginsession.h"
 #include "pluginpoints.h"
 #include "pluginrunner.h"
 #include "plugintrustdialog.h"
@@ -31,6 +32,15 @@ namespace
 {
 
 constexpr int kPluginTimeoutMs = 30000;
+
+constexpr char kImageChangedMessage[] =
+    "Auto-detect: the image changed before the plugin answered; its detections were dropped";
+
+// Serve mode is used when Serve Args holds more than whitespace.
+bool UsesServeMode(const PluginConfig& plugin)
+{
+  return !plugin.serve_args.trimmed().isEmpty();
+}
 
 PluginRunRequest RunRequestFor(const plugincommand::Invocation& invocation,
                                const QString& working_directory)
@@ -52,8 +62,27 @@ AIPluginManager::AIPluginManager(QObject* parent)
       status_bar_(nullptr),
       image_list_(nullptr),
       plugin_runner_(std::make_unique<QProcessPluginRunner>()),
+      batch_(new BatchDetectController(this)),
       training_process_(nullptr)
 {
+  SetServeSession(nullptr);
+  SetOneShotSession(nullptr);
+  connect(batch_, &BatchDetectController::Progress, this,
+          [this](int done, int total, const QString& image_path)
+          {
+            if (!auto_detect_)
+            {
+              emit BatchProgress(done, total, image_path);
+            }
+          });
+  connect(batch_, &BatchDetectController::ImageFailed, this,
+          [this](const QString& image_path, const QString& reason)
+          {
+            spdlog::warn("Detection failed for {}: {}", image_path.toStdString(),
+                         reason.toStdString());
+            last_failure_ = reason;
+          });
+  connect(batch_, &BatchDetectController::Finished, this, &AIPluginManager::OnBatchFinished);
 }
 
 AIPluginManager::~AIPluginManager()
@@ -82,6 +111,12 @@ void AIPluginManager::SetStatusBar(QStatusBar* status_bar)
 
 void AIPluginManager::SetProjectDirectory(const QString& dir)
 {
+  if (dir != project_directory_)
+  {
+    // The plugin of the previous project is not needed any more
+    CancelBatch();
+    serve_session_->Stop();
+  }
   project_directory_ = dir;
 }
 
@@ -90,9 +125,65 @@ void AIPluginManager::SetImageList(const QStringList* list)
   image_list_ = list;
 }
 
+void AIPluginManager::SetCurrentImageSource(std::function<QString()> source)
+{
+  current_image_source_ = std::move(source);
+}
+
 void AIPluginManager::SetPluginRunner(std::unique_ptr<IPluginRunner> runner)
 {
   plugin_runner_ = runner ? std::move(runner) : std::make_unique<QProcessPluginRunner>();
+}
+
+void AIPluginManager::SetServeSession(std::unique_ptr<IPluginServeSession> session)
+{
+  CancelBatch();
+  serve_session_ = session ? std::move(session) : std::make_unique<QProcessPluginServeSession>();
+}
+
+void AIPluginManager::SetOneShotSession(std::unique_ptr<IPluginServeSession> session)
+{
+  CancelBatch();
+  if (!session)
+  {
+    session = std::make_unique<OneShotPluginSession>(
+        [this](const QString& image_path, PluginRunRequest* request, QString* error)
+        { return BuildDetectRequest(image_path, request, error); });
+  }
+  one_shot_session_ = std::move(session);
+}
+
+void AIPluginManager::CancelBatch()
+{
+  batch_->Cancel();
+}
+
+void AIPluginManager::StopPlugins()
+{
+  CancelBatch();
+  serve_session_->Stop();
+  one_shot_session_->Stop();
+}
+
+void AIPluginManager::OnPluginConfigChanged()
+{
+  if (IsBatchRunning())
+  {
+    // It checks the settings before its next image itself; a serve plugin it leaves loaded at
+    // the end (the change came during its last image, or a one-shot batch) is stopped then
+    plugin_config_changed_ = true;
+    return;
+  }
+  plugin_config_changed_ = false;
+  if (project_config_ == nullptr)
+  {
+    return;
+  }
+  const PluginConfig& plugin = project_config_->GetPluginConfig();
+  if (!plugin.enabled || !UsesServeMode(plugin))
+  {
+    serve_session_->Stop();
+  }
 }
 
 bool AIPluginManager::IsPluginAvailable() const
@@ -213,8 +304,19 @@ void AIPluginManager::ExecutePluginCommand(const plugincommand::Invocation& invo
   ParseDetectionResults(output);
 }
 
-void AIPluginManager::ParseDetectionResults(const QString& json_output)
+void AIPluginManager::ParseDetectionResults(const QString& json_output, bool modal)
 {
+  const auto warn = [this, modal](const QString& title, const QString& text)
+  {
+    if (modal)
+    {
+      QMessageBox::warning(nullptr, title, text);
+    }
+    else
+    {
+      ShowNonModalWarning(title, text);
+    }
+  };
   // Try to parse the output directly first
   QJsonDocument doc = QJsonDocument::fromJson(json_output.toUtf8());
 
@@ -231,7 +333,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
   if (doc.isNull() || !doc.isObject())
   {
-    QMessageBox::warning(nullptr, "Parse Error", "Plugin did not return valid JSON output.");
+    warn("Parse Error", "Plugin did not return valid JSON output.");
     return;
   }
 
@@ -239,7 +341,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
 
   if (!root.contains("detections") || !root["detections"].isArray())
   {
-    QMessageBox::warning(nullptr, "Parse Error", "Plugin output missing 'detections' array.");
+    warn("Parse Error", "Plugin output missing 'detections' array.");
     return;
   }
 
@@ -250,7 +352,7 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
   QPixmap pixmap = canvas_->GetPixmap();
   if (pixmap.isNull())
   {
-    QMessageBox::warning(nullptr, "No Image", "No image loaded.");
+    warn("No Image", "No image loaded.");
     return;
   }
 
@@ -363,7 +465,10 @@ void AIPluginManager::ParseDetectionResults(const QString& json_output)
         "The plugin ran but no valid polygons were found.";
   }
 
-  QMessageBox::information(nullptr, "Detection Complete", summary);
+  if (modal)
+  {
+    QMessageBox::information(nullptr, "Detection Complete", summary);
+  }
 
   emit StatusMessage(QString("Plugin detected %1 objects").arg(added), 5000);
   emit DetectionComplete(added);
@@ -384,12 +489,26 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     QMessageBox::warning(nullptr, "No Image", "Please load an image first.");
     return;
   }
+  if (IsBatchRunning())
+  {
+    emit StatusMessage(auto_detect_ ? QString("Auto-detect is already running")
+                                    : QString("Batch detection is running; try Auto-Detect again "
+                                              "when it has finished"),
+                       5000);
+    return;
+  }
   if (!ApprovePlugin())
   {
     return;
   }
 
   const PluginConfig& plugin = project_config_->GetPluginConfig();
+  AnnounceIgnoredEnvSetup();
+  if (UsesServeMode(plugin))
+  {
+    RunServeAutoDetect(current_image_path);
+    return;
+  }
 
   // Build variable substitutions
   QMap<QString, QString> vars;
@@ -402,8 +521,85 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
     vars[it.key()] = it.value();
   }
 
-  AnnounceIgnoredEnvSetup();
   ExecutePluginCommand(BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), vars));
+}
+
+BatchDetectController::Hooks AIPluginManager::SessionHooks(bool serve)
+{
+  BatchDetectController::Hooks hooks;
+  hooks.approve = [this]() { return ApprovePlugin(); };
+  hooks.start_spec = [this, serve](PluginServeStart* start, QString* error)
+  { return SessionStart(serve, start, error); };
+  hooks.image_timeout_ms = [this]()
+  { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
+  return hooks;
+}
+
+void AIPluginManager::RunServeAutoDetect(const QString& image_path)
+{
+  // The detections belong to the image shown now; if another one is shown when they
+  // are applied, they are dropped (OnServeAutoDetectFinished)
+  auto_detect_image_ = image_path;
+  auto_detect_ = true;
+  emit AutoDetectRunning(true);
+  auto_detect_detections_ = QJsonArray();
+  last_failure_.clear();
+  BatchDetectController::Hooks hooks = SessionHooks(true);
+  hooks.handle_result = [this](const QString&, const QJsonArray& detections, QString*)
+  {
+    auto_detect_detections_ = detections;
+    return true;
+  };
+  emit StatusMessage("Auto-detect running (serve mode)...");
+  batch_->Start(serve_session_.get(), {image_path}, std::move(hooks));
+}
+
+void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summary)
+{
+  auto_detect_ = false;
+  emit AutoDetectRunning(false);
+  // The result arrives while the user may be drawing: nothing below is modal or takes the focus
+  if (summary.cancelled)
+  {
+    emit StatusMessage("Auto-detect cancelled", 5000);
+    return;
+  }
+  if (summary.stop_reason == BatchDetectController::kNotApproved)
+  {
+    return;
+  }
+  if (summary.succeeded == 0)
+  {
+    const QString reason = summary.stop_reason.isEmpty() ? last_failure_ : summary.stop_reason;
+    // Shown once the plugin's signal handling has returned
+    QTimer::singleShot(0, this, [this, reason]() { ShowNonModalWarning("Plugin Error", reason); });
+    return;
+  }
+  const QJsonDocument output(QJsonObject{{"detections", auto_detect_detections_}});
+  const QString image = auto_detect_image_;
+  QTimer::singleShot(0, this,
+                     [this, output, image]()
+                     {
+                       // The path, not the pixmap: a reload of the same image (display mode)
+                       // keeps the detections
+                       if (current_image_source_ && current_image_source_() != image)
+                       {
+                         emit StatusMessage(kImageChangedMessage, 10000);
+                         return;
+                       }
+                       ParseDetectionResults(QString::fromUtf8(output.toJson()), false);
+                     });
+}
+
+void AIPluginManager::ShowNonModalWarning(const QString& title, const QString& text)
+{
+  QWidget* parent = canvas_ != nullptr ? canvas_->window() : nullptr;
+  auto* box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Close, parent);
+  box->setAttribute(Qt::WA_DeleteOnClose);
+  box->setAttribute(Qt::WA_ShowWithoutActivating);
+  box->setWindowModality(Qt::NonModal);
+  box->show();
+  emit StatusMessage(title + ": " + text.section('\n', 0, 0), 10000);
 }
 
 bool AIPluginManager::WriteDataYaml(QString* error) const
@@ -664,6 +860,14 @@ void AIPluginManager::RunTrainModel()
 
 void AIPluginManager::RunBatchDetect()
 {
+  if (IsBatchRunning())
+  {
+    emit StatusMessage(auto_detect_ ? QString("Auto-detect is running; try Batch Detect again "
+                                              "when it has finished")
+                                    : QString("Batch detection is already running"),
+                       5000);
+    return;
+  }
   if (!IsPluginAvailable())
   {
     QMessageBox::warning(nullptr, "Plugin Not Available",
@@ -680,8 +884,11 @@ void AIPluginManager::RunBatchDetect()
 
   // The command and the argument template are the same for every image and
   // are split before substitution, so one check covers the whole batch.
-  const plugincommand::Invocation probe = BuildInvocation(
-      project_config_->GetPluginConfig().detect_args, QStringLiteral("detect_args"), {});
+  const PluginConfig& plugin = project_config_->GetPluginConfig();
+  const bool serve = UsesServeMode(plugin);
+  const plugincommand::Invocation probe =
+      serve ? BuildInvocation(plugin.serve_args, QStringLiteral("serve_args"), {})
+            : BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), {});
   if (!probe.IsValid())
   {
     QMessageBox::critical(nullptr, "Plugin Error", probe.error);
@@ -714,100 +921,182 @@ void AIPluginManager::RunBatchDetect()
     return;
   }
 
-  // Progress tracking
-  int processed = 0;
-  int detected = 0;
-  int skipped = 0;
+  // Images with approved annotations are skipped
+  const LabelStore labels = Labels();
+  QStringList image_paths;
+  batch_skipped_ = 0;
+  batch_detected_ = 0;
+  for (const QString& image_file : *image_list_)
+  {
+    const QString image_path = project_directory_ + "/images/" + image_file;
+    if (labels.HasApprovedLabel(image_path))
+    {
+      ++batch_skipped_;
+      spdlog::info("Skipping (already approved): {}", image_file.toStdString());
+      continue;
+    }
+    image_paths.append(image_path);
+  }
 
   emit StatusMessage("Batch detection in progress...");
   AnnounceIgnoredEnvSetup();
 
-  const LabelStore labels = Labels();
-  // Process each image
-  for (const QString& image_file : *image_list_)
+  BatchDetectController::Hooks hooks = SessionHooks(serve);
+  hooks.handle_result =
+      [this](const QString& image_path, const QJsonArray& detections, QString* error)
   {
-    QString image_path = project_directory_ + "/images/" + image_file;
-
-    // Skip if already has approved annotations (unless user wants to override)
-    if (labels.HasApprovedLabel(image_path))
+    if (!WriteDetectionsMeta(image_path, detections, error))
     {
-      skipped++;
-      spdlog::info("Skipping (already approved): {}", image_file.toStdString());
-      continue;
+      return false;
     }
-
-    // A plugin changed during the batch needs consent again (cheap: one
-    // fingerprint); a denial stops the batch.
-    if (!ApprovePlugin())
+    if (Labels().HasMeta(image_path))
     {
-      emit StatusMessage(QString("Batch stopped: plugin not approved (%1 of %2 processed)")
-                             .arg(processed)
-                             .arg(total_images),
-                         10000);
-      return;
+      ++batch_detected_;
     }
-
-    // Run detection on this image
-    BatchDetectOnImage(image_path);
-    processed++;
-
-    // Check if meta file was created (detection found something)
-    if (labels.HasMeta(image_path))
-    {
-      detected++;
-    }
-
-    // Update progress
-    emit StatusMessage(QString("Batch detection: %1/%2 processed, %3 detected")
-                           .arg(processed)
-                           .arg(total_images)
-                           .arg(detected));
-
-    // Allow UI updates
-    QCoreApplication::processEvents();
-  }
-
-  // Show summary
-  QString summary = QString(
-                        "Batch detection complete!\n\n"
-                        "Processed: %1 images\n"
-                        "Detections found: %2 images\n"
-                        "Skipped (approved): %3 images\n\n"
-                        "Use Tools -> Next Unreviewed to review detections.")
-                        .arg(processed)
-                        .arg(detected)
-                        .arg(skipped);
-
-  QMessageBox::information(nullptr, "Batch Detection Complete", summary);
-
-  emit StatusMessage(
-      QString("Batch detection complete: %1 detected, %2 skipped").arg(detected).arg(skipped),
-      10000);
-
-  // Signal to jump to first unreviewed image
-  emit RequestNextUnreviewed();
+    return true;
+  };
+  // Approved while the batch runs (the user keeps working): left alone, no .meta file
+  hooks.skip = [this](const QString& image_path) { return Labels().HasApprovedLabel(image_path); };
+  batch_->Start(serve ? serve_session_.get() : one_shot_session_.get(), image_paths,
+                std::move(hooks));
 }
 
-void AIPluginManager::BatchDetectOnImage(const QString& image_path)
+void AIPluginManager::OnBatchFinished(const BatchDetectSummary& summary)
+{
+  if (plugin_config_changed_)
+  {
+    OnPluginConfigChanged();
+  }
+  if (auto_detect_)
+  {
+    OnServeAutoDetectFinished(summary);
+    return;
+  }
+  const int processed = summary.succeeded + summary.failed;
+  const int skipped = batch_skipped_ + summary.skipped;
+  const int total_images = summary.total + batch_skipped_;
+  QString report;
+  if (summary.cancelled)
+  {
+    emit StatusMessage(
+        QString("Batch detection cancelled (%1 of %2 processed)").arg(processed).arg(total_images),
+        10000);
+  }
+  else if (summary.stop_reason == BatchDetectController::kNotApproved)
+  {
+    emit StatusMessage(QString("Batch stopped: plugin not approved (%1 of %2 processed)")
+                           .arg(processed)
+                           .arg(total_images),
+                       10000);
+  }
+  else
+  {
+    const bool stopped = !summary.stop_reason.isEmpty();
+    report = QString(
+                 "Batch detection %1\n\n"
+                 "Processed: %2 images\n"
+                 "Detections found: %3 images\n"
+                 "Failed: %4 images\n"
+                 "Skipped (approved): %5 images\n\n")
+                 .arg(stopped ? "stopped." : "complete!")
+                 .arg(processed)
+                 .arg(batch_detected_)
+                 .arg(summary.failed)
+                 .arg(skipped);
+    report += stopped ? summary.stop_reason
+                      : QString("Use Tools -> Next Unreviewed to review detections.");
+    emit StatusMessage(QString("Batch detection %1: %2 detected, %3 failed, %4 skipped")
+                           .arg(stopped ? "stopped" : "complete")
+                           .arg(batch_detected_)
+                           .arg(summary.failed)
+                           .arg(skipped),
+                       10000);
+  }
+  // Once the plugin's signal handling has returned. The report is shown without blocking and
+  // without leaving the image the user is working on.
+  QTimer::singleShot(0, this,
+                     [this, summary, report]()
+                     {
+                       if (!IsBatchRunning())
+                       {
+                         emit BatchFinished(summary, report);
+                       }
+                     });
+}
+
+QMap<QString, QString> AIPluginManager::PluginVariables() const
 {
   const PluginConfig& plugin = project_config_->GetPluginConfig();
-
-  // Build variable substitutions
   QMap<QString, QString> vars;
-  vars["image"] = image_path;
   vars["project"] = project_directory_;
-
   // Add all plugin settings as variables
   for (auto it = plugin.settings.begin(); it != plugin.settings.end(); ++it)
   {
     vars[it.key()] = it.value();
   }
+  return vars;
+}
 
-  const plugincommand::Invocation invocation =
-      BuildInvocation(plugin.detect_args, QStringLiteral("detect_args"), vars);
+bool AIPluginManager::BuildDetectRequest(const QString& image_path, PluginRunRequest* request,
+                                         QString* error) const
+{
+  QMap<QString, QString> vars = PluginVariables();
+  vars["image"] = image_path;
+  const plugincommand::Invocation invocation = BuildInvocation(
+      project_config_->GetPluginConfig().detect_args, QStringLiteral("detect_args"), vars);
   if (!invocation.IsValid())
   {
-    spdlog::error("{}", invocation.error.toStdString());
+    *error = invocation.error;
+    return false;
+  }
+  spdlog::info("Batch detect: {}", plugincommand::FormatForLog(invocation).toStdString());
+  *request = RunRequestFor(invocation, project_directory_);
+  request->timeout_ms = project_config_->GetPluginConfig().image_timeout_s * 1000;
+  return true;
+}
+
+bool AIPluginManager::SessionStart(bool serve, PluginServeStart* start, QString* error) const
+{
+  const PluginConfig& plugin = project_config_->GetPluginConfig();
+  if (!plugin.enabled)
+  {
+    *error = "The plugin was disabled in the project settings";
+    return false;
+  }
+  if (UsesServeMode(plugin) != serve)
+  {
+    // What was approved and started no longer matches the settings
+    *error = QString("Serve Args was %1 in the plugin settings; start the detection again")
+                 .arg(serve ? "cleared" : "set");
+    return false;
+  }
+  *start = PluginServeStart();
+  if (!serve)
+  {
+    return true;  // The one-shot session builds the command per image
+  }
+  // Settings are fixed at start through the placeholders; a change restarts the plugin
+  const plugincommand::Invocation invocation =
+      BuildInvocation(plugin.serve_args, QStringLiteral("serve_args"), PluginVariables());
+  if (!invocation.IsValid())
+  {
+    *error = invocation.error;
+    return false;
+  }
+  start->program = invocation.program;
+  start->arguments = invocation.arguments;
+  start->working_directory = project_directory_;
+  start->startup_timeout_ms = plugin.startup_timeout_s * 1000;
+  return true;
+}
+
+void AIPluginManager::BatchDetectOnImage(const QString& image_path)
+{
+  PluginRunRequest request;
+  QString error;
+  if (!BuildDetectRequest(image_path, &request, &error))
+  {
+    spdlog::error("{}", error.toStdString());
     return;
   }
 
@@ -817,9 +1106,7 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     return;
   }
 
-  // Execute plugin
-  spdlog::info("Batch detect: {}", plugincommand::FormatForLog(invocation).toStdString());
-  const PluginRunResult result = plugin_runner_->Run(RunRequestFor(invocation, project_directory_));
+  const PluginRunResult result = plugin_runner_->Run(request);
 
   if (!result.started)
   {
@@ -833,9 +1120,6 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     return;
   }
 
-  QString output = QString::fromUtf8(result.output);
-  int exitCode = result.exit_code;
-
   // The exit code is only meaningful after a normal exit.
   if (result.exit_status != QProcess::NormalExit)
   {
@@ -843,57 +1127,33 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
     return;
   }
 
-  if (exitCode != 0)
+  if (result.exit_code != 0)
   {
-    spdlog::error("Plugin error for: {} (exit code: {})", image_path.toStdString(), exitCode);
+    spdlog::error("Plugin error for: {} (exit code: {})", image_path.toStdString(),
+                  result.exit_code);
     return;
   }
 
-  // Parse JSON output
-  QJsonDocument doc = QJsonDocument::fromJson(output.toUtf8());
-
-  // If parsing failed, try to find JSON object in output (skip warnings/logs)
-  if (doc.isNull() || !doc.isObject())
+  const PluginServeResult parsed = ParseOneShotOutput(result.output);
+  if (!parsed.success)
   {
-    int json_start = output.indexOf('{');
-    if (json_start > 0)
-    {
-      QString json_str = output.mid(json_start);
-      doc = QJsonDocument::fromJson(json_str.toUtf8());
-    }
-  }
-
-  if (doc.isNull() || !doc.isObject())
-  {
-    spdlog::error("Invalid JSON from plugin for: {}", image_path.toStdString());
+    spdlog::error("Plugin error for {}: {}", image_path.toStdString(), parsed.error.toStdString());
     return;
   }
-
-  QJsonObject root = doc.object();
-
-  // Check for plugin error response
-  if (root.contains("success") && !root["success"].toBool())
+  if (!WriteDetectionsMeta(image_path, parsed.detections, &error))
   {
-    QString error_msg = root.contains("error") ? root["error"].toString() : "Unknown error";
-    spdlog::error("Plugin error for {}: {}", image_path.toStdString(),
-                  error_msg.toStdString());
-    return;
+    spdlog::error("{}", error.toStdString());
   }
+}
 
-  if (!root.contains("detections") || !root["detections"].isArray())
-  {
-    spdlog::error("Missing detections array for: {}", image_path.toStdString());
-    return;
-  }
-
-  QJsonArray detections = root["detections"].toArray();
-
+bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections,
+                                          QString* error)
+{
   if (detections.isEmpty())
   {
     spdlog::info("No detections for: {}", image_path.toStdString());
-    return;
+    return true;
   }
-
   // Save detections to .meta file (temporary, unreviewed)
   QString meta_path = Labels().MetaPath(image_path);
 
@@ -904,8 +1164,8 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
   QPixmap pixmap(image_path);
   if (pixmap.isNull())
   {
-    spdlog::error("Failed to load image: {}", image_path.toStdString());
-    return;
+    *error = "Failed to load image: " + image_path;
+    return false;
   }
   const int width = pixmap.width();
   const int height = pixmap.height();
@@ -951,19 +1211,20 @@ void AIPluginManager::BatchDetectOnImage(const QString& image_path)
   if (segments.empty())
   {
     spdlog::info("No valid detections for: {}", image_path.toStdString());
-    return;
+    return true;
   }
   // Native label format (6 decimals), like every other label file PolySeg writes
   const QByteArray meta_content =
       QByteArray::fromStdString(segcore::SegmentsToNormalizedFormat(segments, width, height));
-  QString error;
-  if (!atomicfile::WriteFile(meta_path, meta_content, atomicfile::Mode::kText, &error))
+  QString write_error;
+  if (!atomicfile::WriteFile(meta_path, meta_content, atomicfile::Mode::kText, &write_error))
   {
-    spdlog::error("Failed to save meta file: {}", error.toStdString());
-    emit StatusMessage("Failed to save AI detections: " + error, 5000);
-    return;
+    *error = "Failed to save AI detections: " + write_error;
+    emit StatusMessage(*error, 5000);
+    return false;
   }
   spdlog::info("Saved {} detections to: {}", segments.size(), meta_path.toStdString());
+  return true;
 }
 
 bool AIPluginManager::SaveToMetaFile(const QString& image_path)

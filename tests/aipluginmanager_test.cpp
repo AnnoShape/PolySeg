@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QTimer>
 
 #include <segcore/annotation_set.h>
@@ -607,13 +608,13 @@ TEST_F(AIPluginManagerTest, BatchStopsWhenPluginChangesAndIsDenied)
   manager_.SetImageList(&images);
   ModalAnswerer answerer("Deny");
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
-  QSignalSpy next(&manager_, &AIPluginManager::RequestNextUnreviewed);
 
   manager_.RunBatchDetect();
+  // The batch runs in the background; the upper bound is never reached by a passing test
+  ASSERT_TRUE(QTest::qWaitFor([this]() { return !manager_.IsBatchRunning(); }, 60000));
 
   EXPECT_EQ(answerer.TrustPrompts(), 1);
   EXPECT_EQ(answerer.OtherBoxes(), 1);  // Only the start confirmation, no summary.
-  EXPECT_EQ(next.count(), 0);
   EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"img.meta"});
   ASSERT_FALSE(status.isEmpty());
   EXPECT_EQ(status.last().first().toString(),
