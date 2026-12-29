@@ -196,6 +196,8 @@ TEST(ThermalPaletteTest, ProjectOverridesUserOverridesBuiltInAndBadFilesAreSkipp
   WriteFile(dir.filePath("project/palettes/my_iron.json"), Named("IRON", "#030303"));
   WriteFile(dir.filePath("project/palettes/broken.json"), "{\"name\": \"Broken\"}");
   WriteFile(dir.filePath("project/palettes/notes.txt"), "ignored");
+  // The same name twice in one folder: the first file (by name) wins, the second is reported
+  WriteFile(dir.filePath("user/zz_mine_copy.json"), Named("MINE", "#040404"));
 
   const Library library = thermalpalette::LoadPalettes(
       {{":/palettes", "built-in"},
@@ -210,13 +212,31 @@ TEST(ThermalPaletteTest, ProjectOverridesUserOverridesBuiltInAndBadFilesAreSkipp
   EXPECT_EQ(library.Find("Mine")->origin, "user");
   EXPECT_EQ(library.Find("Rainbow")->origin, "built-in");
   EXPECT_EQ(library.Find("Broken"), nullptr);
-  ASSERT_EQ(library.errors.size(), 1);
-  EXPECT_TRUE(library.errors.first().contains("broken.json: mode: expected"))
-      << library.errors.first().toStdString();
+  EXPECT_EQ(library.Find("Mine")->stops.front().color, qRgb(2, 2, 2));
+  ASSERT_EQ(library.errors.size(), 2) << library.errors.join("\n").toStdString();
+  EXPECT_TRUE(library.errors[0].contains("zz_mine_copy.json: name: \"MINE\" is already used"))
+      << library.errors[0].toStdString();
+  EXPECT_TRUE(library.errors[1].contains("broken.json: mode: expected"))
+      << library.errors[1].toStdString();
   // One entry per name
   EXPECT_EQ(std::count_if(library.palettes.begin(), library.palettes.end(), [](const Palette& p)
                           { return p.name.compare("iron", Qt::CaseInsensitive) == 0; }),
             1);
+}
+
+TEST(ThermalPaletteTest, OversizedAndEmptyFilesAreReportedNotRead)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  WriteFile(dir.filePath("big.json"), QByteArray(2 * 1024 * 1024, ' '));
+  WriteFile(dir.filePath("empty.json"), QByteArray());
+  const Library library = thermalpalette::LoadPalettes({{dir.path(), "user"}});
+  EXPECT_TRUE(library.palettes.isEmpty());
+  ASSERT_EQ(library.errors.size(), 2);
+  EXPECT_TRUE(library.errors[0].contains("big.json: file larger than 1024 KiB"))
+      << library.errors[0].toStdString();
+  EXPECT_TRUE(library.errors[1].contains("empty.json: not valid JSON"))
+      << library.errors[1].toStdString();
 }
 
 TEST(ThermalPaletteTest, DefaultSourcesOrder)
@@ -275,6 +295,15 @@ TEST(ThermalPaletteTest, IsGreyImage)
   EXPECT_FALSE(thermalpalette::IsGreyImage(big));
   big.fill(qRgb(7, 7, 7));
   EXPECT_TRUE(thermalpalette::IsGreyImage(big, 2, 1000));
+  // Other formats are sampled without converting the image (16-bit PNG, 24-bit images)
+  QImage big64(4000, 3000, QImage::Format_RGBA64);
+  big64.fill(QColor(120, 120, 120));
+  EXPECT_TRUE(thermalpalette::IsGreyImage(big64, 2, 1000));
+  big64.fill(QColor(200, 40, 0));
+  EXPECT_FALSE(thermalpalette::IsGreyImage(big64, 2, 1000));
+  QImage big888(4000, 3000, QImage::Format_RGB888);
+  big888.fill(QColor(30, 30, 31));
+  EXPECT_TRUE(thermalpalette::IsGreyImage(big888, 2, 1000));
 }
 
 class PaletteImportTest : public ::testing::Test

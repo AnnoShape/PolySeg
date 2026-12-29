@@ -94,7 +94,9 @@ struct Library
 };
 // Reads every *.json file of the sources (missing folders are skipped). A palette whose name
 // (case-insensitive) was already loaded replaces it, so project palettes override the user's,
-// which override the built-in ones. Invalid files are skipped and listed in errors (and logged).
+// which override the built-in ones. Invalid files (also unreadable ones, files over 1 MiB and a
+// second file with a name already used in the same folder) are skipped and listed in errors
+// (and logged).
 Library LoadPalettes(const QList<Source>& sources);
 
 // Percentiles used by the automatic range (level/span) of an import.
@@ -113,7 +115,8 @@ std::optional<Range> PercentileRange(const std::vector<double>& values, double l
 // True when every sampled pixel has R, G and B within `tolerance` of each other (JPEG noise).
 // Grey formats (Grayscale8/16, Mono, Alpha8) return true without a scan; an Indexed8 image is
 // grey when its colour table is. Large images are sampled on a regular grid of at most
-// about `max_samples` pixels. A null image counts as grey.
+// about `max_samples` pixels, read in place (the image is never converted, so the cost does not
+// grow with its size). A null image counts as grey.
 bool IsGreyImage(const QImage& image, int tolerance = 2, int max_samples = 1 << 20);
 
 }  // namespace thermalpalette

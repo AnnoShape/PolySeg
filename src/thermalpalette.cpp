@@ -33,6 +33,9 @@ namespace thermalpalette
 namespace
 {
 
+// Palette files are a few hundred bytes; anything this large is not one
+constexpr qint64 kMaxPaletteFileSize = 1024 * 1024;
+
 const QSet<QString> kKeys = {
     "name",   "mode",       "stops", "below", "above", "min_temperature", "max_temperature",
     "nodata", "description"};
@@ -333,7 +336,9 @@ Library LoadPalettes(const QList<Source>& sources)
     const QDir dir(source.directory);
     if (source.directory.isEmpty() || !dir.exists())
       continue;
-    const QStringList files = dir.entryList({"*.json"}, QDir::Files | QDir::Readable, QDir::Name);
+    // Unreadable files are listed too: they are reported instead of silently missing
+    const QStringList files = dir.entryList({"*.json"}, QDir::Files, QDir::Name);
+    QStringList names_in_source;  // a name may appear once per folder
     for (const QString& file_name : files)
     {
       const QString path = dir.filePath(file_name);
@@ -342,8 +347,16 @@ Library LoadPalettes(const QList<Source>& sources)
       std::optional<Palette> palette;
       if (!file.open(QIODevice::ReadOnly))
         error = "cannot read the file";
+      else if (file.size() > kMaxPaletteFileSize)
+        error = QString("file larger than %1 KiB, not a palette").arg(kMaxPaletteFileSize / 1024);
       else
         palette = ParsePalette(file.readAll(), &error);
+      if (palette.has_value() && names_in_source.contains(palette->name, Qt::CaseInsensitive))
+      {
+        error = QString("name: \"%1\" is already used by another file in this folder")
+                    .arg(palette->name);
+        palette.reset();
+      }
       if (!palette.has_value())
       {
         const QString message = QDir::toNativeSeparators(path) + ": " + error;
@@ -351,6 +364,7 @@ Library LoadPalettes(const QList<Source>& sources)
         library.errors << message;
         continue;
       }
+      names_in_source << palette->name;
       palette->origin = source.origin;
       palette->path = path;
       bool replaced = false;
@@ -421,21 +435,23 @@ bool IsGreyImage(const QImage& image, int tolerance, int max_samples)
     default:
       break;
   }
-  const QImage rgb =
-      (image.format() == QImage::Format_RGB32 || image.format() == QImage::Format_ARGB32 ||
-       image.format() == QImage::Format_ARGB32_Premultiplied)
-          ? image
-          : image.convertToFormat(QImage::Format_RGB32);
-  const qint64 pixels = static_cast<qint64>(rgb.width()) * rgb.height();
-  int step = 1;
-  while (pixels / (static_cast<qint64>(step) * step) > std::max(1, max_samples))
+  const qint64 pixels = static_cast<qint64>(image.width()) * image.height();
+  const qint64 samples = std::max(1, max_samples);
+  int step = std::max(1, static_cast<int>(std::sqrt(static_cast<double>(pixels) / samples)));
+  while (pixels / (static_cast<qint64>(step) * step) > samples)
     ++step;
-  for (int y = 0; y < rgb.height(); y += step)
+  const bool rgb32 = image.format() == QImage::Format_RGB32 ||
+                     image.format() == QImage::Format_ARGB32 ||
+                     image.format() == QImage::Format_ARGB32_Premultiplied;
+  for (int y = 0; y < image.height(); y += step)
   {
-    const QRgb* line = reinterpret_cast<const QRgb*>(rgb.constScanLine(y));
-    for (int x = 0; x < rgb.width(); x += step)
+    // 32-bit pixels are read in place; other formats pixel by pixel, never converting the
+    // whole image (only the samples are read)
+    const QRgb* line = rgb32 ? reinterpret_cast<const QRgb*>(image.constScanLine(y)) : nullptr;
+    for (int x = 0; x < image.width(); x += step)
     {
-      if (!IsGreyRgb(qRed(line[x]), qGreen(line[x]), qBlue(line[x]), tolerance))
+      const QRgb c = line != nullptr ? line[x] : image.pixel(x, y);
+      if (!IsGreyRgb(qRed(c), qGreen(c), qBlue(c), tolerance))
         return false;
     }
   }
