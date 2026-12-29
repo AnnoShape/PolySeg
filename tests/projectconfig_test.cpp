@@ -729,8 +729,7 @@ TEST_F(ProjectConfigTest, UnknownKeysAreKeptOnSave)
   const QJsonObject cls = json["classes"].toArray().at(0).toObject();
   EXPECT_EQ(cls["alias"].toString(), "l");
   EXPECT_EQ(cls["name"].toString(), "foot");
-  EXPECT_EQ(json["model_versions"].toArray().at(0).toObject()["metrics"].toObject()["map"],
-            0.5);
+  EXPECT_EQ(json["model_versions"].toArray().at(0).toObject()["metrics"].toObject()["map"], 0.5);
   EXPECT_EQ(json["plugin"].toObject()["gpu"].toInt(), 1);
   EXPECT_EQ(json["plugin"].toObject()["settings"].toObject()["custom_flag"].toString(), "on");
 
@@ -878,8 +877,7 @@ TEST_F(ProjectConfigTest, FindProjectFilesInFolderOrFile)
   const QString backup = renamed + "/A_backup.polyseg";
   ASSERT_TRUE(ProjectConfig().SaveToFile(conventional));
   ASSERT_TRUE(ProjectConfig().SaveToFile(backup));
-  EXPECT_EQ(ProjectConfig::FindProjectFiles(renamed),
-            (QStringList{conventional, backup, file}));
+  EXPECT_EQ(ProjectConfig::FindProjectFiles(renamed), (QStringList{conventional, backup, file}));
 }
 
 TEST_F(ProjectConfigTest, ModelVersionTimestampIsStoredWithSecondPrecision)

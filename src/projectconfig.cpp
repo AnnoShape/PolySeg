@@ -64,10 +64,9 @@ int NormalizeTimeoutS(const QJsonValue& value, int default_s)
 // loaded key that is not listed is kept as unknown and written back unchanged,
 // so a key listed here that a later save omits is really removed.
 const QStringList kProjectKeys = {
-    "version",          "name",           "annotation_type", "modified",     "classes",
-    "plugin",           "statistics",     "crop_config",     "import_path_config",
-    "image_extensions", "export_options", "split_config",    "image_splits", "model_versions",
-    "edge_assist"};
+    "version",        "name",         "annotation_type", "modified",           "classes",
+    "plugin",         "statistics",   "crop_config",     "import_path_config", "image_extensions",
+    "export_options", "split_config", "image_splits",    "model_versions",     "edge_assist"};
 const QStringList kClassKeys = {"id", "index", "name", "color", "description", "example_images"};
 const QStringList kModelVersionKeys = {"name", "path", "timestamp", "training_images_count",
                                        "notes"};
@@ -75,9 +74,8 @@ const QStringList kModelVersionKeys = {"name", "path", "timestamp", "training_im
 const QMap<QString, QStringList> kSectionKeys = {
     {"plugin",
      {"enabled", "name", "interpreter", "env_setup", "command", "script_path", "detect_args",
-      "train_args", "serve_args", "startup_timeout_s", "image_timeout_s", "settings",
-      "plugin_id", "architecture", "backbone", "pretrained_model_id", "model_source",
-      "use_project_venv"}},
+      "train_args", "serve_args", "startup_timeout_s", "image_timeout_s", "settings", "plugin_id",
+      "architecture", "backbone", "pretrained_model_id", "model_source", "use_project_venv"}},
     {"statistics", {"total_images", "labeled_images", "total_polygons"}},
     {"crop_config", {"enabled", "x", "y", "width", "height"}},
     {"import_path_config", {"base_path", "skip_folders"}},
@@ -92,7 +90,8 @@ QJsonObject UnknownKeys(const QJsonObject& json, const QStringList& known)
   QJsonObject unknown;
   for (auto it = json.begin(); it != json.end(); ++it)
   {
-    if (!known.contains(it.key())) unknown.insert(it.key(), it.value());
+    if (!known.contains(it.key()))
+      unknown.insert(it.key(), it.value());
   }
   return unknown;
 }
@@ -102,7 +101,8 @@ void AddUnknownKeys(QJsonObject* obj, const QJsonObject& unknown)
 {
   for (auto it = unknown.begin(); it != unknown.end(); ++it)
   {
-    if (!obj->contains(it.key())) obj->insert(it.key(), it.value());
+    if (!obj->contains(it.key()))
+      obj->insert(it.key(), it.value());
   }
 }
 
@@ -435,10 +435,12 @@ QStringList ProjectConfig::FindProjectFiles(const QString& path)
   const QFileInfo info(path);
   if (info.isFile())
   {
-    if (info.suffix().compare("polyseg", Qt::CaseInsensitive) == 0) return {path};
+    if (info.suffix().compare("polyseg", Qt::CaseInsensitive) == 0)
+      return {path};
     return {};
   }
-  if (!info.isDir()) return {};
+  if (!info.isDir())
+    return {};
 
   const QDir dir(path);
   QStringList files;
@@ -466,7 +468,8 @@ bool ProjectConfig::LoadFromFile(const QString& filepath, QString* error)
   const auto fail = [&](const QString& reason)
   {
     spdlog::error("Cannot load project: {}", reason.toStdString());
-    if (error != nullptr) *error = reason;
+    if (error != nullptr)
+      *error = reason;
     return false;
   };
 
@@ -834,7 +837,8 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   for (auto it = kSectionKeys.begin(); it != kSectionKeys.end(); ++it)
   {
     const QJsonObject unknown = UnknownKeys(json[it.key()].toObject(), it.value());
-    if (!unknown.isEmpty()) unknown_section_keys_.insert(it.key(), unknown);
+    if (!unknown.isEmpty())
+      unknown_section_keys_.insert(it.key(), unknown);
   }
 
   spdlog::info("FromJson: Loaded {} model versions", model_versions_.size());
