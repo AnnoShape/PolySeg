@@ -404,23 +404,6 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
   return QMainWindow::eventFilter(obj, event);
 }
 
-void MainWindow::Load()
-{
-  const auto home = qgetenv("HOME");
-  auto filename = QFileDialog::getOpenFileName(this, tr("Open Image"), home,
-                                               tr("Image Files (*.png *.jpg *.bmp)"));
-
-  if (filename.isEmpty())
-  {
-    spdlog::info("Active image is not selected");
-    return;
-  }
-
-  auto pixmap = QPixmap(filename);
-  ui->label->setPixmap(pixmap, filename);  // the canvas sizes itself for the current zoom
-  current_image_path_ = filename;
-}
-
 void MainWindow::Increase()
 {
   ui->label->Increase();

@@ -53,7 +53,6 @@ class MainWindow : public QMainWindow
   QString ClassGuidelineTooltip() const;
 
  public slots:
-  void Load();
   void Save();
   void ExportDataset();
 

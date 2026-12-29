@@ -513,6 +513,28 @@ TEST(MainWindowShortcutsTest, StoredShortcutsWinOverDefaults)
   QSettings("PolySeg", "PolySeg").clear();
 }
 
+// An action defined in mainwindow.ui but added to no menu, toolbar or widget can never be
+// triggered (actionLoad, actionAddClass, ... were such leftovers, PS-910).
+TEST(MainWindowActionsTest, EveryUiActionIsReachable)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+
+  // Tab and Shift+Tab are handled in MainWindow::keyPressEvent; these two actions only hold
+  // the "Next Class"/"Previous Class" entries of the shortcut map.
+  const QStringList key_handled = {"actionNextClass", "actionPreviousClass"};
+  int checked = 0;
+  for (const QAction* action : window.findChildren<QAction*>())
+  {
+    if (!action->objectName().startsWith("action") || key_handled.contains(action->objectName()))
+      continue;
+    ++checked;
+    EXPECT_FALSE(action->associatedObjects().isEmpty())
+        << action->objectName().toStdString() << " is in no menu, toolbar or widget";
+  }
+  EXPECT_GT(checked, 20);
+}
+
 // ---------------------------------------------------------------------------
 // Dialogs
 
