@@ -28,6 +28,8 @@ This application uses the following Qt modules:
 - **Qt Core** - Core non-GUI functionality
 - **Qt Widgets** - Desktop widget toolkit
 - **Qt GUI** - Base classes for graphical user interface components
+- **Qt Network** - Model weight downloads in the Plugin Wizard
+- **Qt Concurrent** - Background computation of the Edge Assist edge field
 
 All Qt libraries are dynamically linked (`.so` files on Linux, `.dll` on Windows, `.dylib` on macOS).
 
@@ -36,18 +38,19 @@ All Qt libraries are dynamically linked (`.so` files on Linux, `.dll` on Windows
 ## spdlog
 
 **License:** MIT License
-**Copyright:** Copyright (c) 2016 Gabi Melman and spdlog contributors.
+**Copyright:** Copyright (c) 2016 Gabi Melman.
 **Website:** https://github.com/gabime/spdlog
 **Version:** v1.15.3
 
 spdlog is statically compiled into this application. The MIT license requires
 that this copyright notice and license text be included with all distributions.
+The license is installed as `share/doc/PolySeg/licenses/spdlog-LICENSE.txt`.
 
 ### MIT License Full Text
 
 MIT License
 
-Copyright (c) 2016 Gabi Melman and spdlog contributors.
+Copyright (c) 2016 Gabi Melman.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -66,6 +69,51 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## {fmt}
+
+**License:** MIT License (with an optional exception for embedded object code)
+**Copyright:** Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
+**Website:** https://github.com/fmtlib/fmt
+**Version:** 11.2.0 (`FMT_VERSION 110200`), bundled with spdlog v1.15.3
+
+spdlog is built with its bundled copy of {fmt} (`SPDLOG_FMT_EXTERNAL` is off), so {fmt}
+is statically compiled into this application as part of spdlog. The license is
+installed as `share/doc/PolySeg/licenses/fmt-LICENSE.txt`.
+
+### License Full Text
+
+```
+Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--- Optional exception to the license ---
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into a machine-executable object form of such
+source code, you may redistribute such embedded portions in such object form
+without including the above copyright and permission notices.
+```
 
 ---
 
@@ -121,4 +169,4 @@ Plugins are separate processes (subprocess communication) and do not affect Poly
 
 ---
 
-**Last Updated:** May 5, 2026
+**Last Updated:** December 29, 2026
