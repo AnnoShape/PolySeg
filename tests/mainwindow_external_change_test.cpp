@@ -15,8 +15,8 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QTemporaryDir>
-#include <QTimer>
 #include <QTimeZone>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -37,7 +37,8 @@ const QVector<QPointF> kTriangle = {{0.2, 0.2}, {0.4, 0.2}, {0.4, 0.4}};
 QByteArray ReadFile(const QString& path)
 {
   QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) return {};
+  if (!file.open(QIODevice::ReadOnly))
+    return {};
   return file.readAll();
 }
 
@@ -97,7 +98,8 @@ class MainWindowExternalChangeTest : public ::testing::Test
                      [&]()
                      {
                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                       if (box == nullptr) return;
+                       if (box == nullptr)
+                         return;
                        boxes_.push_back(box->windowTitle().toStdString());
                        for (QAbstractButton* button : box->buttons())
                        {
@@ -269,7 +271,8 @@ TEST_F(MainWindowExternalChangeTest, OverwriteOfChangedProjectFileKeepsBackup)
   // Its own write is the new baseline.
   boxes_.clear();
   Run([this]() { window_->SaveProject(); }, "Overwrite");
-  for (const std::string& title : boxes_) EXPECT_NE(title, "Project File Changed");
+  for (const std::string& title : boxes_)
+    EXPECT_NE(title, "Project File Changed");
   EXPECT_FALSE(QFile::exists(ProjectFile() + ".bak.1"));
 }
 
@@ -280,7 +283,8 @@ TEST_F(MainWindowExternalChangeTest, RemovedProjectFileIsWrittenWithoutAsking)
 
   Run([this]() { window_->SaveProject(); }, "Overwrite");
 
-  for (const std::string& title : boxes_) EXPECT_NE(title, "Project File Changed");
+  for (const std::string& title : boxes_)
+    EXPECT_NE(title, "Project File Changed");
   EXPECT_TRUE(QFile::exists(ProjectFile()));
   EXPECT_FALSE(QFile::exists(ProjectFile() + ".bak"));
 }

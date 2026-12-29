@@ -947,8 +947,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   return label_written;
 }
 
-bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels,
-                                                const std::string& mine)
+bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels, const std::string& mine)
 {
   const QString label_path = labels.LabelPath(current_image_path_);
   const bool on_disk = QFile::exists(label_path);
@@ -957,8 +956,7 @@ bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels,
                           "Reload from Disk: show the version on disk; your polygons are saved "
                           "to a .bak file.\n"
                           "Keep Mine: save your polygons%3.")
-                      .arg(QDir::toNativeSeparators(label_path),
-                           on_disk ? "changed" : "removed",
+                      .arg(QDir::toNativeSeparators(label_path), on_disk ? "changed" : "removed",
                            on_disk ? "; the version on disk is kept in a .bak file" : ""),
                   QMessageBox::NoButton, this);
   QPushButton* reload = box.addButton("Reload from Disk", QMessageBox::AcceptRole);
@@ -984,7 +982,8 @@ bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels,
     QTimer::singleShot(0, this,
                        [this, image = current_image_path_]()
                        {
-                         if (!label_reload_pending_ || current_image_path_ != image) return;
+                         if (!label_reload_pending_ || current_image_path_ != image)
+                           return;
                          LoadImageAtIndex(current_image_index_);
                          statusBar()->showMessage(last_save_error_, kSaveErrorTimeoutMs);
                        });
@@ -999,10 +998,8 @@ bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels,
       last_save_error_ = "Not saved, the version on disk could not be backed up: " + error;
       return false;
     }
-    spdlog::warn("Label file changed on disk; that version backed up to {}",
-                 backup.toStdString());
-    statusBar()->showMessage("The version on disk was backed up to " + backup,
-                             kSaveErrorTimeoutMs);
+    spdlog::warn("Label file changed on disk; that version backed up to {}", backup.toStdString());
+    statusBar()->showMessage("The version on disk was backed up to " + backup, kSaveErrorTimeoutMs);
   }
   // The whole file on disk is in the backup, unreadable lines included.
   unreadable_label_lines_ = 0;

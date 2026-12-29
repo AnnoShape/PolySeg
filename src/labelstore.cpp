@@ -118,12 +118,13 @@ QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
 }
 
 QString LabelStore::BackupLabelText(const QString& image, const std::string& text,
-                                   QString* error) const
+                                    QString* error) const
 {
   const QString labels_dir = LabelsDirectory();
   if (!QDir().mkpath(labels_dir))
   {
-    if (error != nullptr) *error = QString("Cannot create labels directory %1").arg(labels_dir);
+    if (error != nullptr)
+      *error = QString("Cannot create labels directory %1").arg(labels_dir);
     return {};
   }
   const QString target = NextBackupPath(image);

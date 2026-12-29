@@ -1,14 +1,14 @@
 // FileStamp and NextBackupPath (PS-982): detection of files changed by another
 // program between the editor's load and its next write.
 
+#include "filestamp.h"
+
 #include <gtest/gtest.h>
 
 #include <QDateTime>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTimeZone>
-
-#include "filestamp.h"
 
 namespace
 {

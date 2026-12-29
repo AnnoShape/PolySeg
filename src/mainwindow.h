@@ -1,15 +1,17 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include <segcore/annotation_set.h>
+#include <segcore/normalized_format_serializer.h>
+#include <segcore/project.h>
+
 #include <QMainWindow>
+
 #include <optional>
 
 #include "filestamp.h"
 #include "labelstore.h"
 #include "projectconfig.h"
-#include <segcore/annotation_set.h>
-#include <segcore/project.h>
-#include <segcore/normalized_format_serializer.h>
 #include "qtadapter.h"
 
 QT_BEGIN_NAMESPACE
