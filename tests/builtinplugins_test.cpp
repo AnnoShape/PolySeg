@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include "plugincommand.h"
@@ -31,7 +32,11 @@ QByteArray ReadFile(const QString& path)
 bool ValueHasType(const QString& value, const QString& type)
 {
   bool ok = false;
-  if (type == "int")
+  if (type == "int_or_auto" && value == "auto")
+  {
+    return true;
+  }
+  if (type == "int" || type == "int_or_auto")
   {
     value.toInt(&ok);
     return ok;
@@ -72,8 +77,7 @@ QMap<QString, QString> SystemVariables(const QString& action)
 
 // Checks that `args_template` with the plugin settings is a command line the plugin's
 // parser accepts for `action` (tests/plugins/example_plugin_args.json).
-void ExpectAccepted(const PluginConfig& config, const QString& action,
-                    const QString& args_template)
+void ExpectAccepted(const PluginConfig& config, const QString& action, const QString& args_template)
 {
   SCOPED_TRACE((config.plugin_id + " " + action).toStdString());
   const QJsonObject spec = LoadFixture()
@@ -125,6 +129,32 @@ void ExpectAccepted(const PluginConfig& config, const QString& action,
   {
     EXPECT_TRUE(given.contains(required.toString())) << required.toString().toStdString();
   }
+}
+
+// Runs `args_template` with the plugin settings through the parser of the example script
+// itself (tests/plugins/check_plugin_args.py stubs its machine learning imports).
+void ExpectScriptAccepts(const PluginConfig& config, const QString& action,
+                         const QString& args_template)
+{
+  SCOPED_TRACE((config.plugin_id + " " + action).toStdString());
+  const QString python = QStandardPaths::findExecutable("python3");
+  ASSERT_FALSE(python.isEmpty()) << "python3 is needed to check the example plugin scripts";
+
+  QMap<QString, QString> vars = config.settings;
+  const QMap<QString, QString> system = SystemVariables(action);
+  for (auto it = system.begin(); it != system.end(); ++it)
+  {
+    vars[it.key()] = it.value();
+  }
+  const QString script = QString(POLYSEG_SOURCE_DIR "/examples/plugins/") +
+                         builtinplugins::Find(config.plugin_id)->script_file;
+  QProcess process;
+  process.start(
+      python, QStringList{"-I", POLYSEG_SOURCE_DIR "/tests/plugins/check_plugin_args.py", script} +
+                  plugincommand::ExpandArguments(args_template, vars));
+  ASSERT_TRUE(process.waitForFinished(30000)) << process.errorString().toStdString();
+  EXPECT_EQ(process.exitStatus(), QProcess::NormalExit);
+  EXPECT_EQ(process.exitCode(), 0) << process.readAllStandardError().toStdString();
 }
 
 void ExpectAllActionsAccepted(const PluginConfig& config)
@@ -205,14 +235,15 @@ TEST(BuiltinPluginsTest, Detectron2TrainedModelsGetTheProjectClassCount)
   const PluginConfig scratch = Configured("detectron2", "scratch", selection);
   EXPECT_EQ(scratch.settings["config"], "COCO-InstanceSegmentation/mask_rcnn_R_101_FPN_3x.yaml");
   EXPECT_EQ(scratch.settings["model"], "models/detectron2/model_final.pth");
-  EXPECT_TRUE(scratch.detect_args.contains("--num-classes {classes}"));
-  EXPECT_TRUE(scratch.serve_args.contains("--num-classes {classes}"));
+  EXPECT_TRUE(scratch.detect_args.contains("--num-classes {num_classes}"));
+  EXPECT_TRUE(scratch.serve_args.contains("--num-classes {num_classes}"));
+  EXPECT_EQ(scratch.settings["num_classes"], "2");
   ExpectAllActionsAccepted(scratch);
 
   selection.model_path = "/projects/p/models/mine.pth";
   const PluginConfig existing = Configured("detectron2", "existing", selection);
   EXPECT_EQ(existing.settings["model"], "models/mine.pth");
-  EXPECT_TRUE(existing.detect_args.contains("--num-classes {classes}"));
+  EXPECT_EQ(existing.settings["num_classes"], "2");
   ExpectAllActionsAccepted(existing);
 }
 
@@ -226,13 +257,83 @@ TEST(BuiltinPluginsTest, Detectron2ZooWeightsKeepTheZooClasses)
 
   EXPECT_EQ(config.settings["config"], "Misc/cascade_mask_rcnn_R_50_FPN_3x.yaml");
   EXPECT_EQ(config.settings["model"], "/elsewhere/model_final_f10217.pkl");
-  EXPECT_FALSE(config.detect_args.contains("--num-classes"));
-  EXPECT_FALSE(config.serve_args.contains("--num-classes"));
+  // The argument is always there, so a model registered later can set the class count.
+  EXPECT_TRUE(config.detect_args.contains("--num-classes {num_classes}"));
+  EXPECT_TRUE(config.serve_args.contains("--num-classes {num_classes}"));
+  EXPECT_EQ(config.settings["num_classes"], "auto");
   ExpectAllActionsAccepted(config);
 
   // No file: the script loads the zoo checkpoint of the config.
   selection.model_path.clear();
   EXPECT_TRUE(Configured("detectron2", "downloaded", selection).settings["model"].isEmpty());
+}
+
+TEST(BuiltinPluginsTest, RegisteredModelGetsTheProjectClassCount)
+{
+  builtinplugins::Selection selection;
+  selection.architecture = "mask_rcnn";
+  selection.backbone = "R_50_FPN";
+  selection.class_count = 2;
+  PluginConfig config = Configured("detectron2", "downloaded", selection);
+  ASSERT_EQ(config.settings["num_classes"], "auto");
+
+  // Trained after the wizard on a project that now has class ids 0..4.
+  QVector<ProjectClass> classes(2);
+  classes[0].id = 0;
+  classes[1].id = 4;
+  EXPECT_EQ(builtinplugins::ClassCount(classes), 5);
+  EXPECT_EQ(builtinplugins::ClassCount({}), 1);
+  builtinplugins::UseTrainedModel("models/v2/model_final.pth", builtinplugins::ClassCount(classes),
+                                  &config);
+  EXPECT_EQ(config.settings["model"], "models/v2/model_final.pth");
+  EXPECT_EQ(config.settings["num_classes"], "5");
+  const QStringList words = plugincommand::ExpandArguments(config.detect_args, config.settings);
+  ASSERT_TRUE(words.contains("--num-classes"));
+  EXPECT_EQ(words[words.indexOf("--num-classes") + 1], "5");
+  ExpectAllActionsAccepted(config);
+
+  // Plugins without the setting only get the model.
+  PluginConfig custom;
+  builtinplugins::UseTrainedModel("models/v2/best.pt", 5, &custom);
+  EXPECT_EQ(custom.settings["model"], "models/v2/best.pt");
+  EXPECT_FALSE(custom.settings.contains("num_classes"));
+}
+
+TEST(BuiltinPluginsTest, DetectAndServeArgumentsAreAcceptedByTheScripts)
+{
+  builtinplugins::Selection selection;
+  selection.class_count = 3;
+  selection.architecture = "UnetPlusPlus";
+  selection.backbone = "efficientnet-b3";
+  const PluginConfig smp = Configured("smp", "imagenet", selection);
+
+  selection.architecture = "mask_rcnn";
+  selection.backbone = "R_50_FPN";
+  const PluginConfig scratch = Configured("detectron2", "scratch", selection);
+  const PluginConfig zoo = Configured("detectron2", "downloaded", selection);  // no file
+  PluginConfig registered = zoo;
+  builtinplugins::UseTrainedModel("models/v1/model_final.pth", 3, &registered);
+
+  for (const PluginConfig& config : {smp, scratch, zoo, registered})
+  {
+    ExpectScriptAccepts(config, "detect", config.detect_args);
+    ExpectScriptAccepts(config, "serve", config.serve_args);
+  }
+}
+
+// Disabled until the example scripts take the PolySeg dataset arguments (PS-946):
+// the scripts here still lack --num-workers, and Detectron2 trains from --images/--labels
+// instead of --data. Enable it once they are on the target branch.
+TEST(BuiltinPluginsTest, DISABLED_TrainArgumentsAreAcceptedByTheScripts)
+{
+  for (const QString& id : {QStringLiteral("smp"), QStringLiteral("detectron2")})
+  {
+    builtinplugins::Selection selection;
+    selection.architecture = id == "smp" ? "Unet" : "mask_rcnn";
+    selection.backbone = id == "smp" ? "resnet34" : "R_50_FPN";
+    const PluginConfig config = Configured(id, "scratch", selection);
+    ExpectScriptAccepts(config, "train", config.train_args);
+  }
 }
 
 TEST(BuiltinPluginsTest, Detectron2ConfigFileOnlyForZooCombinations)
@@ -251,8 +352,7 @@ TEST(BuiltinPluginsTest, InstallFilesCopiesTheBundledScriptAndRequirements)
   {
     const builtinplugins::Spec& spec = *builtinplugins::Find(id);
     QString error;
-    ASSERT_TRUE(builtinplugins::InstallFiles(spec, project.path(), &error))
-        << error.toStdString();
+    ASSERT_TRUE(builtinplugins::InstallFiles(spec, project.path(), &error)) << error.toStdString();
     EXPECT_EQ(ReadFile(project.filePath(builtinplugins::ProjectScriptPath(spec))),
               ReadFile(QString(POLYSEG_SOURCE_DIR "/examples/plugins/") + spec.script_file));
     EXPECT_EQ(ReadFile(project.filePath(builtinplugins::ProjectRequirementsPath(spec))),
@@ -279,8 +379,16 @@ TEST(BuiltinPluginsTest, InstallFilesKeepsAnEditedScriptAsBackup)
     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
     file.write("# edited\n");
   }
-  ASSERT_TRUE(builtinplugins::InstallFiles(spec, project.path(), nullptr));
+  QStringList backups;
+  ASSERT_TRUE(builtinplugins::InstallFiles(spec, project.path(), nullptr, &backups));
   EXPECT_EQ(ReadFile(script), bundled);
+  EXPECT_EQ(ReadFile(script + ".bak"), QByteArray("# edited\n"));
+  EXPECT_EQ(backups, QStringList{script + ".bak"});
+
+  // Installing again over the bundled script keeps the backup and reports nothing.
+  backups.clear();
+  ASSERT_TRUE(builtinplugins::InstallFiles(spec, project.path(), nullptr, &backups));
+  EXPECT_TRUE(backups.isEmpty());
   EXPECT_EQ(ReadFile(script + ".bak"), QByteArray("# edited\n"));
 }
 

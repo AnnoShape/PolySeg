@@ -1,5 +1,6 @@
 #include "pluginwizard.h"
 
+#include <QDir>
 #include <QMessageBox>
 #include <QVBoxLayout>
 
@@ -182,12 +183,26 @@ void PluginWizard::accept()
   if (const builtinplugins::Spec* spec = builtinplugins::Find(selected_plugin_id_))
   {
     QString error;
-    if (!builtinplugins::InstallFiles(*spec, project_dir_, &error))
+    QStringList backups;
+    if (!builtinplugins::InstallFiles(*spec, project_dir_, &error, &backups))
     {
-      QMessageBox::critical(this, tr("Plugin Not Installed"),
-                            tr("Could not copy the %1 plugin into the project:\n%2")
-                                .arg(spec->name, error));
+      QMessageBox::critical(
+          this, tr("Plugin Not Installed"),
+          tr("Could not copy the %1 plugin into the project:\n%2").arg(spec->name, error));
       return;
+    }
+    if (!backups.isEmpty())
+    {
+      QStringList paths;
+      for (const QString& backup : backups)
+      {
+        paths.append(QDir::toNativeSeparators(backup));
+      }
+      QMessageBox::information(
+          this, tr("Previous Plugin Files Kept"),
+          tr("The project had changed copies of the %1 plugin files. They were replaced with "
+             "the bundled ones and kept as:\n%2")
+              .arg(spec->name, paths.join('\n')));
     }
   }
   QWizard::accept();

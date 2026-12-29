@@ -414,6 +414,13 @@ def serve(config_file, model_weights, confidence, num_classes):
     return 0
 
 
+def num_classes_or_auto(value):
+    """--num-classes value: a class count, or "auto"/empty for the classes of the zoo weights."""
+    if value.strip().lower() in ("", "auto"):
+        return None
+    return int(value)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description='Detectron2 Plugin for PolySeg')
     subparsers = parser.add_subparsers(dest='action', help='Action to perform')
@@ -429,7 +436,7 @@ def build_parser():
                                help='Model weights path (default: pretrained from model zoo)')
     detect_parser.add_argument('--conf', type=float, default=0.5,
                                help='Confidence threshold (0-1)')
-    detect_parser.add_argument('--num-classes', type=int, default=None,
+    detect_parser.add_argument('--num-classes', type=num_classes_or_auto, default=None,
                                help='Number of classes (required for custom-trained models)')
 
     # Serve subcommand (persistent process, PolySeg serve protocol v1)
@@ -441,7 +448,7 @@ def build_parser():
                               help='Model weights path (default: pretrained from model zoo)')
     serve_parser.add_argument('--conf', type=float, default=0.5,
                               help='Confidence threshold (0-1)')
-    serve_parser.add_argument('--num-classes', type=int, default=None,
+    serve_parser.add_argument('--num-classes', type=num_classes_or_auto, default=None,
                               help='Number of classes (required for custom-trained models)')
 
     # Train subcommand

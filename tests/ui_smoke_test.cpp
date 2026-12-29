@@ -7,20 +7,19 @@
 
 #include <gtest/gtest.h>
 
-#include <cstring>
-#include <new>
-
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequenceEdit>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
@@ -40,6 +39,8 @@
 #include <QTextEdit>
 #include <QTimer>
 
+#include <cstring>
+#include <new>
 #include <ostream>
 #include <stdexcept>
 
@@ -980,16 +981,16 @@ TEST(PluginWizardTest, Detectron2CascadeNeedsTheR50Backbone)
 
   // The page refuses with a message box; close it as soon as it opens.
   bool warned = false;
-  QTimer::singleShot(0,
-                     [&warned]()
-                     {
-                       if (auto* box =
-                               qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
-                       {
-                         warned = true;
-                         box->close();
-                       }
-                     });
+  QTimer::singleShot(
+      0,
+      [&warned]()
+      {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+        {
+          warned = true;
+          box->close();
+        }
+      });
   wizard.next();
   EXPECT_TRUE(warned);
   EXPECT_EQ(wizard.currentId(), Page_ModelSelection);
@@ -1016,6 +1017,39 @@ TEST(PluginWizardTest, AcceptCopiesTheBuiltinPluginIntoTheProject)
   EXPECT_EQ(wizard.result(), QDialog::Accepted);
   EXPECT_TRUE(IsAvailableInProject(config, project.path()));
   EXPECT_TRUE(QFile::exists(project.filePath("plugin/requirements/smp.txt")));
+}
+
+TEST(PluginWizardTest, AcceptKeepsAnEditedScriptAndSaysSo)
+{
+  QTemporaryDir project;
+  ASSERT_TRUE(project.isValid());
+  const QString script = project.filePath("plugin/smp_plugin.py");
+  ASSERT_TRUE(QDir().mkpath(project.filePath("plugin")));
+  {
+    QFile file(script);
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("# edited by the user\n");
+  }
+
+  PluginWizard wizard(nullptr, project.path());
+  wizard.SetSelectedPluginId("smp");
+  QString message;
+  QTimer::singleShot(
+      0,
+      [&message]()
+      {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+        {
+          message = box->text();
+          box->close();
+        }
+      });
+  wizard.accept();
+  EXPECT_EQ(wizard.result(), QDialog::Accepted);
+  EXPECT_TRUE(message.contains(QDir::toNativeSeparators(script + ".bak"))) << message.toStdString();
+  QFile backup(script + ".bak");
+  ASSERT_TRUE(backup.open(QIODevice::ReadOnly));
+  EXPECT_EQ(backup.readAll(), QByteArray("# edited by the user\n"));
 }
 
 TEST(PluginWizardTest, BackFromPretrainedRebuildsModelSelection)
@@ -1095,6 +1129,21 @@ TEST(DownloadPageTest, IncompleteUntilInitializedWithoutDownload)
   EXPECT_TRUE(page->isComplete());
   EXPECT_TRUE(page->validatePage());
   EXPECT_FALSE(Child<QPushButton>(page, "cancel_button_")->isEnabled());
+}
+
+TEST(DownloadPageTest, SaysThatLvisFallsBackToCocoWeights)
+{
+  PluginWizard wizard(nullptr, "/tmp/project");
+  wizard.SetSelectedPluginId("detectron2");
+  wizard.SetSelectedArchitecture("mask_rcnn");
+  wizard.SetSelectedBackbone("R_50_FPN");
+  wizard.SetSelectedModelId("lvis_mask_rcnn_R_50_FPN");
+  auto* page = wizard.page(Page_Download);
+  page->initializePage();
+  EXPECT_TRUE(page->isComplete());
+  const QString text = Child<QLabel>(page, "progress_label_")->text();
+  EXPECT_TRUE(text.contains("LVIS")) << text.toStdString();
+  EXPECT_TRUE(text.contains("COCO")) << text.toStdString();
 }
 
 TEST(CustomConfigurationPageTest, RestoresSettingsFromWizard)

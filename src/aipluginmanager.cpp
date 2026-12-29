@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "atomicfile.h"
+#include "builtinplugins.h"
 #include "classlookup.h"
 #include "imageextensions.h"
 #include "logger.h"
@@ -1296,7 +1297,8 @@ void AIPluginManager::RegisterModelManually()
 
     // Automatically update plugin settings to use this newly registered model for detection
     PluginConfig plugin = project_config_->GetPluginConfig();
-    plugin.settings["model"] = path;  // Update detection model
+    builtinplugins::UseTrainedModel(path, builtinplugins::ClassCount(project_config_->GetClasses()),
+                                    &plugin);
     project_config_->SetPluginConfig(plugin);
 
     QMessageBox::information(nullptr, "Model Registered",

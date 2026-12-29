@@ -79,7 +79,20 @@ void DownloadPage::StartDownload()
     // No download needed (e.g., SMP uses PyTorch auto-download)
     download_complete_ = true;
     ui_->progress_bar_->setValue(100);
-    ui_->progress_label_->setText(tr("No download required"));
+    const QString model_id = wizard_->GetSelectedModelId();
+    if (model_id.startsWith("lvis_") || model_id.startsWith("cityscapes_"))
+    {
+      // PolySeg has no download for them; the plugin loads the zoo checkpoint of its config.
+      ui_->progress_label_->setText(
+          tr("No %1 weights are available for download. The plugin uses the COCO weights "
+             "of the Detectron2 model zoo instead (80 COCO classes).")
+              .arg(model_id.startsWith("lvis_") ? tr("LVIS") : tr("Cityscapes")));
+      ui_->progress_label_->setWordWrap(true);
+    }
+    else
+    {
+      ui_->progress_label_->setText(tr("No download required"));
+    }
     ui_->deps_checkbox_->setChecked(true);
     ui_->verify_checkbox_->setChecked(true);
     ui_->test_checkbox_->setChecked(true);

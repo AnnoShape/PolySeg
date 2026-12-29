@@ -2,6 +2,8 @@
 #define BUILTINPLUGINS_H
 
 #include <QString>
+#include <QStringList>
+#include <QVector>
 
 #include "projectconfig.h"
 
@@ -30,8 +32,8 @@ struct Selection
   QString backbone;      // SMP encoder ("resnet34") or Detectron2 backbone ("R_50_FPN")
   QString model_path;    // Weights file chosen or downloaded; may be empty
   double confidence = 0.5;
-  int image_size = 512;   // SMP input size, a multiple of 32
-  int class_count = 1;    // Highest project class id + 1
+  int image_size = 512;  // SMP input size, a multiple of 32
+  int class_count = 1;   // Highest project class id + 1
 };
 
 // The built-in plugin with this id, or nullptr (custom plugins).
@@ -53,8 +55,17 @@ void Configure(const Spec& spec, const Selection& selection, const QString& proj
                PluginConfig* config);
 
 // Copies the script and requirements to ProjectScriptPath/ProjectRequirementsPath. A file
-// that differs from the bundled one (e.g. edited by the user) is kept as "<file>.bak".
-bool InstallFiles(const Spec& spec, const QString& project_dir, QString* error);
+// that differs from the bundled one (e.g. edited by the user) is kept as "<file>.bak"; the
+// paths of those copies are appended to `backups`.
+bool InstallFiles(const Spec& spec, const QString& project_dir, QString* error,
+                  QStringList* backups = nullptr);
+
+// The class count of a model trained on the project: highest class id + 1, at least 1.
+int ClassCount(const QVector<ProjectClass>& classes);
+
+// Points detection at a model trained on the project (model registration). Detectron2 loads
+// it with the project class count instead of the class count of the zoo weights.
+void UseTrainedModel(const QString& model_path, int class_count, PluginConfig* config);
 
 }  // namespace builtinplugins
 

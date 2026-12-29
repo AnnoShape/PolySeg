@@ -1,10 +1,10 @@
 #include "builtinplugins.h"
 
-#include <algorithm>
-
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+
+#include <algorithm>
 
 #include "atomicfile.h"
 
@@ -24,6 +24,10 @@ namespace builtinplugins
 
 namespace
 {
+
+// Setting of the Detectron2 --num-classes value, and its value for the model zoo classes.
+const char kNumClassesKey[] = "num_classes";
+const char kZooNumClasses[] = "auto";
 
 // Folder of the plugin files inside the project (README "Available Plugins").
 const char kProjectPluginDir[] = "plugin";
@@ -46,14 +50,16 @@ const char kSmpServeArgs[] =
     "serve --architecture {architecture} --encoder {encoder} --weights {model} "
     "--conf {confidence} --classes {classes} --img-size {img_size}";
 
+// {num_classes} is "auto" for model zoo weights (the zoo classes) and the project class
+// count for weights trained on the project; registering a model updates it.
 const char kDetectron2DetectArgs[] =
-    "detect --image {image} --config {config} --model {model} --conf {confidence}";
+    "detect --image {image} --config {config} --model {model} --conf {confidence} "
+    "--num-classes {num_classes}";
 const char kDetectron2TrainArgs[] =
     "train --data {data_yaml} --output {train_output} --config {config} --max-iter {max_iter} "
     "--batch-size {batch_size} --lr {lr} --num-workers {num_workers}";
-const char kDetectron2ServeArgs[] = "serve --config {config} --model {model} --conf {confidence}";
-// Weights trained on the project have its classes; the model zoo weights have their own.
-const char kNumClassesArg[] = " --num-classes {classes}";
+const char kDetectron2ServeArgs[] =
+    "serve --config {config} --model {model} --conf {confidence} --num-classes {num_classes}";
 
 QString ResourcePath(const QString& relative_path)
 {
@@ -89,16 +95,14 @@ void ConfigureSmp(const Selection& selection, const QString& model, PluginConfig
   settings["num_workers"] = "2";
 }
 
-void ConfigureDetectron2(const Selection& selection, const QString& model,
-                         PluginConfig* config)
+void ConfigureDetectron2(const Selection& selection, const QString& model, PluginConfig* config)
 {
   // Model zoo weights (downloaded, or the zoo checkpoint of the config when `model` is
-  // empty) have the zoo classes; --num-classes would not match them.
+  // empty) have the zoo classes; weights trained on the project have its classes.
   const bool zoo_weights = config->model_source == "downloaded";
-  const QString num_classes = zoo_weights ? QString() : QString(kNumClassesArg);
-  config->detect_args = kDetectron2DetectArgs + num_classes;
+  config->detect_args = kDetectron2DetectArgs;
   config->train_args = kDetectron2TrainArgs;
-  config->serve_args = kDetectron2ServeArgs + num_classes;
+  config->serve_args = kDetectron2ServeArgs;
 
   QString zoo_config = Detectron2ConfigFile(selection.architecture, selection.backbone);
   if (zoo_config.isEmpty())
@@ -108,8 +112,8 @@ void ConfigureDetectron2(const Selection& selection, const QString& model,
 
   QMap<QString, QString>& settings = config->settings;
   settings["config"] = zoo_config;
-  settings["model"] =
-      model.isEmpty() && !zoo_weights ? "models/detectron2/model_final.pth" : model;
+  settings[kNumClassesKey] = zoo_weights ? QString(kZooNumClasses) : settings.value("classes");
+  settings["model"] = model.isEmpty() && !zoo_weights ? "models/detectron2/model_final.pth" : model;
   settings["train_output"] = "models/detectron2";
   settings["max_iter"] = "1000";
   settings["batch_size"] = "2";
@@ -117,8 +121,10 @@ void ConfigureDetectron2(const Selection& selection, const QString& model,
   settings["num_workers"] = "2";
 }
 
-// Writes `data` to `path` unless it already holds it; other content is kept as "<path>.bak".
-bool WriteIfChanged(const QString& path, const QByteArray& data, QString* error)
+// Writes `data` to `path` unless it already holds it; other content is kept as "<path>.bak",
+// which is appended to `backups`.
+bool WriteIfChanged(const QString& path, const QByteArray& data, QStringList* backups,
+                    QString* error)
 {
   QFile existing(path);
   if (existing.exists())
@@ -139,11 +145,16 @@ bool WriteIfChanged(const QString& path, const QByteArray& data, QString* error)
       }
       return false;
     }
+    if (backups != nullptr)
+    {
+      backups->append(backup);
+    }
   }
   return atomicfile::WriteFile(path, data, atomicfile::Mode::kBinary, error);
 }
 
-bool CopyResource(const QString& resource, const QString& destination, QString* error)
+bool CopyResource(const QString& resource, const QString& destination, QStringList* backups,
+                  QString* error)
 {
   QFile source(resource);
   if (!source.open(QIODevice::ReadOnly))
@@ -163,7 +174,7 @@ bool CopyResource(const QString& resource, const QString& destination, QString* 
     }
     return false;
   }
-  return WriteIfChanged(destination, source.readAll(), error);
+  return WriteIfChanged(destination, source.readAll(), backups, error);
 }
 
 }  // namespace
@@ -224,14 +235,35 @@ void Configure(const Spec& spec, const Selection& selection, const QString& proj
   }
 }
 
-bool InstallFiles(const Spec& spec, const QString& project_dir, QString* error)
+bool InstallFiles(const Spec& spec, const QString& project_dir, QString* error,
+                  QStringList* backups)
 {
   InitBuiltinPluginResources();
   const QDir project(project_dir);
   return CopyResource(ResourcePath(spec.script_file), project.filePath(ProjectScriptPath(spec)),
-                      error) &&
+                      backups, error) &&
          CopyResource(ResourcePath("requirements/" + spec.requirements_file),
-                      project.filePath(ProjectRequirementsPath(spec)), error);
+                      project.filePath(ProjectRequirementsPath(spec)), backups, error);
+}
+
+int ClassCount(const QVector<ProjectClass>& classes)
+{
+  int count = 1;
+  for (const ProjectClass& project_class : classes)
+  {
+    count = std::max(count, project_class.id + 1);
+  }
+  return count;
+}
+
+void UseTrainedModel(const QString& model_path, int class_count, PluginConfig* config)
+{
+  config->settings["model"] = model_path;
+  // Trained weights have the project classes, not those of the weights they started from.
+  if (config->settings.contains(kNumClassesKey))
+  {
+    config->settings[kNumClassesKey] = QString::number(std::max(class_count, 1));
+  }
 }
 
 }  // namespace builtinplugins

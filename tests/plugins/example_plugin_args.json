@@ -1,10 +1,11 @@
 {
   "description": [
     "Command-line options the example plugins accept, per action (the first word of the",
-    "arguments). Types: str, int, float, multiple_of_32 (positive int divisible by 32). 'required'",
-    "lists the options an action needs, whether argparse or the action checks them. Used by",
-    "tests/builtinplugins_test.cpp against the arguments the plugin wizard writes",
-    "(src/builtinplugins.cpp); a Python test can compare it with the scripts' parsers."
+    "arguments). Types: str, int, int_or_auto (an int or \"auto\"), float, multiple_of_32",
+    "(positive int divisible by 32). 'required' lists the options an action needs, whether",
+    "argparse or the action checks them. Used by tests/builtinplugins_test.cpp against the",
+    "arguments the plugin wizard writes (src/builtinplugins.cpp); the same test also runs",
+    "them through the scripts' parsers (tests/plugins/check_plugin_args.py)."
   ],
   "smp": {
     "script": "examples/plugins/smp_plugin.py",
@@ -124,7 +125,7 @@
           "--config": "str",
           "--model": "str",
           "--conf": "float",
-          "--num-classes": "int"
+          "--num-classes": "int_or_auto"
         }
       },
       "train": {
@@ -149,7 +150,7 @@
           "--config": "str",
           "--model": "str",
           "--conf": "float",
-          "--num-classes": "int"
+          "--num-classes": "int_or_auto"
         }
       }
     }
