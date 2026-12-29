@@ -2015,20 +2015,22 @@ void MainWindow::RejectCurrentAnnotations()
   }
 
   // The review moves on to the next image, so the deletion cannot be undone: always ask.
-  QString question =
-      labels.GetLabelState(current_image_path_) == LabelStore::LabelState::kAnnotated
-          ? QString("This image already has approved labels.\n\n"
-                    "Reject the AI detections and delete all %1 polygons?\n"
-                    "This cannot be undone.")
-          : QString("Reject the AI detections and delete all %1 polygons?\n"
-                    "This cannot be undone.");
+  QString question = labels.GetLabelState(current_image_path_) == LabelStore::LabelState::kAnnotated
+                         ? QString(
+                               "This image already has approved labels.\n\n"
+                               "Reject the AI detections and delete all %1 polygons?\n"
+                               "This cannot be undone.")
+                         : QString(
+                               "Reject the AI detections and delete all %1 polygons?\n"
+                               "This cannot be undone.");
   question = question.arg(ui->label->GetAnnotationCount());
   const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet();
   if (set != nullptr && set->GetInProgress() != nullptr)
     question += "\nThe polygon being drawn is discarded.";
   const QMessageBox::StandardButton answer = QMessageBox::question(
       this, "Reject & Clear", question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-  if (answer != QMessageBox::Yes) return;
+  if (answer != QMessageBox::Yes)
+    return;
 
   ui->label->DeleteAllPolygons();
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
