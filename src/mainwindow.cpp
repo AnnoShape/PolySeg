@@ -41,6 +41,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTextEdit>
+#include <QTimer>
 #include <QToolTip>
 #include <QVBoxLayout>
 
@@ -54,6 +55,7 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "edgeassistdialogs.h"
+#include "filestamp.h"
 #include "imageextensions.h"
 #include "imagenavigator.h"
 #include "importedimagename.h"
@@ -828,12 +830,50 @@ bool MainWindow::SaveProjectConfig()
     statusBar()->showMessage("Project file not saved: " + last_save_error_, kSaveErrorTimeoutMs);
     return false;
   }
+  // A project file removed on disk is written again without asking: nothing is lost.
+  const FileStamp on_disk = FileStamp::Capture(project_file_path_);
+  if (on_disk.Exists() && !on_disk.SameContentAs(project_file_stamp_) &&
+      !ConfirmOverwriteOfChangedProjectFile())
+  {
+    statusBar()->showMessage("Project file not saved: " + last_save_error_, kSaveErrorTimeoutMs);
+    return false;
+  }
   if (!project_config_.SaveToFile(project_file_path_, &error))
   {
     last_save_error_ = error;
     statusBar()->showMessage("Project file not saved: " + error, kSaveErrorTimeoutMs);
     return false;
   }
+  project_file_stamp_ = FileStamp::Capture(project_file_path_);
+  return true;
+}
+
+bool MainWindow::ConfirmOverwriteOfChangedProjectFile()
+{
+  const QString path = QDir::toNativeSeparators(project_file_path_);
+  const QString backup = NextBackupPath(project_file_path_);
+  QMessageBox box(QMessageBox::Warning, "Project File Changed",
+                  QString("%1 was changed by another program since PolySeg loaded it.\n\n"
+                          "Overwrite: PolySeg writes its settings and keeps the version on disk "
+                          "in %2.\n"
+                          "Cancel: nothing is written; reopen the project to load the other "
+                          "version.")
+                      .arg(path, QDir::toNativeSeparators(backup)),
+                  QMessageBox::Cancel, this);
+  QPushButton* overwrite = box.addButton("Overwrite", QMessageBox::AcceptRole);
+  box.setDefaultButton(QMessageBox::Cancel);
+  box.exec();
+  if (box.clickedButton() != overwrite)
+  {
+    last_save_error_ = QString("%1 was changed by another program; nothing was written.").arg(path);
+    return false;
+  }
+  if (!QFile::copy(project_file_path_, backup))
+  {
+    last_save_error_ = QString("Cannot back up %1 to %2.").arg(path, backup);
+    return false;
+  }
+  spdlog::warn("Changed project file backed up to {}", backup.toStdString());
   return true;
 }
 
@@ -858,8 +898,22 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   const auto* art = project_core_.GetArtifact(current_artifact_id_);
   if (!art) return true;
 
+  if (label_reload_pending_)
+  {
+    last_save_error_ = "The label file is being reloaded from disk.";
+    return false;
+  }
+
   const LabelStore labels = Labels();
+  const std::string text =
+      segcore::SegmentsToNormalizedFormat(anns.GetSegments(), art->width(), art->height());
   QString error;
+  if (!FileStamp::Capture(labels.LabelPath(current_image_path_)).SameContentAs(label_stamp_) &&
+      !KeepMyLabelsOverExternalChange(labels, text))
+  {
+    statusBar()->showMessage(last_save_error_, kSaveErrorTimeoutMs);
+    return false;
+  }
   if (unreadable_label_lines_ > 0)
   {
     // The file still holds lines the editor could not load; keep a copy before
@@ -876,9 +930,12 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
     statusBar()->showMessage("Original label file with unreadable lines backed up to " + backup,
                              kSaveErrorTimeoutMs);
   }
-  const bool label_written = labels.WriteLabels(current_image_path_, anns.GetSegments(),
-                                                art->width(), art->height(), kind, &error);
-  if (!label_written)
+  const bool label_written = labels.WriteLabelText(current_image_path_, text, kind, &error);
+  if (label_written)
+  {
+    label_stamp_ = FileStamp::Capture(labels.LabelPath(current_image_path_));
+  }
+  else
   {
     last_save_error_ = error;
     statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
@@ -888,6 +945,68 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
   pending_stats_csv_ = PendingStatsCsv{labels.LabelPath(current_image_path_), label_written,
                                        !anns.GetSegments().empty()};
   return label_written;
+}
+
+bool MainWindow::KeepMyLabelsOverExternalChange(const LabelStore& labels,
+                                                const std::string& mine)
+{
+  const QString label_path = labels.LabelPath(current_image_path_);
+  const bool on_disk = QFile::exists(label_path);
+  QMessageBox box(QMessageBox::Warning, "Label File Changed",
+                  QString("%1 was %2 by another program since PolySeg loaded it.\n\n"
+                          "Reload from Disk: show the version on disk; your polygons are saved "
+                          "to a .bak file.\n"
+                          "Keep Mine: save your polygons%3.")
+                      .arg(QDir::toNativeSeparators(label_path),
+                           on_disk ? "changed" : "removed",
+                           on_disk ? "; the version on disk is kept in a .bak file" : ""),
+                  QMessageBox::NoButton, this);
+  QPushButton* reload = box.addButton("Reload from Disk", QMessageBox::AcceptRole);
+  box.addButton("Keep Mine", QMessageBox::RejectRole);
+  box.setDefaultButton(reload);
+  box.exec();
+
+  QString error;
+  if (box.clickedButton() == reload)
+  {
+    const QString backup = labels.BackupLabelText(current_image_path_, mine, &error);
+    if (backup.isEmpty())
+    {
+      last_save_error_ = "Not reloaded, your polygons could not be backed up: " + error;
+      return false;
+    }
+    spdlog::warn("Label file changed on disk; editor version backed up to {}",
+                 backup.toStdString());
+    last_save_error_ = "Label file reloaded from disk; your polygons were saved to " + backup;
+    // The save may run inside a canvas signal that still uses the annotation set, so the
+    // reload waits until that returns. No save may overwrite the file meanwhile.
+    label_reload_pending_ = true;
+    QTimer::singleShot(0, this,
+                       [this, image = current_image_path_]()
+                       {
+                         if (!label_reload_pending_ || current_image_path_ != image) return;
+                         LoadImageAtIndex(current_image_index_);
+                         statusBar()->showMessage(last_save_error_, kSaveErrorTimeoutMs);
+                       });
+    return false;
+  }
+
+  if (on_disk)
+  {
+    const QString backup = labels.BackupLabelFile(current_image_path_, &error);
+    if (backup.isEmpty())
+    {
+      last_save_error_ = "Not saved, the version on disk could not be backed up: " + error;
+      return false;
+    }
+    spdlog::warn("Label file changed on disk; that version backed up to {}",
+                 backup.toStdString());
+    statusBar()->showMessage("The version on disk was backed up to " + backup,
+                             kSaveErrorTimeoutMs);
+  }
+  // The whole file on disk is in the backup, unreadable lines included.
+  unreadable_label_lines_ = 0;
+  return true;
 }
 
 QVector<QColor> MainWindow::BuildClassColorTable() const
@@ -987,6 +1106,8 @@ void MainWindow::LoadImageAtIndex(int index)
     project_core_.GetAnnotations(current_artifact_id_).LoadSegments(*segments);
   }
   unreadable_label_lines_ = static_cast<int>(parse_report.diagnostics.size());
+  label_stamp_ = FileStamp::Capture(Labels().LabelPath(imagePath));
+  label_reload_pending_ = false;
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
@@ -1147,6 +1268,7 @@ void MainWindow::CreateNewProject()
   newWindow->project_directory_ = created.directory;
   newWindow->project_file_path_ = created.project_file;
   newWindow->project_config_ = created.config;
+  newWindow->project_file_stamp_ = FileStamp::Capture(created.project_file);
   newWindow->ApplyProjectEdgeAssistSettings();
 
   // Add to recent projects
@@ -2584,6 +2706,7 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   project_config_ = config;
   project_directory_ = project_dir;
   project_file_path_ = project_file;
+  project_file_stamp_ = FileStamp::Capture(project_file);
   ApplyProjectEdgeAssistSettings();
 
   // Select first class if available

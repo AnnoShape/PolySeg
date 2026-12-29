@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <optional>
 
+#include "filestamp.h"
 #include "labelstore.h"
 #include "projectconfig.h"
 #include <segcore/annotation_set.h>
@@ -171,6 +172,16 @@ class MainWindow : public QMainWindow
   // polygons, which marks the image as reviewed with no objects; kAutoSave
   // follows the auto-save rule in labelstore.h.
   bool SaveCurrentImageLabels(LabelStore::SaveKind kind);
+  // The label file of the shown image changed on disk since it was loaded or last
+  // written here (PS-982). Asks the user: Reload from Disk writes `mine` (the
+  // editor's label text) to a .bak file and reloads the image once the current
+  // event returns; Keep Mine copies the version on disk to a .bak file. True when
+  // the caller may write `mine`; false (reason in last_save_error_) otherwise.
+  bool KeepMyLabelsOverExternalChange(const LabelStore& labels, const std::string& mine);
+  // The project file on disk differs from the one loaded or last written here.
+  // True when the user chose Overwrite and the version on disk was copied to a
+  // .bak file; false (reason in last_save_error_) when nothing may be written.
+  bool ConfirmOverwriteOfChangedProjectFile();
   // Edge assist parameters of the project (the user's QSettings for older projects) -> canvas
   void ApplyProjectEdgeAssistSettings();
   // Writes or removes <label>.stats.csv after an auto-save (see DecideStatsCsvAction)
@@ -242,6 +253,12 @@ class MainWindow : public QMainWindow
   // (PS-904). While non-zero, the status bar shows a marker and the first write
   // copies the file to LabelStore::NextBackupPath() so those lines are not lost.
   int unreadable_label_lines_ = 0;
+  // Label file of the shown image and project file as this window loaded or
+  // last wrote them; a write first checks that they are unchanged (PS-982).
+  FileStamp label_stamp_;
+  FileStamp project_file_stamp_;
+  // Reload from Disk was chosen; saves are refused until the image is reloaded.
+  bool label_reload_pending_ = false;
   // Save errors stay visible longer than the usual 3 s status messages.
   static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;

@@ -159,6 +159,12 @@ class LabelStore
   QString BackupLabelFile(const QString& image, QString* error = nullptr) const;
   // The path BackupLabelFile() would write now.
   QString NextBackupPath(const QString& image) const;
+  // Writes `text` (e.g. the editor's version of a label file that another
+  // program changed, PS-982) to NextBackupPath() without touching the label
+  // file. Returns the backup path, or an empty string with the reason in
+  // `error`.
+  QString BackupLabelText(const QString& image, const std::string& text,
+                          QString* error = nullptr) const;
   bool WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
                    int height, SaveKind kind = SaveKind::kAutoSave,
                    QString* error = nullptr) const;
