@@ -245,6 +245,10 @@ endif()
 if(spdlog_FOUND)
     message(STATUS "Using installed spdlog ${spdlog_VERSION} (${spdlog_DIR})")
 else()
+    if(POLYSEG_USE_SYSTEM_SPDLOG)
+        message(WARNING "POLYSEG_USE_SYSTEM_SPDLOG=ON but no installed spdlog 1.9+ was found; "
+                        "falling back to FetchContent (needs network)")
+    endif()
     message(STATUS "Using spdlog v1.15.3 via FetchContent")
     include(FetchContent)
     FetchContent_Declare(

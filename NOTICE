@@ -31,7 +31,9 @@ spdlog v1.15.3
 Copyright (c) 2016 Gabi Melman.
 Licensed under the MIT License
 
-spdlog is statically compiled into this application.
+spdlog is statically compiled into this application. A build configured
+with POLYSEG_USE_SYSTEM_SPDLOG=ON links the installed distribution package
+instead, under that package's license.
 
 Full license text: THIRD-PARTY-LICENSES.md, installed as
 share/doc/PolySeg/licenses/spdlog-LICENSE.txt
