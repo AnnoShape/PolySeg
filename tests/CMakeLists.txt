@@ -389,3 +389,27 @@ set_tests_properties(newprojectdialog_unit_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE="
     TIMEOUT 60
 )
+
+# Example plugins (examples/plugins/*.py, PS-946): argument parsing, label masks, train data,
+# error replies and serve mode, with torch, OpenCV etc. replaced by tests/plugins/stubs.
+# Needs python3 with numpy and pyyaml only.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} -c "import numpy, yaml"
+        RESULT_VARIABLE PLUGIN_TEST_MODULES_MISSING
+        OUTPUT_QUIET ERROR_QUIET
+    )
+endif()
+if(Python3_Interpreter_FOUND AND PLUGIN_TEST_MODULES_MISSING EQUAL 0)
+    add_test(NAME example_plugins_py_tests
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover
+            -s ${CMAKE_CURRENT_SOURCE_DIR}/plugins -p "test_*.py" -v
+    )
+    set_tests_properties(example_plugins_py_tests PROPERTIES
+        ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1"
+        TIMEOUT 120
+    )
+else()
+    message(WARNING "python3 with numpy and pyyaml not found: example plugin tests are skipped")
+endif()
