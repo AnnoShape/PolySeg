@@ -693,7 +693,7 @@ void MainWindow::Save()
   QFileInfo fileInfo(current_image_path_);
   QString txt_path = fileInfo.absolutePath() + "/" + fileInfo.completeBaseName() + ".txt";
 
-  // Można też pozwolić użytkownikowi wybrać lokalizację
+  // The user picks the file; the default is a .txt next to the image
   QString filename = QFileDialog::getSaveFileName(this, tr("Save Annotations"), txt_path,
                                                   tr("Text Files (*.txt)"));
 
