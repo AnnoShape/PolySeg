@@ -1362,7 +1362,7 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelWithInvalidArgumentsWritesDataYam
 
   EXPECT_EQ(modals_.titles, QStringList{"Plugin Error"});
   EXPECT_FALSE(QFile::exists(project_ + "/train.cache"));
-  EXPECT_TRUE(ReadFile("data.yaml").contains("names:\n  0: leg\n"));
+  EXPECT_TRUE(ReadFile("data.yaml").contains("names:\n  0: \"leg\"\n"));
 }
 
 TEST_F(AIPluginManagerRunnerTest, RunTrainModelCancelledStartsNothing)
@@ -1377,6 +1377,47 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelCancelledStartsNothing)
   EXPECT_EQ(status.count(), 1);  // ignored env_setup notice
   EXPECT_TRUE(QFile::exists(project_ + "/data.yaml"));
   EXPECT_FALSE(QFile::exists(project_ + "/tmp"));
+}
+
+// PS-944: Train rescans the project: the split files list the labeled images on disk only and
+// the assignment of a deleted image is dropped.
+TEST_F(AIPluginManagerRunnerTest, RunTrainModelListsExistingLabeledImagesOnly)
+{
+  config_.GetSplitConfig().enabled = true;
+  config_.GetSplitConfig().target_train_ratio = 1.0;
+  config_.SetImageSplit("deleted.png", "train");
+  WriteFile("labels/img.txt", "0 0.1 0.1 0.5 0.1 0.5 0.5\n");
+  WriteFile("images/unlabeled.png", "x");
+  UpdatePlugin([](PluginConfig& plugin) { plugin.train_args = "\"{data_yaml}"; });
+
+  modals_.Expect();
+  manager_.RunTrainModel();
+
+  EXPECT_EQ(modals_.titles, QStringList{"Plugin Error"});  // stops before the process starts
+  EXPECT_EQ(ReadFile("splits/train.txt"), (image_path_ + "\n").toUtf8());
+  EXPECT_EQ(config_.GetImageFiles(), QStringList{"img.png"});
+}
+
+// PS-944: with splits disabled, every labeled image goes to train.txt and val/test are empty;
+// data.yaml validates on train.txt and has no test entry.
+TEST_F(AIPluginManagerRunnerTest, RunTrainModelWithoutSplitsWritesAllToTrain)
+{
+  config_.SetImageSplit("img.png", "test");  // left from an earlier configuration
+  WriteFile("labels/img.txt", "0 0.1 0.1 0.5 0.1 0.5 0.5\n");
+
+  modals_.Expect({QMessageBox::Cancel});
+  manager_.RunTrainModel();
+
+  EXPECT_EQ(modals_.titles, QStringList{"Start Training"});
+  EXPECT_EQ(ReadFile("splits/train.txt"), (image_path_ + "\n").toUtf8());
+  EXPECT_TRUE(QFile::exists(project_ + "/splits/val.txt"));
+  EXPECT_TRUE(ReadFile("splits/val.txt").isEmpty());
+  EXPECT_TRUE(ReadFile("splits/test.txt").isEmpty());
+  const QByteArray yaml = ReadFile("data.yaml");
+  EXPECT_TRUE(yaml.contains("train: splits/train.txt\n"));
+  EXPECT_TRUE(yaml.contains("\nval: splits/train.txt"));
+  EXPECT_FALSE(yaml.contains("val.txt"));
+  EXPECT_FALSE(yaml.contains("test:"));
 }
 
 TEST_F(AIPluginManagerRunnerTest, RunTrainModelReportsSplitFileFailure)

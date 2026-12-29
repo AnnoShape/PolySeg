@@ -11,13 +11,13 @@
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QStatusBar>
-#include <QTextStream>
 #include <QTimer>
 
 #include <vector>
 
 #include "atomicfile.h"
 #include "classlookup.h"
+#include "imageextensions.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
 #include "oneshotpluginsession.h"
@@ -26,6 +26,7 @@
 #include "plugintrustdialog.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
+#include "trainingdataset.h"
 
 namespace
 {
@@ -578,29 +579,14 @@ void AIPluginManager::ShowNonModalWarning(const QString& title, const QString& t
   emit StatusMessage(title + ": " + text.section('\n', 0, 0), 10000);
 }
 
-bool AIPluginManager::WriteDataYaml(QString* error) const
+bool AIPluginManager::WriteDataYaml(int val_count, int test_count, QString* error) const
 {
   QString data_yaml_path = project_directory_ + "/data.yaml";
-  QByteArray data_yaml;
-  {
-    QTextStream out(&data_yaml, QIODevice::WriteOnly);
-    out << "# Dataset Configuration\n";
-    out << "path: " << project_directory_ << "\n";
-    out << "train: splits/train.txt\n";
-    out << "val: splits/val.txt\n";
-    out << "test: splits/test.txt\n\n";
-    out << "# Classes\n";
-    out << "names:\n";
-
-    const auto& classes = project_config_->GetClasses();
-    for (const auto& cls : classes)
-    {
-      out << "  " << cls.id << ": " << cls.name << "\n";
-    }
-
-    out << "\n# Number of classes\n";
-    out << "nc: " << classes.size() << "\n";
-  }  // QTextStream flushes into data_yaml here
+  trainingdataset::SplitPresence splits;
+  splits.val = val_count > 0;
+  splits.test = test_count > 0;
+  const QByteArray data_yaml =
+      trainingdataset::DataYaml(project_directory_, project_config_->GetClasses(), splits);
 
   QString yaml_error;
   if (!atomicfile::WriteFile(data_yaml_path, data_yaml, atomicfile::Mode::kText, &yaml_error))
@@ -630,16 +616,21 @@ void AIPluginManager::RunTrainModel()
     return;
   }
 
-  // Generate split files if enabled
-  if (project_config_->IsSplitEnabled())
+  // The split files list the labeled images as they are on disk now, also those
+  // labeled or deleted since the last scan.
+  const QString images_dir = project_directory_ + "/images";
+  const QStringList labeled_images = Labels().LabeledImages(
+      imageextensions::ListImageFiles(images_dir, project_config_->GetImageExtensions()));
+  project_config_->PruneImageSplits(images_dir);
+  project_config_->UpdateImageSplits(labeled_images);
+  ProjectConfig::SplitCounts split_counts;
+  QString split_error;
+  if (!project_config_->GenerateSplitFiles(project_directory_, labeled_images, &split_counts,
+                                           &split_error))
   {
-    QString error;
-    if (!project_config_->GenerateSplitFiles(project_directory_, &error))
-    {
-      QMessageBox::warning(nullptr, "Training Not Started",
-                           "Could not write the dataset split files.\n\n" + error);
-      return;
-    }
+    QMessageBox::warning(nullptr, "Training Not Started",
+                         "Could not write the dataset split files.\n\n" + split_error);
+    return;
   }
 
   // Remove old cache files to force plugin to rescan labels
@@ -660,7 +651,7 @@ void AIPluginManager::RunTrainModel()
 
   // A stale data.yaml (old classes) would train the wrong model.
   QString yaml_error;
-  if (!WriteDataYaml(&yaml_error))
+  if (!WriteDataYaml(split_counts.val, split_counts.test, &yaml_error))
   {
     QMessageBox::warning(nullptr, "Training Not Started",
                          "Could not write data.yaml.\n\n" + yaml_error);
@@ -683,9 +674,9 @@ void AIPluginManager::RunTrainModel()
   vars["dataset"] = project_directory_;  // Same as project for now
   vars["splits"] = project_directory_ + "/splits";
   vars["data_yaml"] = project_directory_ + "/data.yaml";
-  vars["train_count"] = QString::number(project_config_->GetTrainCount());
-  vars["val_count"] = QString::number(project_config_->GetValCount());
-  vars["test_count"] = QString::number(project_config_->GetTestCount());
+  vars["train_count"] = QString::number(split_counts.train);
+  vars["val_count"] = QString::number(split_counts.val);
+  vars["test_count"] = QString::number(split_counts.test);
 
   const plugincommand::Invocation invocation =
       BuildInvocation(plugin.train_args, QStringLiteral("train_args"), vars);

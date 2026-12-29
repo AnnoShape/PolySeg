@@ -260,18 +260,29 @@ TEST_F(AIPluginManagerTest, WriteDataYamlListsClasses)
 {
   config_.AddClass("leg", Qt::red);
   QString error;
-  ASSERT_TRUE(manager_.WriteDataYaml(&error)) << error.toStdString();
+  ASSERT_TRUE(manager_.WriteDataYaml(1, 1, &error)) << error.toStdString();
   const QByteArray yaml = ReadFile("data.yaml");
-  EXPECT_TRUE(yaml.contains("path: " + project_.toUtf8() + "\n"));
-  EXPECT_TRUE(yaml.contains("names:\n  0: leg\n"));
+  EXPECT_TRUE(yaml.contains("path: \"" + project_.toUtf8() + "\"\n"));
+  EXPECT_TRUE(yaml.contains("names:\n  0: \"leg\"\n"));
   EXPECT_TRUE(yaml.contains("nc: 1\n"));
+  EXPECT_TRUE(yaml.contains("val: splits/val.txt\ntest: splits/test.txt\n"));
+}
+
+TEST_F(AIPluginManagerTest, WriteDataYamlWithEmptyValUsesTrainSplit)
+{
+  QString error;
+  ASSERT_TRUE(manager_.WriteDataYaml(0, 0, &error)) << error.toStdString();
+  const QByteArray yaml = ReadFile("data.yaml");
+  EXPECT_TRUE(yaml.contains("\nval: splits/train.txt"));
+  EXPECT_FALSE(yaml.contains("val.txt"));
+  EXPECT_FALSE(yaml.contains("test:"));
 }
 
 TEST_F(AIPluginManagerTest, WriteDataYamlOverDirectoryFailsAndReportsError)
 {
   ASSERT_TRUE(QDir().mkpath(project_ + "/data.yaml"));
   QString error;
-  EXPECT_FALSE(manager_.WriteDataYaml(&error));
+  EXPECT_FALSE(manager_.WriteDataYaml(1, 1, &error));
   EXPECT_TRUE(error.contains("data.yaml")) << error.toStdString();
 }
 

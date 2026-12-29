@@ -195,7 +195,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesOverDirectoryFailsAndReportsError)
   config.GetSplitConfig().enabled = true;
   config.SetImageSplit("a.png", "train");
   QString error;
-  EXPECT_FALSE(config.GenerateSplitFiles(dir.path(), &error));
+  EXPECT_FALSE(config.GenerateSplitFiles(dir.path(), {"a.png"}, nullptr, &error));
   EXPECT_TRUE(error.contains("val.txt")) << error.toStdString();
   EXPECT_TRUE(QFileInfo(dir.filePath("splits/val.txt")).isDir());
 }
@@ -264,15 +264,15 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesWritesOnePathPerLine)
   ASSERT_TRUE(dir.isValid());
 
   ProjectConfig config;
-  QString error;
-  EXPECT_FALSE(config.GenerateSplitFiles(dir.path(), &error));  // splits disabled
-  EXPECT_FALSE(error.isEmpty());
-
   config.GetSplitConfig().enabled = true;
   config.SetImageSplit("a.png", "train");
   config.SetImageSplit("b.png", "train");
   config.SetImageSplit("c.png", "val");
-  ASSERT_TRUE(config.GenerateSplitFiles(dir.path(), &error)) << error.toStdString();
+  config.SetImageSplit("unlabeled.png", "train");  // assigned, but not in the labeled list
+  ProjectConfig::SplitCounts counts;
+  QString error;
+  ASSERT_TRUE(config.GenerateSplitFiles(dir.path(), {"a.png", "b.png", "c.png"}, &counts, &error))
+      << error.toStdString();
 
   const QString images = dir.path() + "/images/";
   EXPECT_EQ(ReadAll(dir.filePath("splits/train.txt")),
@@ -280,6 +280,73 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesWritesOnePathPerLine)
   EXPECT_EQ(ReadAll(dir.filePath("splits/val.txt")), (images + "c.png\n").toUtf8());
   EXPECT_TRUE(QFile::exists(dir.filePath("splits/test.txt")));
   EXPECT_TRUE(ReadAll(dir.filePath("splits/test.txt")).isEmpty());
+  EXPECT_EQ(counts.train, 2);
+  EXPECT_EQ(counts.val, 1);
+  EXPECT_EQ(counts.test, 0);
+}
+
+// PS-944: a labeled image without an assignment gets the deterministic split
+// (not stored); with splits disabled every labeled image is in train.txt.
+TEST_F(ProjectConfigTest, GenerateSplitFilesUnassignedAndDisabled)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString images = dir.path() + "/images/";
+
+  ProjectConfig config;
+  config.GetSplitConfig().enabled = true;
+  config.GetSplitConfig().target_train_ratio = 0.0;
+  config.GetSplitConfig().target_val_ratio = 1.0;
+  config.SetImageSplit("a.png", "test");
+  QString error;
+  ASSERT_TRUE(config.GenerateSplitFiles(dir.path(), {"a.png", "new.png"}, nullptr, &error));
+  EXPECT_EQ(ReadAll(dir.filePath("splits/val.txt")), (images + "new.png\n").toUtf8());
+  EXPECT_EQ(ReadAll(dir.filePath("splits/test.txt")), (images + "a.png\n").toUtf8());
+  EXPECT_EQ(config.GetImageSplit("new.png"), "");
+
+  config.GetSplitConfig().enabled = false;
+  ProjectConfig::SplitCounts counts;
+  ASSERT_TRUE(config.GenerateSplitFiles(dir.path(), {"a.png", "new.png"}, &counts, &error));
+  EXPECT_EQ(ReadAll(dir.filePath("splits/train.txt")),
+            (images + "a.png\n" + images + "new.png\n").toUtf8());
+  EXPECT_TRUE(ReadAll(dir.filePath("splits/val.txt")).isEmpty());
+  EXPECT_TRUE(ReadAll(dir.filePath("splits/test.txt")).isEmpty());
+  EXPECT_EQ(counts.train, 2);
+  EXPECT_EQ(counts.val + counts.test, 0);
+}
+
+// PS-944: assignments of deleted or renamed images are removed; the others
+// keep their split.
+TEST_F(ProjectConfigTest, PruneImageSplitsRemovesMissingImagesOnly)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  QFile kept(dir.filePath("kept.png"));
+  ASSERT_TRUE(kept.open(QIODevice::WriteOnly));
+  kept.close();
+
+  ProjectConfig config;
+  config.SetImageSplit("kept.png", "test");
+  config.SetImageSplit("deleted.png", "train");
+  config.PruneImageSplits(dir.path());
+
+  EXPECT_EQ(config.GetImageFiles(), QStringList{"kept.png"});
+  EXPECT_EQ(config.GetImageSplit("kept.png"), "test");
+}
+
+// An images/ that is not there (unmounted drive) keeps every assignment.
+TEST_F(ProjectConfigTest, PruneImageSplitsKeepsAllWhenImagesDirIsMissing)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+
+  ProjectConfig config;
+  config.SetImageSplit("a.png", "test");
+  config.SetImageSplit("b.png", "val");
+  config.PruneImageSplits(dir.filePath("images"));
+
+  EXPECT_EQ(config.GetImageSplit("a.png"), "test");
+  EXPECT_EQ(config.GetImageSplit("b.png"), "val");
 }
 
 TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsError)
@@ -303,7 +370,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsE
   config.GetSplitConfig().enabled = true;
   config.SetImageSplit("a.png", "train");
   QString error;
-  const bool ok = config.GenerateSplitFiles(dir.path(), &error);
+  const bool ok = config.GenerateSplitFiles(dir.path(), {"a.png"}, nullptr, &error);
   QFile::setPermissions(splits,
                         QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
   if (!permissions_enforced) GTEST_SKIP() << "directory permissions not enforced";
@@ -1325,7 +1392,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesReportsUncreatableDirectory)
   ProjectConfig config;
   config.GetSplitConfig().enabled = true;
   QString error;
-  EXPECT_FALSE(config.GenerateSplitFiles(not_a_dir, &error));
+  EXPECT_FALSE(config.GenerateSplitFiles(not_a_dir, {}, nullptr, &error));
   EXPECT_TRUE(error.contains("splits")) << error.toStdString();
 }
 

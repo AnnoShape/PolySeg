@@ -223,10 +223,28 @@ class ProjectConfig
   QStringList GetImageFiles() const;
 
   QString DeterministicSplitForImage(const QString& filename) const;
+  // Assigns a split to each image of `all_images` that has none (splits
+  // enabled only). Existing assignments never change.
   void UpdateImageSplits(const QStringList& all_images);
-  // Writes splits/{train,val,test}.txt atomically. Returns false (and the
-  // reason in `error`) when splits are disabled or a file cannot be written.
-  bool GenerateSplitFiles(const QString& project_dir, QString* error = nullptr);
+  // Images per file written by GenerateSplitFiles().
+  struct SplitCounts
+  {
+    int train = 0;
+    int val = 0;
+    int test = 0;
+  };
+  // Removes the assignments of images that no longer exist in `images_dir`
+  // (deleted or renamed); the others are kept. Nothing is removed when
+  // `images_dir` itself does not exist (e.g. on an unmounted drive).
+  void PruneImageSplits(const QString& images_dir);
+  // Writes splits/{train,val,test}.txt atomically, listing only
+  // `labeled_images` (file names in <project_dir>/images). Splits enabled: each
+  // image goes to its assigned split (DeterministicSplitForImage() when it has
+  // none). Splits disabled: all images go to train.txt; val.txt and test.txt
+  // are empty (trainingdataset::DataYaml() then points val at train.txt). The number of images per
+  // file goes to `counts`. Returns false (and the reason in `error`) when a file cannot be written.
+  bool GenerateSplitFiles(const QString& project_dir, const QStringList& labeled_images,
+                          SplitCounts* counts = nullptr, QString* error = nullptr);
 
   int GetTrainCount() const;
   int GetValCount() const;

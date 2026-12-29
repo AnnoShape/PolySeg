@@ -79,11 +79,15 @@ class AIPluginManager : public QObject
   // unless the plugin is approved (see plugintrust.h).
   void BatchDetectOnImage(const QString& image_path);
 
-  // Training
+  // Training. Rescans images/ and the label files, updates the split
+  // assignments (ProjectConfig::PruneImageSplits(), UpdateImageSplits()) and
+  // writes splits/*.txt and data.yaml before the plugin is started.
   void RunTrainModel();
-  // Writes <project>/data.yaml (dataset paths and class names) atomically.
-  // Returns false and the reason in `error` when it cannot be written.
-  bool WriteDataYaml(QString* error = nullptr) const;
+  // Writes <project>/data.yaml (trainingdataset::DataYaml()) atomically;
+  // `val_count` and `test_count` are the images in splits/val.txt and
+  // splits/test.txt. Returns false and the reason in `error` when it cannot be
+  // written.
+  bool WriteDataYaml(int val_count, int test_count, QString* error = nullptr) const;
 
   // Model registration
   void PromptModelRegistration();

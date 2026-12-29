@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QUuid>
 
@@ -795,15 +796,32 @@ void ProjectConfig::UpdateImageSplits(const QStringList& all_images)
                GetTestCount());
 }
 
-bool ProjectConfig::GenerateSplitFiles(const QString& project_dir, QString* error)
+void ProjectConfig::PruneImageSplits(const QString& images_dir)
 {
-  if (!split_config_.enabled)
+  // A missing images/ (e.g. an unmounted drive) does not mean every image was deleted.
+  if (!QFileInfo(images_dir).isDir())
   {
-    spdlog::error("Splits not enabled");
-    if (error != nullptr) *error = "Splits not enabled";
-    return false;
+    spdlog::warn("Images directory {} not found; split assignments kept", images_dir.toStdString());
+    return;
   }
+  for (auto it = image_splits_.begin(); it != image_splits_.end();)
+  {
+    if (QFileInfo::exists(images_dir + "/" + it.key()))
+    {
+      ++it;
+    }
+    else
+    {
+      spdlog::info("Removed split assignment of missing image {}", it.key().toStdString());
+      it = image_splits_.erase(it);
+    }
+  }
+}
 
+bool ProjectConfig::GenerateSplitFiles(const QString& project_dir,
+                                       const QStringList& labeled_images, SplitCounts* counts,
+                                       QString* error)
+{
   // Create splits directory
   QString splits_dir = project_dir + "/splits";
   QDir dir;
@@ -816,11 +834,15 @@ bool ProjectConfig::GenerateSplitFiles(const QString& project_dir, QString* erro
 
   // Separate images by split
   QStringList train_images, val_images, test_images;
-  for (auto it = image_splits_.begin(); it != image_splits_.end(); ++it)
+  for (const QString& filename : labeled_images)
   {
-    QString filename = it.key();
-    QString split = it.value();
-    
+    QString split = QStringLiteral("train");
+    if (split_config_.enabled)
+    {
+      split = image_splits_.value(filename);
+      if (split.isEmpty()) split = DeterministicSplitForImage(filename);
+    }
+
     // Use absolute path for plugin compatibility
     QString full_path = project_dir + "/images/" + filename;
 
@@ -836,6 +858,12 @@ bool ProjectConfig::GenerateSplitFiles(const QString& project_dir, QString* erro
     {
       test_images.append(full_path);
     }
+  }
+  if (counts != nullptr)
+  {
+    counts->train = train_images.size();
+    counts->val = val_images.size();
+    counts->test = test_images.size();
   }
 
   // One absolute image path per line. Each file is replaced atomically; a failure

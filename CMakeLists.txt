@@ -71,6 +71,7 @@ set(POLYSEG_SOURCES
     src/qtadapter.cpp
     src/projectconfig.cpp
     src/imageextensions.cpp
+    src/trainingdataset.cpp
     src/projectcreator.cpp
     src/newprojectdialog.cpp
     src/pythonenvironmentmanager.cpp
@@ -127,6 +128,7 @@ set(POLYSEG_HEADERS
     src/polygoncanvas.h
     src/projectconfig.h
     src/imageextensions.h
+    src/trainingdataset.h
     src/projectcreator.h
     src/newprojectdialog.h
     src/pythonenvironmentmanager.h
