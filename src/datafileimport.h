@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QImage>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <optional>
@@ -29,6 +30,10 @@ struct Options
   // that name). Without a base path the plain base is used unless another file holds it, then
   // FolderPathPrefix(source) + base. Unset: the plain file name (no project).
   std::optional<ImportPathConfig> folder_prefix;
+  // A new image whose label stem (LabelStore::LabelStemKey) equals the stem of another file in
+  // images_dir, e.g. metadata_t_2x2.png next to metadata_t_2x2.jpg or METADATA_T_2x2.png, is
+  // refused (PS-905): both would share labels/<stem>.txt. Off without a project.
+  bool refuse_label_stem_collisions = false;
 };
 
 enum class Status
@@ -114,10 +119,15 @@ class Batch
                                  FileResult* result);
   // Creates the missing temperature copy of a file whose image was skipped (Replace off).
   void AddMissingCopy(const QString& source_base, FileResult* result);
+  // The file in images_dir that already owns the label file of `image_path` (another file with
+  // the same label stem); empty when there is none or the check is off.
+  QString LabelStemOwner(const QString& image_path);
 
   Options options_;
   QVector<FileResult> results_;
   QHash<QString, QString> written_by_;  // output path -> source that wrote it in this batch
+  // File names in images_dir, listed once on first use and extended by this batch's images.
+  std::optional<QStringList> image_dir_files_;
 };
 
 }  // namespace datafileimport

@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QObject>
 #include <QProcess>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -48,6 +49,9 @@ class AIPluginManager : public QObject
   void SetProjectDirectory(const QString& dir);
   const QString& ProjectDirectory() const { return project_directory_; }
   void SetImageList(const QStringList* list);
+  // File names of images that share a label file with another image (PS-905). Their .meta and
+  // .txt files are never written, promoted or deleted; batch detection skips and reports them.
+  void SetLabelBlockedImages(const QSet<QString>& images);
   // Path of the image shown now: the detections of a serve auto-detect are
   // applied only while its image is still shown. Unset: always applied.
   void SetCurrentImageSource(std::function<QString()> source);
@@ -180,6 +184,8 @@ class AIPluginManager : public QObject
   // A warning that neither blocks nor takes the keyboard focus.
   void ShowNonModalWarning(const QString& title, const QString& text);
   LabelStore Labels() const { return LabelStore(project_directory_); }
+  // True (and a status message unless `quiet`) for an image of SetLabelBlockedImages().
+  bool LabelsBlocked(const QString& image_path, bool quiet = false);
 
   ProjectConfig* project_config_;
   PolygonCanvas* canvas_;
@@ -190,7 +196,9 @@ class AIPluginManager : public QObject
   std::unique_ptr<IPluginServeSession> serve_session_;
   std::unique_ptr<IPluginServeSession> one_shot_session_;
   BatchDetectController* batch_;
+  QSet<QString> label_blocked_images_;
   int batch_skipped_ = 0;     // Approved images left out of the running batch.
+  QStringList batch_blocked_;  // Images of SetLabelBlockedImages() left out of the batch.
   int batch_detected_ = 0;    // Images of the running batch with a .meta file.
   bool auto_detect_ = false;  // The controller runs a serve auto-detect, not a batch.
   QJsonArray auto_detect_detections_;

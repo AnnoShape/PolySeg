@@ -157,6 +157,47 @@ bool LabelStore::WriteLabels(const QString& image, const std::vector<segcore::Se
                         error);
 }
 
+QString LabelStore::LabelStemKey(const QString& image, Qt::CaseSensitivity cs)
+{
+  const QString stem = QFileInfo(image).completeBaseName();
+  return cs == Qt::CaseInsensitive ? stem.toCaseFolded() : stem;
+}
+
+QList<QStringList> LabelStore::FindLabelStemCollisions(const QStringList& images,
+                                                       Qt::CaseSensitivity cs)
+{
+  QList<QStringList> groups;
+  QMap<QString, qsizetype> group_of_key;
+  for (const QString& image : images)
+  {
+    const QString key = LabelStemKey(image, cs);
+    const auto found = group_of_key.constFind(key);
+    if (found == group_of_key.constEnd())
+    {
+      group_of_key.insert(key, groups.size());
+      groups.append(QStringList{image});
+    }
+    else
+    {
+      groups[*found].append(image);
+    }
+  }
+  groups.removeIf([](const QStringList& group) { return group.size() < 2; });
+  return groups;
+}
+
+QString LabelStore::FindLabelStemOwner(const QString& image, const QStringList& images)
+{
+  const QString name = QFileInfo(image).fileName();
+  const QString key = LabelStemKey(image);
+  for (const QString& other : images)
+  {
+    if (other != name && LabelStemKey(other) == key)
+      return other;
+  }
+  return {};
+}
+
 QString LabelStore::MetaPath(const QString& image) const
 {
   return LabelsDirectory() + "/" + QFileInfo(image).completeBaseName() + ".meta";

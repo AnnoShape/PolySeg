@@ -1,6 +1,10 @@
 #ifndef LABELSTORE_H
 #define LABELSTORE_H
 
+#include <segcore/normalized_format_serializer.h>
+#include <segcore/segment.h>
+
+#include <QList>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -9,9 +13,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-
-#include <segcore/normalized_format_serializer.h>
-#include <segcore/segment.h>
 
 // File-level access to the annotations of a project: label paths, reading and
 // writing of approved labels (.txt) and AI detections awaiting review (.meta),
@@ -213,6 +214,29 @@ class LabelStore
 
   // Per-class polygon and image counts read from the label files (LabelPath()).
   Statistics ComputeStatistics(const QStringList& images) const;
+
+  // Label stem collisions (PS-905). Images whose base names differ only in the
+  // extension ("x.png", "x.jpg") or in case ("X.PNG", "x.png", one file on a
+  // case-insensitive file system) would share one label, .meta and statistics
+  // file. The naming rule stays as it is (existing projects open unchanged);
+  // callers refuse to create such images and refuse to save labels for them.
+  //
+  //
+  // Case-only collisions (X.png / x.png) use separate label files on a
+  // case-sensitive file system, but not once the project is copied to a
+  // case-insensitive one; Qt::CaseSensitive finds only the exact-stem
+  // collisions that share a file on every system.
+  //
+  // Base name, case-folded for Qt::CaseInsensitive: two images collide when
+  // their keys are equal.
+  static QString LabelStemKey(const QString& image, Qt::CaseSensitivity cs = Qt::CaseInsensitive);
+  // Groups of at least two `images` that share a stem key, each group and the
+  // groups themselves in the order of `images`.
+  static QList<QStringList> FindLabelStemCollisions(const QStringList& images,
+                                                    Qt::CaseSensitivity cs = Qt::CaseInsensitive);
+  // The entry of `images` other than `image` itself whose stem key equals the
+  // key of `image`; empty when there is none.
+  static QString FindLabelStemOwner(const QString& image, const QStringList& images);
 
  private:
   // Legacy (pre PS-015) .meta path of `image` if that file exists and belongs

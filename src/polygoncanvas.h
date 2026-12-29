@@ -53,6 +53,7 @@ class PolygonCanvas : public QLabel
   // failure (the previous file is kept); `error` receives the reason.
   bool ExportAnnotations(const QString& filename, int class_id = 0, QString* error = nullptr);
   void LoadAnnotations(const QString& filepath, const QVector<QColor>& class_colors);
+  // Removes every polygon; does nothing on a read-only canvas (PS-905).
   void ClearAllPolygons();
   // Deletes all polygons as one undoable step (Undo restores them) and emits PolygonsChanged.
   void DeleteAllPolygons();
@@ -79,6 +80,11 @@ class PolygonCanvas : public QLabel
   // Returns false (nothing changed) without a visible selected polygon or if it already has
   // class_id.
   bool SetSelectedPolygonClass(int class_id);
+
+  // Read-only view (PS-905: an image whose labels cannot be saved). Pan, zoom and copy still
+  // work; clicks, editing keys, undo/redo, paste, fitting and plugin polygons change nothing.
+  void SetReadOnly(bool read_only);
+  bool IsReadOnly() const { return read_only_; }
 
   // Annotation set injection
   void SetAnnotationSet(segcore::IAnnotationSet* set);
@@ -276,6 +282,7 @@ class PolygonCanvas : public QLabel
   // Panning with space + left drag or middle drag (scrolls the enclosing scroll area)
   bool space_held_ = false;
   bool panning_ = false;
+  bool read_only_ = false;
   Qt::MouseButton pan_button_ = Qt::NoButton;
   // Buttons whose next release is ignored: pressed during a pan, or the pan button after focus loss
   Qt::MouseButtons swallowed_buttons_;

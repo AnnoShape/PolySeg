@@ -342,6 +342,35 @@ TEST_F(AIPluginManagerTest, PromoteMetaToApprovedFailureKeepsBothFilesAndReports
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
 }
 
+// PS-905: the .meta and .txt of an image that shares its label file are never touched
+TEST_F(AIPluginManagerTest, BlockedImageMetaFilesAreNotTouched)
+{
+  WriteFile("labels/img.txt", "old\n");
+  WriteFile("labels/img.meta", "0 0.1 0.2 0.3 0.4 0.5 0.6\n");
+  manager_.SetLabelBlockedImages({"img.png", "img.jpg"});
+  PolygonCanvas canvas(nullptr);
+  manager_.SetCanvas(&canvas);
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
+
+  QImage image(32, 24, QImage::Format_RGB32);
+  image.fill(Qt::black);
+  canvas.setPixmap(QPixmap::fromImage(image), image_path_);
+  segcore::AnnotationSet set;
+  canvas.SetAnnotationSet(&set);
+  manager_.LoadFromMetaFile(image_path_);
+  EXPECT_FALSE(canvas.HasAnnotations());
+
+  EXPECT_FALSE(manager_.PromoteMetaToApproved(image_path_));
+  EXPECT_FALSE(manager_.SaveToMetaFile(image_path_));
+  manager_.DeleteMetaFile(image_path_);
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(status.count(), 4);
+  EXPECT_TRUE(status.first().first().toString().contains("img.png shares its label file"));
+  EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray("old\n"));
+  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+}
+
 TEST_F(AIPluginManagerTest, SaveToMetaFileReportsCanvasFailure)
 {
   PolygonCanvas canvas(nullptr);  // no image and no annotation set: export fails
