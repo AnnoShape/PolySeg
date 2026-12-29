@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PolySeg
+GenericName=Polygon Annotation Tool
+Comment=Offline polygon annotation for instance segmentation datasets
+Exec=PolySeg
+Icon=polyseg
+Terminal=false
+Categories=Graphics;2DGraphics;ImageProcessing;
+Keywords=annotation;segmentation;polygon;dataset;labeling;
+StartupWMClass=PolySeg

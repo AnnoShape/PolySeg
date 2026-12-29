@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Checks that "cmake --install" put every file users and packagers rely on
+# into the given prefix (README, "Installing").
+#   tools/check_install.sh <install prefix>
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "usage: $0 <install prefix>" >&2
+  exit 2
+fi
+prefix=$1
+
+expected=(
+  bin/PolySeg
+  share/applications/polyseg.desktop
+  share/icons/hicolor/scalable/apps/polyseg.svg
+  share/icons/hicolor/256x256/apps/polyseg.png
+  share/doc/PolySeg/LICENSE
+  share/doc/PolySeg/NOTICE
+  share/doc/PolySeg/THIRD-PARTY-LICENSES.md
+  share/doc/PolySeg/licenses/spdlog-LICENSE.txt
+  share/doc/PolySeg/licenses/fmt-LICENSE.txt
+  share/PolySeg/examples/plugins/detectron2_plugin.py
+  share/PolySeg/examples/plugins/smp_plugin.py
+  share/PolySeg/examples/plugins/requirements/detectron2.txt
+  share/PolySeg/examples/plugins/requirements/smp.txt
+  share/PolySeg/examples/plugins/thermal/m1_thermo_detect.plugin.json
+  share/PolySeg/examples/plugins/thermal/m2_thermo_detect.plugin.json
+)
+
+missing=0
+for file in "${expected[@]}"; do
+  if [ ! -f "$prefix/$file" ]; then
+    echo "missing: $prefix/$file" >&2
+    missing=1
+  fi
+done
+
+if [ ! -x "$prefix/bin/PolySeg" ]; then
+  echo "not executable: $prefix/bin/PolySeg" >&2
+  missing=1
+fi
+
+if [ "$missing" -ne 0 ]; then
+  exit 1
+fi
+
+if command -v desktop-file-validate > /dev/null; then
+  desktop-file-validate "$prefix/share/applications/polyseg.desktop"
+fi
+
+echo "install check passed: ${#expected[@]} files in $prefix"

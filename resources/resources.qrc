@@ -7,4 +7,7 @@
     <file alias="requirements/smp.txt">../examples/plugins/requirements/smp.txt</file>
     <file alias="requirements/detectron2.txt">../examples/plugins/requirements/detectron2.txt</file>
   </qresource>
+  <qresource prefix="/icons">
+    <file alias="polyseg.png">icons/polyseg-256.png</file>
+  </qresource>
 </RCC>

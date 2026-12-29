@@ -13,6 +13,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(GNUInstallDirs)
 
 option(POLYSEG_BUILD_TESTS "Build the unit tests (needs the external/googletest submodule)" ON)
 
@@ -565,10 +566,41 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
     endif()
 endif()
 
-# Installation rules (matching qmake deployment rules)
+# Installation rules (GNUInstallDirs layout; README, "Installing").
+# Documentation and licenses go to share/doc/PolySeg, example plugins to
+# share/PolySeg/examples/plugins, desktop integration to share/applications
+# and share/icons/hicolor.
+set(POLYSEG_DOC_DIR ${CMAKE_INSTALL_DATADIR}/doc/PolySeg)
+
 if(UNIX AND NOT ANDROID)
     install(TARGETS PolySeg
-        RUNTIME DESTINATION bin
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
+
+install(FILES LICENSE NOTICE THIRD-PARTY-LICENSES.md README.md
+    DESTINATION ${POLYSEG_DOC_DIR}
+)
+
+install(DIRECTORY examples/plugins/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/PolySeg/examples/plugins
+    FILES_MATCHING
+        PATTERN "*.py"
+        PATTERN "*.txt"
+        PATTERN "*.json"
+        PATTERN "__pycache__" EXCLUDE
+)
+
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    install(FILES resources/linux/polyseg.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    install(FILES resources/icons/polyseg.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    )
+    install(FILES resources/icons/polyseg-256.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        RENAME polyseg.png
     )
 endif()
 
@@ -577,11 +609,11 @@ endif()
 # distribution package, so there is no source tree to copy them from.
 if(spdlog_SOURCE_DIR)
     install(FILES ${spdlog_SOURCE_DIR}/LICENSE
-        DESTINATION share/doc/PolySeg/licenses
+        DESTINATION ${POLYSEG_DOC_DIR}/licenses
         RENAME spdlog-LICENSE.txt
     )
     install(FILES ${spdlog_SOURCE_DIR}/include/spdlog/fmt/bundled/fmt.license.rst
-        DESTINATION share/doc/PolySeg/licenses
+        DESTINATION ${POLYSEG_DOC_DIR}/licenses
         RENAME fmt-LICENSE.txt
     )
 endif()

@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QMessageBox>
 #include <QtGlobal>
 
@@ -51,6 +52,7 @@ int main(int argc, char* argv[])
   QApplication::setApplicationName("PolySeg");
   QApplication::setApplicationVersion(POLYSEG_VERSION_DISPLAY);
   QApplication::setDesktopFileName("polyseg");
+  QApplication::setWindowIcon(QIcon(":/icons/polyseg.png"));
 
   // --help and --version print and exit here, before the root check, so they
   // also work in CI containers. Other arguments are ignored, as before.
