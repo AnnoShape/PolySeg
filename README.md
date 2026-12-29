@@ -321,6 +321,9 @@ format with 6 decimals.
 | **Script Path** | Path to plugin script | `./plugins/model_plugin.py` |
 | **Detect Args** | Detection arguments | `detect --image {image} --model {model}` |
 | **Train Args** | Training arguments (optional) | `train --data {project} --epochs {epochs}` |
+| **Serve Args** | Serve mode arguments (optional, see [Serve mode](#serve-mode)) | `serve --weights {model}` |
+| **Startup Timeout** | Serve mode: time until the plugin is ready (model load) | `120 s` |
+| **Image Timeout** | Time for one image (serve mode and batch detection) | `30 s` |
 
 Plugins are started directly, without a shell (no `bash -c`), on Linux, macOS and Windows alike:
 
@@ -543,6 +546,17 @@ In one-shot mode PolySeg starts the plugin once per image, so the model is loade
 image. In serve mode the plugin starts once, loads its model and then answers one request after
 another. The one-shot mode stays available for plugins without serve mode.
 
+**Configuration** (plugin section of the project file):
+- `serve_args`: arguments for serve mode, with the same `{placeholders}` as `detect_args` except
+  `{image}` (for example `serve --model {model} --conf {confidence}`). Empty: the plugin has no
+  serve mode, and batch and auto-detect run `detect_args` once per image.
+- `startup_timeout_s` (default 120): time from the start until the `ready` line (model load).
+- `image_timeout_s` (default 30): time for one image until its result (also the per-image
+  timeout of a one-shot batch).
+
+Changing the plugin configuration or its settings restarts the serve process before the next
+request. `serve_args` is part of what the user approves when trusting the plugin.
+
 **Transport (protocol version 1):** UTF-8, one JSON object per line ("JSON lines"), each line
 terminated by `\n`.
 - stdin: requests from PolySeg.
@@ -584,6 +598,19 @@ terminated by `\n`.
    ```
    The plugin exits with code 0. It must also exit when stdin reaches end of file.
 
+The example plugins (`examples/plugins/smp_plugin.py`, `detectron2_plugin.py`) implement serve
+mode with the `serve` subcommand, for example Serve Args
+`serve --architecture Unet --encoder resnet34 --weights {model}` (SMP) or
+`serve --model {model} --conf {confidence}` (Detectron2).
+
+With Serve Args set, Batch Detect and Auto-Detect use the serve process; it stays loaded between
+runs and is stopped when the plugin settings no longer use serve mode (Serve Args cleared or the
+plugin disabled), when another project is opened and when the main window is closed. Batch
+detection runs in the background in both modes: a non-modal progress window shows the current
+image, has a Cancel button and shows the summary at the end. Images approved while the batch runs
+are skipped. Disabling the plugin or switching between serve and one-shot mode during a batch stops
+it before the next image.
+
 **Settings** such as the model path and the confidence are fixed when the plugin starts (through
 the `{placeholders}` of its serve arguments); requests carry only `id`, `image`, `width` and
 `height`.
@@ -592,7 +619,9 @@ the `{placeholders}` of its serve arguments); requests carry only `id`, `image`,
 - No `ready` line within the startup timeout, or the plugin exits before it: serve mode fails and
   the error is shown with the end of the plugin's stderr. There is no silent fallback to one-shot.
 - No result within the per-image timeout, or the plugin dies: the image is marked as failed and
-  the plugin is killed.
+  the plugin is killed. A batch goes on with the next image and starts the plugin again; three
+  failed images in a row stop the batch. A plugin that exits right after a result is started again
+  for the next image without marking it failed.
 - Stopping (also on cancel): PolySeg sends `shutdown`, closes stdin, waits 2 s (so a GPU plugin can
   free its memory) and then kills the plugin. A request still running is abandoned.
 

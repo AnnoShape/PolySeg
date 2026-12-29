@@ -123,6 +123,9 @@ ProjectConfig MakeNonDefaultConfig()
   plugin.script_path = "plugins/detector.py";
   plugin.detect_args = "detect --image {image}";
   plugin.train_args = "train --data {dataset}";
+  plugin.serve_args = "serve --conf {confidence}";
+  plugin.startup_timeout_s = 300;
+  plugin.image_timeout_s = 10;
   plugin.settings["confidence"] = "0.4";
   plugin.settings["device"] = "cpu";
   plugin.plugin_id = "smp";
@@ -261,6 +264,9 @@ TEST(AIModelSettingsTabTest, LoadShowsConfigValues)
 
   EXPECT_TRUE(Child<QCheckBox>(&tab, "plugin_enabled_checkbox_")->isChecked());
   EXPECT_EQ(Child<QLineEdit>(&tab, "plugin_command_edit_")->text(), "python3");
+  EXPECT_EQ(Child<QLineEdit>(&tab, "plugin_serve_args_edit_")->text(), "serve --conf {confidence}");
+  EXPECT_EQ(Child<QSpinBox>(&tab, "plugin_startup_timeout_spin_")->value(), 300);
+  EXPECT_EQ(Child<QSpinBox>(&tab, "plugin_image_timeout_spin_")->value(), 10);
   EXPECT_EQ(Child<QTableWidget>(&tab, "plugin_settings_table_")->rowCount(), 2);
   EXPECT_EQ(Child<QTableWidget>(&tab, "model_versions_table_")->rowCount(), 2);
   EXPECT_EQ(Child<QSlider>(&tab, "train_ratio_slider_")->value(), 57);
@@ -288,10 +294,16 @@ TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
   AIModelSettingsTab tab(config, "/tmp/project");
   tab.LoadFromConfig(config);
   Child<QLineEdit>(&tab, "plugin_name_edit_")->setText("Other");
+  Child<QLineEdit>(&tab, "plugin_serve_args_edit_")->setText(" serve --model {model} ");
+  Child<QSpinBox>(&tab, "plugin_startup_timeout_spin_")->setValue(60);
+  Child<QSpinBox>(&tab, "plugin_image_timeout_spin_")->setValue(5);
   Child<QSlider>(&tab, "val_ratio_slider_")->setValue(30);
   tab.SaveToConfig(config);
 
   EXPECT_EQ(config.GetPluginConfig().name, "Other");
+  EXPECT_EQ(config.GetPluginConfig().serve_args, "serve --model {model}");
+  EXPECT_EQ(config.GetPluginConfig().startup_timeout_s, 60);
+  EXPECT_EQ(config.GetPluginConfig().image_timeout_s, 5);
   EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_val_ratio, 0.30);
 }
 

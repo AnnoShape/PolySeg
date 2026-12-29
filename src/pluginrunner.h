@@ -13,9 +13,8 @@
 //
 // The runner only runs the process: building the command line
 // (plugincommand::Build) and interpreting the output stay with the caller.
-// Long-running or persistent plugin processes (training, a future serve mode)
-// need an asynchronous interface of their own; it is deliberately not part of
-// this one.
+// Long-running or persistent plugin processes need an asynchronous interface
+// of their own: serve mode uses IPluginServeSession (pluginservesession.h).
 
 struct PluginRunRequest
 {

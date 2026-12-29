@@ -9,6 +9,7 @@ Architectures: Unet, UnetPlusPlus, MAnet, Linknet, FPN, PSPNet, DeepLabV3, DeepL
 """
 
 import sys
+import os
 import json
 import argparse
 import cv2
@@ -23,10 +24,10 @@ try:
     import albumentations as A
     from albumentations.pytorch import ToTensorV2
 except ImportError as e:
-    print(json.dumps({
-        "success": False,
-        "error": f"Missing dependencies: {str(e)}. Run: pip install segmentation-models-pytorch albumentations"
-    }))
+    message = f"Missing dependencies: {str(e)}. Run: pip install segmentation-models-pytorch albumentations"
+    # stderr too: in serve mode stdout carries protocol lines only
+    print(message, file=sys.stderr)
+    print(json.dumps({"success": False, "error": message}))
     sys.exit(1)
 
 
@@ -164,24 +165,8 @@ def get_transforms(img_size, is_train=True):
         ])
 
 
-def detect(image_path, architecture="Unet", encoder="resnet34", weights_path=None,
-           conf_threshold=0.5, classes=1):
-    """Run SMP model inference on image"""
-
-    # Load image
-    image = cv2.imread(image_path)
-    if image is None:
-        return {"success": False, "error": f"Could not load image: {image_path}"}
-
-    h, w = image.shape[:2]
-    image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-
-    # Prepare input with same transforms as training
-    transform = get_transforms(512, is_train=False)
-    transformed = transform(image=image_rgb)
-    image_tensor = transformed['image'].unsqueeze(0)
-
-    # Create model
+def load_model(architecture="Unet", encoder="resnet34", weights_path=None, classes=1):
+    """Create the model and load its weights. Returns (model, device, error)."""
     device = get_device()
     model_class = getattr(smp, architecture)
     model = model_class(
@@ -195,10 +180,51 @@ def detect(image_path, architecture="Unet", encoder="resnet34", weights_path=Non
     if weights_path and Path(weights_path).exists():
         model.load_state_dict(torch.load(weights_path, map_location=device))
     else:
-        return {"success": False, "error": f"Weights file not found: {weights_path}"}
+        return None, device, f"Weights file not found: {weights_path}"
 
     model.to(device)
     model.eval()
+    return model, device, None
+
+
+def detect(image_path, architecture="Unet", encoder="resnet34", weights_path=None,
+           conf_threshold=0.5, classes=1):
+    """Run SMP model inference on image"""
+    model, device, error = load_model(architecture, encoder, weights_path, classes)
+    if error:
+        return {"success": False, "error": error}
+    return run_model(model, device, image_path, conf_threshold, classes)
+
+
+def read_image(image_path):
+    """cv2.imread that also reads paths cv2 cannot open itself (non-ASCII on Windows).
+
+    Returns None when the file cannot be read or decoded.
+    """
+    try:
+        data = np.fromfile(image_path, dtype=np.uint8)
+    except (OSError, ValueError):
+        return None
+    if data.size == 0:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_COLOR)
+
+
+def run_model(model, device, image_path, conf_threshold=0.5, classes=1):
+    """Run a loaded model on one image"""
+
+    # Load image
+    image = read_image(image_path)
+    if image is None:
+        return {"success": False, "error": f"Could not load image: {image_path}"}
+
+    h, w = image.shape[:2]
+    image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+    # Prepare input with same transforms as training
+    transform = get_transforms(512, is_train=False)
+    transformed = transform(image=image_rgb)
+    image_tensor = transformed['image'].unsqueeze(0)
 
     # Run inference
     with torch.no_grad():
@@ -367,9 +393,65 @@ def train(dataset_path, output_path, architecture="Unet", encoder="resnet34",
     }
 
 
+def serve(architecture, encoder, weights_path, conf_threshold, classes):
+    """Serve mode, PolySeg protocol v1 (README "Serve mode").
+
+    Loads the model once, then answers JSON-line requests on stdin with
+    JSON lines on stdout. Logs go to stderr. Exits on "shutdown" or EOF.
+    """
+    # Requests and answers are UTF-8 whatever the locale (image paths may be non-ASCII)
+    sys.stdin.reconfigure(encoding="utf-8")
+    # The protocol gets its own copy of stdout; fd 1 then points to stderr, so stray output of
+    # libraries (Python prints and native writes alike) cannot reach the protocol channel
+    sys.stdout.flush()
+    protocol_out = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+
+    def send(message):
+        protocol_out.write(json.dumps(message) + "\n")
+        protocol_out.flush()
+
+    model, device, error = load_model(architecture, encoder, weights_path, classes)
+    if error:
+        print(f"smp plugin: {error}", file=sys.stderr)
+        return 1
+    send({"type": "ready", "protocol": 1, "name": "smp"})
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except ValueError:
+            print(f"smp plugin: ignored request that is not JSON: {line[:200]}", file=sys.stderr)
+            continue
+        if not isinstance(request, dict):
+            print(f"smp plugin: ignored request that is not a JSON object: {line[:200]}",
+                  file=sys.stderr)
+            continue
+        if request.get("type") == "shutdown":
+            break
+        if request.get("type") != "detect":
+            print(f"smp plugin: ignored request type {request.get('type')!r}", file=sys.stderr)
+            continue
+        try:
+            result = run_model(model, device, request.get("image", ""), conf_threshold, classes)
+        except Exception as e:  # one bad image must not end the session
+            result = {"success": False, "error": str(e)}
+        if result.get("success"):
+            send({"type": "result", "id": request.get("id"), "status": "success",
+                  "detections": result["detections"]})
+        else:
+            send({"type": "result", "id": request.get("id"), "status": "error",
+                  "message": result.get("error", "unknown error")})
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description='SMP Plugin for PolySeg')
-    parser.add_argument('action', choices=['detect', 'train'],
+    parser.add_argument('action', choices=['detect', 'train', 'serve'],
                        help='Action to perform')
     parser.add_argument('--image', help='Path to input image (for detect)')
     parser.add_argument('--dataset', help='Path to data.yaml (for train)')
@@ -410,6 +492,9 @@ def main():
             args.classes
         )
         print(json.dumps(result, indent=2))
+
+    elif args.action == 'serve':
+        sys.exit(serve(args.architecture, args.encoder, args.weights, args.conf, args.classes))
 
     elif args.action == 'train':
         if not args.dataset or not args.output:

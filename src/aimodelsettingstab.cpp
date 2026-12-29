@@ -80,6 +80,9 @@ void AIModelSettingsTab::LoadFromConfig(const ProjectConfig& config)
   ui_->plugin_script_edit_->setText(plugin.script_path);
   ui_->plugin_detect_args_edit_->setText(plugin.detect_args);
   ui_->plugin_train_args_edit_->setText(plugin.train_args);
+  ui_->plugin_serve_args_edit_->setText(plugin.serve_args);
+  ui_->plugin_startup_timeout_spin_->setValue(plugin.startup_timeout_s);
+  ui_->plugin_image_timeout_spin_->setValue(plugin.image_timeout_s);
 
   // Populate plugin settings table
   PopulatePluginSettingsTable(plugin);
@@ -152,8 +155,11 @@ void AIModelSettingsTab::SaveToConfig(ProjectConfig& config)
   plugin.env_setup = plugincommand::EnvSetupToSave(plugin.env_setup, plugin.interpreter);
   plugin.command = ui_->plugin_command_edit_->text();
   plugin.script_path = ui_->plugin_script_edit_->text();
-  plugin.detect_args = ui_->plugin_detect_args_edit_->text();
-  plugin.train_args = ui_->plugin_train_args_edit_->text();
+  plugin.detect_args = ui_->plugin_detect_args_edit_->text().trimmed();
+  plugin.train_args = ui_->plugin_train_args_edit_->text().trimmed();
+  plugin.serve_args = ui_->plugin_serve_args_edit_->text().trimmed();
+  plugin.startup_timeout_s = ui_->plugin_startup_timeout_spin_->value();
+  plugin.image_timeout_s = ui_->plugin_image_timeout_spin_->value();
 
   // Save plugin settings from table
   plugin.settings = GetPluginSettingsFromTable();
