@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
@@ -401,4 +402,18 @@ TEST(BuiltinPluginsTest, InstallFilesReportsAnUnwritableProject)
   QString error;
   EXPECT_FALSE(builtinplugins::InstallFiles(*builtinplugins::Find("smp"), project.path(), &error));
   EXPECT_FALSE(error.isEmpty());
+}
+
+TEST(BuiltinPluginsTest, PretrainedDownloadsHaveSha256)
+{
+  for (const char* id : {"coco_mask_rcnn_R_50_FPN", "coco_mask_rcnn_R_101_FPN"})
+  {
+    const ModelDownloadInfo info = builtinplugins::PretrainedDownload(id);
+    EXPECT_TRUE(info.download_url.startsWith("https://dl.fbaipublicfiles.com/")) << id;
+    EXPECT_TRUE(QRegularExpression("^[0-9a-f]{64}$").match(info.checksum_sha256).hasMatch()) << id;
+    EXPECT_GT(info.size_bytes, 0);
+  }
+  // No verified file: the plugin loads the model zoo weights itself.
+  EXPECT_TRUE(builtinplugins::PretrainedDownload("lvis_mask_rcnn_R_50_FPN").download_url.isEmpty());
+  EXPECT_TRUE(builtinplugins::PretrainedDownload("imagenet_pretrained").download_url.isEmpty());
 }

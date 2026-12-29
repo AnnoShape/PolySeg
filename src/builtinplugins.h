@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVector>
 
+#include "modeldownloadmanager.h"
 #include "projectconfig.h"
 
 // The example plugins the wizard sets up (SMP, Detectron2): the arguments and settings
@@ -50,6 +51,11 @@ QString ProjectRequirementsPath(const Spec& spec);
 // The Detectron2 model zoo config of an architecture and backbone, e.g.
 // "COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml"; empty when the zoo has none.
 QString Detectron2ConfigFile(const QString& architecture, const QString& backbone);
+
+// The pretrained weights the wizard downloads for a model id of the pretrained model page
+// (e.g. "coco_mask_rcnn_R_50_FPN"), with their SHA-256; an empty download_url when there is
+// none (the plugin then loads the model zoo weights of its config itself).
+ModelDownloadInfo PretrainedDownload(const QString& model_id);
 
 // Fills name, command, script path, detect/train/serve args and the settings their
 // placeholders use, from `selection` and config->model_source. Settings already in
