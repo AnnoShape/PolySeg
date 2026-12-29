@@ -93,17 +93,6 @@ public:
     static bool ParseHeader(const QString& filepath, int& width, int& height);
 
     /**
-     * @brief Parse header with detailed error reporting
-     * @param filepath Path to metadata file
-     * @param width [out] File width in pixels
-     * @param height [out] File height in pixels
-     * @param error [out] Detailed error information if parsing fails
-     * @return true if valid header format, false on error
-     */
-    static bool ParseHeaderWithError(const QString& filepath, int& width, int& height,
-                                   ImportError& error);
-
-    /**
      * @brief Split a data line into values (columns separated by spaces or tabs)
      */
     static QStringList SplitValues(const QString& line);
@@ -114,6 +103,17 @@ public:
      * @param ok [out] true if the token is a number
      */
     static double ParseValue(const QString& token, bool* ok);
+
+    /**
+     * @brief Parse header with detailed error reporting
+     * @param filepath Path to metadata file
+     * @param width [out] File width in pixels
+     * @param height [out] File height in pixels
+     * @param error [out] Detailed error information if parsing fails
+     * @return true if valid header format, false on error
+     */
+    static bool ParseHeaderWithError(const QString& filepath, int& width, int& height,
+                                   ImportError& error);
 
 private:
     /**

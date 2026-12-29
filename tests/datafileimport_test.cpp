@@ -1,5 +1,6 @@
 #include "datafileimport.h"
 
+#include <edgefit/temperature_file.h>
 #include <gtest/gtest.h>
 
 #include <QDir>
@@ -7,8 +8,6 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QTemporaryDir>
-
-#include <edgefit/temperature_file.h>
 
 #include "edgeassist.h"
 #include "importedimagename.h"
