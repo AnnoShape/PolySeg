@@ -52,6 +52,7 @@ class MockAnnotationSet : public segcore::IAnnotationSet
               (override));
   MOCK_METHOD(void, LoadSegments, (const std::vector<segcore::Segment>&), (override));
   MOCK_METHOD(void, DeleteSegment, (segcore::SegmentId), (override));
+  MOCK_METHOD(void, DeleteAllSegments, (), (override));
   MOCK_METHOD(void, ClearAll, (), (override));
   MOCK_METHOD(const segcore::Segment*, GetSegment, (segcore::SegmentId), (const, override));
   MOCK_METHOD(const std::vector<segcore::Segment>&, GetSegments, (), (const, override));
@@ -449,6 +450,18 @@ TEST_F(PolygonCanvasTest, PasteDoesNotEmitPolygonsChangedWhenClipboardEmpty)
   QTest::keyClick(canvas_, Qt::Key_V, Qt::ControlModifier);
 
   EXPECT_EQ(spy.count(), 0);
+}
+
+TEST_F(PolygonCanvasTest, DeleteAllPolygonsKeepsUndoHistory)
+{
+  canvas_->SetAnnotationSet(&mock_);
+  EXPECT_CALL(mock_, DeleteAllSegments()).Times(1);
+  EXPECT_CALL(mock_, ClearAll()).Times(0);
+
+  QSignalSpy spy(canvas_, &PolygonCanvas::PolygonsChanged);
+  canvas_->DeleteAllPolygons();
+
+  EXPECT_EQ(spy.count(), 1);
 }
 
 TEST_F(PolygonCanvasTest, KeyPressDeleteCallsDeleteSegment)

@@ -1472,8 +1472,39 @@ void MainWindow::RejectCurrentAnnotations()
     return;
   }
 
+  // Reject is meant for AI detections under review (.meta). Elsewhere, or when the image also
+  // has approved polygons, it would overwrite labels on the next auto-save, so it asks first.
+  // The deletion is one undoable step either way.
+  const LabelStore labels = Labels();
+  const bool has_meta = labels.HasMeta(current_image_path_);
+  if (!has_meta && !ui->label->HasAnnotations())
+  {
+    statusBar()->showMessage("Nothing to reject: this image has no AI detections.", 3000);
+    return;
+  }
+  if (!has_meta ||
+      labels.GetLabelState(current_image_path_) == LabelStore::LabelState::kAnnotated)
+  {
+    const QString question =
+        has_meta ? QString("This image already has approved labels.\n\n"
+                           "Reject the AI detections and delete all %1 polygons?")
+                 : QString("This image has no AI detections to reject.\n\n"
+                           "Delete all %1 polygons?");
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, "Reject & Clear",
+        question.arg(ui->label->GetAnnotationCount()) + "\nUndo restores them.",
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) return;
+  }
+
+  ui->label->DeleteAllPolygons();
+  if (!has_meta)
+  {
+    // Stay on the image so that Undo can still restore the polygons.
+    statusBar()->showMessage("All polygons deleted. Undo restores them.", 3000);
+    return;
+  }
   ai_plugin_manager_->DeleteMetaFile(current_image_path_);
-  ui->label->ClearAllPolygons();
   statusBar()->showMessage("AI detections rejected. Canvas cleared.", 3000);
   NextUnreviewedImage();
 }

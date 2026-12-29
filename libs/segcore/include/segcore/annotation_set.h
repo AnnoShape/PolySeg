@@ -26,6 +26,7 @@ class AnnotationSet : public IAnnotationSet
   SegmentId AddSegment(int class_id, const std::vector<Point2D>& points) override;
   void LoadSegments(const std::vector<Segment>& segments) override;
   void DeleteSegment(SegmentId id) override;
+  void DeleteAllSegments() override;
   void ClearAll() override;
 
   const Segment* GetSegment(SegmentId id) const override;

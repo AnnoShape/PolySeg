@@ -70,6 +70,37 @@ TEST_F(AnnotationSetTest, ClearAllEmptiesEverything)
   EXPECT_EQ(set_.GetInProgress(), nullptr);
 }
 
+TEST_F(AnnotationSetTest, DeleteAllSegmentsIsOneUndoableStep)
+{
+  SegmentId first = set_.AddSegment(0, {{0, 0}, {10, 0}, {5, 10}});
+  SegmentId second = set_.AddSegment(1, {{20, 0}, {30, 0}, {25, 10}});
+  set_.SelectSegment(second);
+  SegmentId drawing = set_.BeginSegment(0);
+  set_.AddPoint(drawing, {1, 1});
+
+  set_.DeleteAllSegments();
+  EXPECT_TRUE(set_.GetSegments().empty());
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), kInvalidSegmentId);
+  ASSERT_TRUE(set_.CanUndo());
+
+  set_.Undo();
+  ASSERT_EQ(set_.GetSegments().size(), 2u);
+  EXPECT_EQ(set_.GetSegments()[0].id, first);
+  EXPECT_EQ(set_.GetSegments()[1].id, second);
+  EXPECT_EQ(set_.GetSegments()[1].class_id, 1);
+  EXPECT_FALSE(set_.GetSegments()[1].selected);
+
+  set_.Redo();
+  EXPECT_TRUE(set_.GetSegments().empty());
+}
+
+TEST_F(AnnotationSetTest, DeleteAllSegmentsWithoutSegmentsAddsNoHistory)
+{
+  set_.DeleteAllSegments();
+  EXPECT_FALSE(set_.CanUndo());
+}
+
 // --- Point editing ---
 
 TEST_F(AnnotationSetTest, MovePointUpdatesPosition)

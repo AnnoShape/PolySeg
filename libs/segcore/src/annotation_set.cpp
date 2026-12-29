@@ -347,6 +347,22 @@ void AnnotationSet::DeleteSegment(SegmentId id)
                     }});
 }
 
+void AnnotationSet::DeleteAllSegments()
+{
+  CancelInProgress();
+  if (segments_.empty())
+  {
+    return;
+  }
+  selected_id_ = kInvalidSegmentId;
+  std::vector<Segment> saved = segments_;
+  for (auto& seg : saved)
+  {
+    seg.selected = false;
+  }
+  undo_stack_.Push({[this, saved]() { segments_ = saved; }, [this]() { segments_.clear(); }});
+}
+
 void AnnotationSet::ClearAll()
 {
   segments_.clear();

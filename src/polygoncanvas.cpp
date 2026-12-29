@@ -871,6 +871,16 @@ void PolygonCanvas::ClearAllPolygons()
   update();
 }
 
+void PolygonCanvas::DeleteAllPolygons()
+{
+  if (annotation_set_ == nullptr) return;
+  ResetDrag();
+  annotation_set_->DeleteAllSegments();
+  drawing_class_id_ = -1;
+  emit PolygonsChanged();
+  update();
+}
+
 bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized, int class_id)
 {
   if (annotation_set_ == nullptr)
