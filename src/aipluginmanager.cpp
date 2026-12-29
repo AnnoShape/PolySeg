@@ -381,7 +381,7 @@ void AIPluginManager::ApplyDetections(const QJsonArray& detections, bool modal)
     }
 
     const DetectionClass resolved =
-        ResolveDetectionClass(*project_config_, class_name, det["class_id"].toInt(-1));
+        ResolveDetectionClass(*project_config_, class_name, DetectionClassId(det["class_id"]));
     if (resolved.created)
     {
       emit ClassesUpdated();
@@ -1059,7 +1059,7 @@ bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJson
     }
 
     const DetectionClass resolved =
-        ResolveDetectionClass(*project_config_, class_name, det["class_id"].toInt(-1));
+        ResolveDetectionClass(*project_config_, class_name, DetectionClassId(det["class_id"]));
     if (resolved.created)
     {
       emit ClassesUpdated();

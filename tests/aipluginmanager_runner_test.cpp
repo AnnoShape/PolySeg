@@ -648,8 +648,8 @@ QByteArray MixedClassOutput()
          "{\"class\": \"bike\", \"class_id\": 0, " +
          triangle +
          "},"
-         // The same unknown id and the same name again: the classes made above.
-         "{\"class_id\": 7, " +
+         // The same unknown id (as a string) and the same name again: the classes made above.
+         "{\"class_id\": \"7\", " +
          triangle +
          "},"
          "{\"class\": \"bike\", " +

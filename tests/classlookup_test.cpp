@@ -164,3 +164,34 @@ TEST(ClassLookupTest, DetectionClassWithoutNameUsesProjectClassId)
   EXPECT_FALSE(ResolveDetectionClass(config, "", -1).created);
   EXPECT_EQ(config.GetClasses().size(), 4);
 }
+
+TEST(ClassLookupTest, DetectionClassIdAcceptsNumbersAndDigitStrings)
+{
+  EXPECT_EQ(DetectionClassId(QJsonValue(1)), 1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(0)), 0);
+  EXPECT_EQ(DetectionClassId(QJsonValue(2.0)), 2);
+  EXPECT_EQ(DetectionClassId(QJsonValue("1")), 1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("007")), 7);
+
+  EXPECT_EQ(DetectionClassId(QJsonValue()), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(QJsonValue::Undefined)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(-1)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(1.5)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(1e12)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(true)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("-1")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(" 1")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("1.0")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("car")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("99999999999")), -1);
+
+  // A string id selects the project class like a numeric one.
+  ProjectConfig config;
+  config.AddClass("c0", Qt::gray);
+  config.AddClass("c1", Qt::gray);
+  const DetectionClass resolved =
+      ResolveDetectionClass(config, "", DetectionClassId(QJsonValue("1")));
+  EXPECT_EQ(resolved.name, "c1");
+  EXPECT_FALSE(resolved.created);
+}

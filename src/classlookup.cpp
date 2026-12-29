@@ -1,5 +1,7 @@
 #include "classlookup.h"
 
+#include <limits>
+
 const ProjectClass* FindClassById(const QVector<ProjectClass>& classes, int class_id)
 {
   const int position = ClassPositionById(classes, class_id);
@@ -84,4 +86,29 @@ DetectionClass ResolveDetectionClass(ProjectConfig& config, const QString& name,
   const QColor color = QColor::fromHsv((classes.size() * 137) % 360, 200, 200);
   config.AddClass(class_name, color);
   return {config.GetClasses().last().id, class_name, true};
+}
+
+int DetectionClassId(const QJsonValue& value)
+{
+  if (value.isDouble())
+  {
+    const double number = value.toDouble();
+    if (number >= 0 && number <= std::numeric_limits<int>::max() &&
+        number == static_cast<int>(number))
+      return static_cast<int>(number);
+    return -1;
+  }
+  if (value.isString())
+  {
+    const QString text = value.toString();
+    for (const QChar c : text)
+    {
+      if (c < u'0' || c > u'9')
+        return -1;
+    }
+    bool ok = false;
+    const int id = text.toInt(&ok);  // fails on empty text and on overflow
+    return ok ? id : -1;
+  }
+  return -1;
 }

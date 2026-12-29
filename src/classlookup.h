@@ -2,6 +2,7 @@
 #define CLASSLOOKUP_H
 
 #include <QColor>
+#include <QJsonValue>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -45,5 +46,9 @@ struct DetectionClass
 // - without a name and with an unknown or missing id, the class is named "Class_<id>", or
 //   "Unnamed" without an id, and is found by that name or created.
 DetectionClass ResolveDetectionClass(ProjectConfig& config, const QString& name, int class_id);
+
+// The `class_id` of a detection as ResolveDetectionClass() takes it: a non-negative whole
+// number, or a string of decimal digits ("1"); -1 (no id) for anything else.
+int DetectionClassId(const QJsonValue& value);
 
 #endif  // CLASSLOOKUP_H

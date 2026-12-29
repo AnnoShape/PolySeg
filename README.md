@@ -594,9 +594,10 @@ included, is ignored.
 **Class of a detection** (same rule for auto-detect and batch detect):
 - A non-empty `class` (name) is the class: the project class with exactly that name, or a new
   class with that name. `class_id` is then ignored, so a named detection is never relabelled.
-- Without a name, an optional numeric `class_id` is the project class id (the id used in label
-  files, not the position in the class list). An unknown id gives the class `Class_<id>`, no id
-  at all the class `Unnamed` (created once).
+- Without a name, an optional `class_id` is the project class id (the id used in label files,
+  not the position in the class list). It is a non-negative whole number, given as a JSON number
+  (`1`) or a string of digits (`"1"`); any other value counts as no id. An unknown id gives the
+  class `Class_<id>`, no id at all the class `Unnamed` (created once).
 
 **Coordinates** are normalized to `[0, 1]` (`x = pixel_x / image_width`) with the pixel-edge
 convention of the [Annotation Format](#annotation-format). Values are kept as floats. Values
