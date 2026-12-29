@@ -315,22 +315,6 @@
  <resources/>
  <connections>
   <connection>
-   <sender>import_button_</sender>
-   <signal>clicked()</signal>
-   <receiver>MetadataImportSettingsDialog</receiver>
-   <slot>accept()</slot>
-   <hints>
-    <hint type="sourcelabel">
-     <x>325</x>
-     <y>517</y>
-    </hint>
-    <hint type="destinationlabel">
-     <x>225</x>
-     <y>275</y>
-    </hint>
-   </hints>
-  </connection>
-  <connection>
    <sender>cancel_button_</sender>
    <signal>clicked()</signal>
    <receiver>MetadataImportSettingsDialog</receiver>

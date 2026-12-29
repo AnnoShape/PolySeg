@@ -7,12 +7,14 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStatusBar>
@@ -26,6 +28,7 @@
 #include <segcore/annotation_set.h>
 
 #include "mainwindow.h"
+#include "metadataimportsettingsdialog.h"
 #include "polygoncanvas.h"
 
 namespace
@@ -491,4 +494,130 @@ TEST_F(MainWindowNavigationTest, ExtensionChangeWithoutMatchesClearsCanvas)
   EXPECT_EQ(Current(), "");
   Press(Qt::Key_Right);
   EXPECT_EQ(Current(), "a.png");
+}
+
+// A project crop that does not fit an added image: the image is not added (kept uncropped,
+// edge assist would read its temperatures shifted by the crop offset).
+TEST_F(MainWindowNavigationTest, AddImagesRejectsImagesTheCropDoesNotFit)
+{
+  ProjectConfig config = window_->Config();
+  CropConfig crop;
+  crop.enabled = true;
+  crop.x = 0;
+  crop.y = 0;
+  crop.width = 30;
+  config.SetCropConfig(crop);
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(config));
+
+  const QString small = ImportImage("0.png");  // 20x10
+  QDir().mkpath(root_.path() + "/import");
+  QImage large(40, 20, QImage::Format_RGB32);
+  large.fill(Qt::white);
+  const QString large_path = root_.path() + "/import/1.png";
+  ASSERT_TRUE(large.save(large_path));
+
+  AddImages({small, large_path});
+  EXPECT_EQ(window_->ImageList(), (QStringList{"1.png", "a.png", "b.png", "c.png"}));
+  EXPECT_FALSE(QFileInfo::exists(dir_ + "/images/0.png"));
+  EXPECT_EQ(QImage(dir_ + "/images/1.png").size(), QSize(30, 20));
+}
+
+// File > Import Data as Image with several thermal frames: one settings dialog, one summary,
+// temperatures copied to <project>/thermal/, an unreadable file reported, not fatal.
+TEST_F(MainWindowNavigationTest, ImportDataFilesImportsABatch)
+{
+  QDir().mkpath(root_.path() + "/import");
+  const auto write = [&](const QString& name, const QByteArray& content)
+  {
+    const QString path = root_.path() + "/import/" + name;
+    QFile file(path);
+    EXPECT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(content);
+    return path;
+  };
+  const QString bad = write("bad.txt", "no header\n");
+  const QString t1 = write("t1.txt", "4 3\n30 31 32 33\n34 35 36 37\n38 39 40 41\n");
+  const QString t2 = write("t2.txt", "4 3\n30,5 31 32 33\n34 35 36 37\n38 39 40 41\n");
+
+  int settings_dialogs = 0;
+  QString summary;
+  QTimer driver;
+  driver.setInterval(10);
+  QObject::connect(&driver, &QTimer::timeout,
+                   [&]()
+                   {
+                     QWidget* modal = QApplication::activeModalWidget();
+                     if (auto* dialog = qobject_cast<MetadataImportSettingsDialog*>(modal))
+                     {
+                       ++settings_dialogs;
+                       dialog->findChild<QPushButton*>("import_button_")->click();
+                     }
+                     else if (auto* box = qobject_cast<QMessageBox*>(modal))
+                     {
+                       summary = box->text() + "\n" + box->detailedText();
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  driver.start();
+  window_->ImportDataFiles({bad, t1, t2});
+  driver.stop();
+
+  EXPECT_EQ(settings_dialogs, 1);
+  EXPECT_TRUE(summary.contains("Imported: 2")) << summary.toStdString();
+  EXPECT_TRUE(summary.contains("Failed: 1"));
+  EXPECT_TRUE(summary.contains("bad.txt: Header values must be integers"));
+  EXPECT_TRUE(window_->ImageList().contains("metadata_t2_4x3.png"));
+  EXPECT_EQ(Current(), "metadata_t1_4x3.png");
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t2.txt"), ReadFile(t2));
+}
+
+// Per-file settings: Cancel in the second settings dialog stops the batch.
+TEST_F(MainWindowNavigationTest, ImportDataFilesPerFileCancelStops)
+{
+  QDir().mkpath(root_.path() + "/import");
+  QStringList files;
+  for (const char* name : {"t1.txt", "t2.txt", "t3.txt"})
+  {
+    files << root_.path() + "/import/" + name;
+    QFile file(files.last());
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("2 2\n30 31\n32 33\n");
+  }
+
+  int settings_dialogs = 0;
+  QString summary;
+  QTimer driver;
+  driver.setInterval(10);
+  QObject::connect(&driver, &QTimer::timeout,
+                   [&]()
+                   {
+                     QWidget* modal = QApplication::activeModalWidget();
+                     if (auto* dialog = qobject_cast<MetadataImportSettingsDialog*>(modal))
+                     {
+                       if (++settings_dialogs == 1)
+                       {
+                         dialog->findChild<QCheckBox*>("same_settings_checkbox_")
+                             ->setChecked(false);
+                         dialog->findChild<QCheckBox*>("copy_source_checkbox_")->setChecked(false);
+                         dialog->findChild<QPushButton*>("import_button_")->click();
+                       }
+                       else
+                       {
+                         dialog->reject();
+                       }
+                     }
+                     else if (auto* box = qobject_cast<QMessageBox*>(modal))
+                     {
+                       summary = box->text();
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  driver.start();
+  window_->ImportDataFiles(files);
+  driver.stop();
+
+  EXPECT_EQ(settings_dialogs, 2);
+  EXPECT_TRUE(summary.contains("Imported: 1")) << summary.toStdString();
+  EXPECT_TRUE(summary.contains("Not processed (cancelled): 2"));
+  EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal"));
 }
