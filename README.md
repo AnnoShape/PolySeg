@@ -591,12 +591,12 @@ If stdout is not a single JSON object, PolySeg takes the first complete JSON obj
 has a `detections`, `success` or `status` field; text before and after it, braces in log lines
 included, is ignored.
 
-**Class of a detection:**
-- `class` (name) is matched first against the project class names.
-- Without a name match, an optional numeric `class_id` is the project class id (the id used in
-  label files, not the position in the class list). Interactive detection only; batch detection
-  matches by name.
-- A detection whose name and id match no class creates a new project class.
+**Class of a detection** (same rule for auto-detect and batch detect):
+- A non-empty `class` (name) is the class: the project class with exactly that name, or a new
+  class with that name. `class_id` is then ignored, so a named detection is never relabelled.
+- Without a name, an optional numeric `class_id` is the project class id (the id used in label
+  files, not the position in the class list). An unknown id gives the class `Class_<id>`, no id
+  at all the class `Unnamed` (created once).
 
 **Coordinates** are normalized to `[0, 1]` (`x = pixel_x / image_width`) with the pixel-edge
 convention of the [Annotation Format](#annotation-format). Values are kept as floats. Values
