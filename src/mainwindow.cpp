@@ -1273,8 +1273,9 @@ void MainWindow::ScanProjectImages()
   project_config_.PruneImageSplits(project_directory_ + "/images");
   project_config_.UpdateImageSplits(labeled_images);
 
-  int totalPolygons = 0;  // TODO: count from label files
-  project_config_.UpdateStatistics(image_list_.size(), labeled, totalPolygons);
+  // statistics.total_polygons of the project file; reads each label file once per scan.
+  const int total_polygons = Labels().ComputeStatistics(image_list_).TotalPolygons();
+  project_config_.UpdateStatistics(image_list_.size(), labeled, total_polygons);
 
   spdlog::info("Found {} images, {} labeled", image_list_.size(), labeled);
 

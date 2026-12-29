@@ -262,6 +262,29 @@ TEST_F(MainWindowProjectStateTest, LastProjectIsLoadedAtStartup)
   EXPECT_EQ(state.plugin_directory, dir_a_.toStdString());
 }
 
+// statistics.total_polygons used to be written as 0 (PS-910); the scan counts the polygons of
+// all label files, and the project file stores the count.
+TEST_F(MainWindowProjectStateTest, ScanCountsPolygonsForProjectFile)
+{
+  EXPECT_EQ(window_->Config().GetTotalPolygons(), 1);
+
+  QImage image(16, 12, QImage::Format_RGB32);
+  image.fill(Qt::gray);
+  ASSERT_TRUE(image.save(dir_a_ + "/images/second.png"));
+  ASSERT_TRUE(WriteAll(dir_a_ + "/labels/second.txt",
+                       "0 0.1 0.1 0.4 0.1 0.4 0.4\n0 0.5 0.5 0.9 0.5 0.9 0.9\n"));
+  window_.reset();
+  window_ = std::make_unique<MainWindow>();
+  EXPECT_EQ(window_->Config().GetTotalPolygons(), 3);
+  EXPECT_EQ(window_->Config().GetLabeledImages(), 2);
+
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(window_->Config()));
+  const QJsonObject stats =
+      QJsonDocument::fromJson(ReadAll(file_a_)).object()["statistics"].toObject();
+  EXPECT_EQ(stats["total_polygons"].toInt(-1), 3);
+  EXPECT_EQ(stats["labeled_images"].toInt(-1), 2);
+}
+
 // Regression for PS-521: New Project left the old window pointing at the new
 // project, so its saves went into the new project; the new window kept the
 // last project's image with the new project's paths.

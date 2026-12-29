@@ -102,6 +102,14 @@ class LabelStore
     int unlabeled_images = 0;
     QMap<int, int> class_polygon_counts;
     QMap<int, QSet<QString>> class_image_counts;
+
+    // Polygons with a valid class id, summed over all classes.
+    int TotalPolygons() const
+    {
+      int total = 0;
+      for (const int count : class_polygon_counts) total += count;
+      return total;
+    }
   };
 
   LabelStore() = default;
