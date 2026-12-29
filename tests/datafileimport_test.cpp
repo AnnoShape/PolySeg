@@ -508,6 +508,78 @@ TEST_F(DataFileImportTest, FolderPrefixSeparatesSameNamesFromDifferentFolders)
   EXPECT_EQ(found, QDir::cleanPath(Path("project/thermal/p2_frame.txt")));
 }
 
+// PS-100: the default import path config (no base path) adds no prefix, not the whole
+// absolute source folder.
+TEST_F(DataFileImportTest, DefaultFolderPrefixKeepsThePlainName)
+{
+  Options options = ProjectOptions();
+  options.folder_prefix = ImportPathConfig();
+  Batch batch(options);
+  const auto result = batch.Import(WriteSource("src/cam1/frame.txt", kFrame));
+
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(result.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/frame.txt"));
+}
+
+// PS-100: an image imported before the folder prefix (plain name) is the image of that file:
+// it is skipped under its old name and gets its missing copy under the old name too.
+TEST_F(DataFileImportTest, LegacyUnprefixedImageIsAlreadyInTheProject)
+{
+  const QString source = WriteSource("src/cam1/frame.txt", kFrame);
+  {
+    Options legacy = ProjectOptions();
+    legacy.thermal_dir.clear();
+    ASSERT_EQ(Batch(legacy).Import(source).status, Status::kImported);
+  }
+  const QString legacy_image = Path("project/images/metadata_frame_3x2.png");
+  const QByteArray image_bytes = ReadFile(legacy_image);
+  ASSERT_FALSE(image_bytes.isEmpty());
+
+  Options options = ProjectOptions();
+  ImportPathConfig paths;
+  paths.base_path = Path("src");
+  options.folder_prefix = paths;
+  Batch batch(options);
+  const auto result = batch.Import(source);
+
+  EXPECT_EQ(result.status, Status::kSkipped) << result.reason.toStdString();
+  EXPECT_EQ(result.image_path, legacy_image);
+  EXPECT_EQ(result.note, "temperature copy added");
+  EXPECT_EQ(result.temperature_path, Path("project/thermal/frame.txt"));
+  EXPECT_FALSE(QFileInfo::exists(Path("project/images/metadata_cam1_frame_3x2.png")));
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files),
+            QStringList{"metadata_frame_3x2.png"});
+  EXPECT_EQ(ReadFile(legacy_image), image_bytes);
+
+  // Replace rewrites the old image in place
+  options.replace_existing = true;
+  Batch replace(options);
+  const auto replaced = replace.Import(source);
+  EXPECT_EQ(replaced.status, Status::kImported) << replaced.reason.toStdString();
+  EXPECT_EQ(replaced.image_path, legacy_image);
+  EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files),
+            QStringList{"metadata_frame_3x2.png"});
+}
+
+// A plain name written by this batch (a file directly in the base path) is not taken for a
+// legacy image of a same-named file in a subfolder.
+TEST_F(DataFileImportTest, PlainNameFromThisBatchIsNotLegacy)
+{
+  Options options = ProjectOptions();
+  ImportPathConfig paths;
+  paths.base_path = Path("src");
+  options.folder_prefix = paths;
+  Batch batch(options);
+  const auto top = batch.Import(WriteSource("src/frame.txt", kFrame));
+  const auto sub = batch.Import(WriteSource("src/cam1/frame.txt", kFrame));
+
+  ASSERT_EQ(top.status, Status::kImported) << top.reason.toStdString();
+  ASSERT_EQ(sub.status, Status::kImported) << sub.reason.toStdString();
+  EXPECT_EQ(top.image_path, Path("project/images/metadata_frame_3x2.png"));
+  EXPECT_EQ(sub.image_path, Path("project/images/metadata_cam1_frame_3x2.png"));
+}
+
 TEST_F(DataFileImportTest, SkippedImageGetsTheMissingTemperatureCopy)
 {
   const QString source = WriteSource("src/a.txt", "4 2\n30 31 32 33\n34 35 36 37\n");

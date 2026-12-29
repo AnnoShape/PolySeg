@@ -348,9 +348,24 @@ FileResult Batch::ImportOne(const QString& source_path)
   }
 
   // The name keeps the size before the project crop, as single-file import always did.
-  const QString base = SourceBase(source_path);
-  result.image_path = QDir(options_.images_dir)
-                          .filePath(ImportedImageFileName(base, image.width(), image.height()));
+  QString base = SourceBase(source_path);
+  const QDir images_dir(options_.images_dir);
+  result.image_path =
+      images_dir.filePath(ImportedImageFileName(base, image.width(), image.height()));
+  // Images imported before the folder prefix (PS-100) are named after the plain source base.
+  // Such an image (not written by this batch) is this file, already in the project: it keeps
+  // its name and so does its temperature copy, so no second image is created.
+  const QString legacy_base = ImportedSourceBase(source_path);
+  if (base != legacy_base && !QFileInfo::exists(result.image_path))
+  {
+    const QString legacy_path =
+        images_dir.filePath(ImportedImageFileName(legacy_base, image.width(), image.height()));
+    if (QFileInfo::exists(legacy_path) && !written_by_.contains(legacy_path))
+    {
+      base = legacy_base;
+      result.image_path = legacy_path;
+    }
+  }
   if (options_.project_crop.enabled)
   {
     // Not imported uncropped: LoadImageAtIndex would still shift the temperatures by the

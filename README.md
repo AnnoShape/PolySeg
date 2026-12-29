@@ -141,11 +141,13 @@ grayscale images to annotate. Select one file or a whole sequence:
 For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` and, unless
 **Copy the temperature files into the project** is turned off, copies the source to
 `thermal/<name>.txt` (`.asc` for ASC files). `<name>` is the folder prefix of
-[Import Path Configuration](#import-path-configuration), exactly as *Add Images* builds it,
+[Import Path Prefix](#import-path-prefix), exactly as *Add Images* builds it,
 followed by the file name without its last extension: `frame.0001.txt` and `frame.0002.txt`
-stay separate, and so do `cam1/frame.txt` and `cam2/frame.txt` (`cam1_frame`, `cam2_frame`).
-Data files imported before this naming (no prefix) get a new name when imported again unless
-the base path leaves no folder. Edge Assist and the thermal plugins find the copy there, also
+stay separate, and with a base path set so do `cam1/frame.txt` and `cam2/frame.txt`
+(`cam1_frame`, `cam2_frame`; without a base path there is no prefix and the second one fails).
+An image imported before this naming (no prefix, `metadata_frame_<W>x<H>.png`) is treated as
+the image of that file: it is skipped (or replaced) under its old name and its temperature
+copy keeps the old name too, so importing again never creates a second image. Edge Assist and the thermal plugins find the copy there, also
 after the project folder is moved or synced to another machine. With a data crop the copy
 holds the cropped matrix, so it matches the image (for a file with a text header it is written
 as a `width height` matrix of the parsed values).
@@ -571,7 +573,10 @@ uncropped, its temperatures would be read with the crop offset, at the wrong pix
 Builds a filename prefix from the source folder structure, so images from different folders do not
 collide.
 
-- **Base Path to Strip**: root directory removed from the source path
+- **Base Path to Strip**: root directory removed from the source path. The prefix is used only
+  when it is set: with an empty base path (the default) files keep their own names. (Before,
+  an empty base path put the whole absolute folder path in front of every name; an image
+  added that way is recognised as already in the project and not added again.)
 - **Folders to Skip**: folder names left out of the prefix
 
 ```

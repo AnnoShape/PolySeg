@@ -580,14 +580,19 @@ void MainWindow::AddImageFiles(const QStringList& files)
     QString filename = file_info.fileName();
 
     // Folder-prefix naming from ImportPathConfig (shared with Import Data as Image)
-    const QString prefix = project_config_.GetImportPathConfig().FilePrefix(source_path);
+    const ImportPathConfig& import_paths = project_config_.GetImportPathConfig();
+    const QString prefix = import_paths.FilePrefix(source_path);
 
     // Create final filename with prefix
     QString prefixed_filename = prefix + filename;
     QString dest_path = images_dir + "/" + prefixed_filename;
+    // Before PS-100 an image added without a base path got its whole folder path as prefix:
+    // an image with that name is this file, already in the project.
+    const QString legacy_path =
+        images_dir + "/" + import_paths.FolderPathPrefix(source_path) + filename;
 
     // Check if file already exists
-    if (QFile::exists(dest_path))
+    if (QFile::exists(dest_path) || QFile::exists(legacy_path))
     {
       skipped++;
       continue;

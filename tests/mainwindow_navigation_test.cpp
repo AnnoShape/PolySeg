@@ -717,3 +717,53 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesAddsTheMissingCopyOfASkippedImag
   EXPECT_TRUE(message.contains("Note: temperature copy added.")) << message.toStdString();
   EXPECT_EQ(ReadFile(dir_ + "/thermal/t1.txt"), ReadFile(t1));
 }
+
+// PS-100: with the default import path config (no base path) Add Images and Import Data as
+// Image keep the plain names, and images added under the old names (Add Images: the whole
+// folder path as prefix; Import Data: no prefix) are not added a second time.
+TEST_F(MainWindowNavigationTest, DefaultImportPathsKeepPlainAndLegacyNames)
+{
+  ProjectConfig config = window_->Config();
+  config.SetImportPathConfig(ImportPathConfig());
+  ASSERT_TRUE(window_->ApplyProjectConfigEdits(config));
+
+  const QString x = ImportImage("x.png");
+  ASSERT_FALSE(x.isEmpty());
+  AddImages({x});
+  EXPECT_TRUE(window_->ImageList().contains("x.png"));
+
+  // An image added before PS-100 with the folder path prefix is already in the project
+  const QString y = ImportImage("y.png");
+  ASSERT_FALSE(y.isEmpty());
+  const QString legacy_y = ImportPathConfig().FolderPathPrefix(y) + "y.png";
+  ASSERT_TRUE(QFile::copy(y, dir_ + "/images/" + legacy_y));
+  AddImages({y});
+  EXPECT_FALSE(window_->ImageList().contains("y.png"));
+  EXPECT_TRUE(window_->ImageList().contains(legacy_y));
+
+  const QString t = WriteImportFile("cam1/t.txt", "2 2\n30 31\n32 33\n");
+  const QString first = ImportData({t}, false);
+  EXPECT_TRUE(first.contains("Imported as metadata_t_2x2.png")) << first.toStdString();
+  EXPECT_TRUE(window_->ImageList().contains("metadata_t_2x2.png"));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t));
+}
+
+// PS-100: a data file imported before the folder prefix (plain image name) is skipped on a new
+// import with a base path, and its missing temperature copy is added under the old name.
+TEST_F(MainWindowNavigationTest, ImportDataFilesKeepsALegacyImage)
+{
+  const QString t = WriteImportFile("cam1/t.txt", "2 2\n30 31\n32 33\n");
+  QImage legacy(2, 2, QImage::Format_Grayscale8);
+  legacy.fill(0);
+  ASSERT_TRUE(legacy.save(dir_ + "/images/metadata_t_2x2.png"));
+  AddImages({});
+  const int images_before = window_->ImageList().size();
+
+  const QString message = ImportData({t}, false);
+  EXPECT_TRUE(message.contains("already in the project")) << message.toStdString();
+  EXPECT_TRUE(message.contains("Note: temperature copy added.")) << message.toStdString();
+  EXPECT_EQ(window_->ImageList().size(), images_before);
+  EXPECT_FALSE(window_->ImageList().contains("metadata_cam1_t_2x2.png"));
+  EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t));
+  EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal/cam1_t.txt"));
+}

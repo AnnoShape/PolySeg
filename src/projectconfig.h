@@ -91,9 +91,14 @@ struct ImportPathConfig
   static ImportPathConfig FromJson(const QJsonObject& json);
 
   // Prefix that Add Images and Import Data as Image put in front of the file name of
-  // `source_path`: the folders of its absolute path below base_path, without skip_folders,
-  // joined with '_' and ending in '_' (empty when no folder is left).
+  // `source_path`: FolderPathPrefix() when base_path is set, else empty (without a base path
+  // every name would start with the whole absolute folder path).
   QString FilePrefix(const QString& source_path) const;
+  // The folders of the absolute path of `source_path` below base_path (all of them when
+  // base_path is empty or not a parent), without skip_folders, joined with '_' and ending in
+  // '_' (empty when no folder is left). Add Images used it also without a base path before
+  // PS-100; it still recognises images added that way.
+  QString FolderPathPrefix(const QString& source_path) const;
 };
 
 // Train/Val/Test split configuration

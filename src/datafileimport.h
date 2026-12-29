@@ -25,7 +25,8 @@ struct Options
   CropConfig project_crop;        // applied after rendering when enabled
   bool replace_existing = false;  // false: an image already in images_dir is skipped
   // Folder-prefix naming of Add Images: the source base becomes FilePrefix(source) + base, for
-  // the image and the temperature copy. Unset: the plain file name (no project).
+  // the image and the temperature copy (an image already imported under the plain base keeps
+  // that name). Unset: the plain file name (no project).
   std::optional<ImportPathConfig> folder_prefix;
 };
 

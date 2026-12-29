@@ -2051,3 +2051,14 @@ TEST(ImportPathConfigTest, FilePrefixUsesFoldersBelowTheBasePath)
   // Outside the base path the whole folder path is used
   EXPECT_EQ(config.FilePrefix("/other/cam1/photo.jpg"), "other_cam1_");
 }
+
+// PS-100: without a base path (the default) no prefix is used; the folder path prefix that Add
+// Images used then is still available to recognise images added that way.
+TEST(ImportPathConfigTest, DefaultConfigHasNoFilePrefix)
+{
+  const ImportPathConfig config;
+  ASSERT_TRUE(config.base_path.isEmpty());
+  EXPECT_EQ(config.FilePrefix("/home/user/data/cam1/frame.png"), "");
+  EXPECT_EQ(config.FolderPathPrefix("/home/user/data/cam1/frame.png"), "home_user_data_cam1_");
+  EXPECT_EQ(config.FolderPathPrefix("/home/user/BMP/frame.png"), "home_user_");
+}
