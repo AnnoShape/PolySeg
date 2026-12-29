@@ -119,6 +119,7 @@ set(POLYSEG_SOURCES
     src/edgeassistdialogs.cpp
     src/viewtransform.cpp
     src/imagenavigator.cpp
+    src/imageremoval.cpp
     src/pluginpoints.cpp
     src/metadataimporter.cpp
     src/datafileimport.cpp
@@ -182,6 +183,7 @@ set(POLYSEG_HEADERS
     src/navigationkeys.h
     src/viewfiltersummary.h
     src/imagenavigator.h
+    src/imageremoval.h
     src/unlabeledsearch.h
     src/viewtransform.h
     src/pluginpoints.h
