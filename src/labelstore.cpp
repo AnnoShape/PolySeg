@@ -25,11 +25,14 @@ bool HasPolygonLines(const QByteArray& text)
 // (see BackupLabelFile()).
 bool IsBackupSuffix(const QString& suffix)
 {
-  if (suffix.isEmpty()) return true;
-  if (suffix.size() < 2 || suffix[0] != '.') return false;
+  if (suffix.isEmpty())
+    return true;
+  if (suffix.size() < 2 || suffix[0] != '.')
+    return false;
   for (qsizetype i = 1; i < suffix.size(); ++i)
   {
-    if (!suffix[i].isDigit()) return false;
+    if (!suffix[i].isDigit())
+      return false;
   }
   return true;
 }
@@ -277,7 +280,8 @@ QStringList LabelStore::ExistingLabelFiles(const QString& image) const
 {
   QStringList files;
   const QString label_path = LabelPath(image);
-  if (QFile::exists(label_path)) files.append(label_path);
+  if (QFile::exists(label_path))
+    files.append(label_path);
 
   const QString backup_prefix = QFileInfo(label_path).fileName() + ".bak";
   const QStringList entries = QDir(LabelsDirectory()).entryList(QDir::Files, QDir::Name);
@@ -288,9 +292,11 @@ QStringList LabelStore::ExistingLabelFiles(const QString& image) const
   }
 
   const QString meta_path = MetaPath(image);
-  if (QFile::exists(meta_path)) files.append(meta_path);
+  if (QFile::exists(meta_path))
+    files.append(meta_path);
   const QString legacy_meta_path = LegacyMetaPath(image);
-  if (!legacy_meta_path.isEmpty()) files.append(legacy_meta_path);
+  if (!legacy_meta_path.isEmpty())
+    files.append(legacy_meta_path);
   return files;
 }
 

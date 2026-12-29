@@ -1,3 +1,5 @@
+#include "imageremoval.h"
+
 #include <gtest/gtest.h>
 
 #include <QDateTime>
@@ -6,7 +8,6 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 
-#include "imageremoval.h"
 #include "labelstore.h"
 #include "projectconfig.h"
 
@@ -44,7 +45,8 @@ class ImageRemovalTest : public ::testing::Test
   QByteArray ReadFile(const QString& relative_path) const
   {
     QFile f(project_ + "/" + relative_path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
+    if (!f.open(QIODevice::ReadOnly))
+      return {};
     return f.readAll();
   }
 
@@ -98,8 +100,8 @@ TEST_F(ImageRemovalTest, MovesAllRelatedFilesAndDropsSplit)
 
   ASSERT_TRUE(result.ok) << result.error.toStdString();
   EXPECT_EQ(result.trash_directory, project_ + "/" + kTrash);
-  EXPECT_EQ(result.moved_files, (QStringList{"images/a.png", "labels/a.txt", "labels/a.meta",
-                                             "labels/a.stats.csv"}));
+  EXPECT_EQ(result.moved_files,
+            (QStringList{"images/a.png", "labels/a.txt", "labels/a.meta", "labels/a.stats.csv"}));
   const QString trash = QString(kTrash) + "/";
   EXPECT_EQ(ReadFile(trash + "images/a.png"), "image a");
   EXPECT_EQ(ReadFile(trash + "labels/a.txt"), "0 0.1 0.1 0.2 0.2 0.3 0.3\n");
@@ -199,8 +201,7 @@ TEST_F(ImageRemovalTest, LabelFilesSharedWithAnotherImageStay)
   WriteFile("images/a.jpg", "image a jpg");
   WriteFile("labels/a.meta", "meta a");
 
-  EXPECT_EQ(imageremoval::RelatedFiles(labels_, "a.png"),
-            QStringList{project_ + "/images/a.png"});
+  EXPECT_EQ(imageremoval::RelatedFiles(labels_, "a.png"), QStringList{project_ + "/images/a.png"});
   const imageremoval::RemovalResult result =
       imageremoval::MoveImageToTrash(labels_, "a.png", kNow, &config_);
 

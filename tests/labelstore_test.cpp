@@ -773,10 +773,10 @@ TEST_F(LabelStoreTest, ExistingLabelFilesListsLabelBackupsAndMeta)
   WriteFile("labels/scan.01.stats.csv", "a,b\n");
 
   const QString labels = project_ + "/labels/";
-  EXPECT_EQ(store_.ExistingLabelFiles("scan.01.png"),
-            (QStringList{labels + "scan.01.txt", labels + "scan.01.txt.bak",
-                         labels + "scan.01.txt.bak.2", labels + "scan.01.meta",
-                         labels + "scan.meta"}));
+  EXPECT_EQ(
+      store_.ExistingLabelFiles("scan.01.png"),
+      (QStringList{labels + "scan.01.txt", labels + "scan.01.txt.bak", labels + "scan.01.txt.bak.2",
+                   labels + "scan.01.meta", labels + "scan.meta"}));
 }
 
 TEST_F(LabelStoreTest, ExistingLabelFilesOfUntouchedImageIsEmpty)

@@ -16,8 +16,10 @@ namespace
 bool RenameFile(const QString& source, const QString& target, QString* error)
 {
   QFile file(source);
-  if (file.rename(target)) return true;
-  if (error != nullptr) *error = file.errorString();
+  if (file.rename(target))
+    return true;
+  if (error != nullptr)
+    *error = file.errorString();
   return false;
 }
 
@@ -29,7 +31,8 @@ bool LabelPathIsShared(const LabelStore& labels, const QString& image_file)
   const QStringList entries = QDir(labels.ProjectDirectory() + "/images").entryList(QDir::Files);
   for (const QString& entry : entries)
   {
-    if (entry != name && labels.LabelPath(entry) == label_path) return true;
+    if (entry != name && labels.LabelPath(entry) == label_path)
+      return true;
   }
   return false;
 }
@@ -40,25 +43,28 @@ QStringList RelatedFiles(const LabelStore& labels, const QString& image_file)
 {
   QStringList files;
   const QString image_path = labels.ImagePath(QFileInfo(image_file).fileName());
-  if (QFile::exists(image_path)) files.append(image_path);
+  if (QFile::exists(image_path))
+    files.append(image_path);
   // A shared label belongs to the image that stays as well.
-  if (LabelPathIsShared(labels, image_file)) return files;
+  if (LabelPathIsShared(labels, image_file))
+    return files;
   files.append(labels.ExistingLabelFiles(image_file));
 
   const QString label_path = labels.LabelPath(image_file);
-  for (const QString& csv_path : {EdgeAssist::StatsCsvPathForLabel(label_path),
-                                  EdgeAssist::ManualStatsCsvPath(label_path)})
+  for (const QString& csv_path :
+       {EdgeAssist::StatsCsvPathForLabel(label_path), EdgeAssist::ManualStatsCsvPath(label_path)})
   {
-    if (QFile::exists(csv_path)) files.append(QDir::cleanPath(csv_path));
+    if (QFile::exists(csv_path))
+      files.append(QDir::cleanPath(csv_path));
   }
   return files;
 }
 
 QString NewTrashDirectory(const QString& project_directory, const QDateTime& now)
 {
-  const QString base = QString("%1/%2/%3")
-                           .arg(project_directory, kTrashDirectory,
-                                now.toString("yyyyMMdd-HHmmss-zzz"));
+  const QString base =
+      QString("%1/%2/%3")
+          .arg(project_directory, kTrashDirectory, now.toString("yyyyMMdd-HHmmss-zzz"));
   QString path = base;
   for (int i = 2; QFileInfo::exists(path); ++i)
   {
@@ -68,8 +74,7 @@ QString NewTrashDirectory(const QString& project_directory, const QDateTime& now
 }
 
 RemovalResult MoveImageToTrash(const LabelStore& labels, const QString& image_file,
-                               const QDateTime& now, ProjectConfig* config,
-                               const FileMover& mover)
+                               const QDateTime& now, ProjectConfig* config, const FileMover& mover)
 {
   const FileMover move = mover ? mover : FileMover(RenameFile);
   RemovalResult result;
@@ -110,16 +115,19 @@ RemovalResult MoveImageToTrash(const LabelStore& labels, const QString& image_fi
     bool restored = true;
     for (auto it = moved.crbegin(); it != moved.crend(); ++it)
     {
-      if (RenameFile(it->second, it->first, nullptr)) continue;
+      if (RenameFile(it->second, it->first, nullptr))
+        continue;
       restored = false;
       result.error += QString("\nCould not move %1 back from %2").arg(it->first, it->second);
     }
-    if (restored) QDir(trash).removeRecursively();
+    if (restored)
+      QDir(trash).removeRecursively();
     result.moved_files.clear();
     return result;
   }
 
-  if (config != nullptr) config->RemoveImageSplit(QFileInfo(image_file).fileName());
+  if (config != nullptr)
+    config->RemoveImageSplit(QFileInfo(image_file).fileName());
   result.ok = true;
   result.trash_directory = trash;
   return result;
@@ -127,7 +135,8 @@ RemovalResult MoveImageToTrash(const LabelStore& labels, const QString& image_fi
 
 int IndexAfterRemoval(int removed_index, int remaining_count)
 {
-  if (remaining_count <= 0) return -1;
+  if (remaining_count <= 0)
+    return -1;
   return removed_index >= 0 && removed_index < remaining_count ? removed_index : 0;
 }
 

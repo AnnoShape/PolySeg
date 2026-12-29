@@ -49,8 +49,7 @@ struct RemovalResult
 
 // Moves one file; returns false (reason in `error`) on failure. The default
 // is QFile::rename(); tests pass one that fails on purpose.
-using FileMover =
-    std::function<bool(const QString& source, const QString& target, QString* error)>;
+using FileMover = std::function<bool(const QString& source, const QString& target, QString* error)>;
 
 // Moves RelatedFiles() of `image_file` into NewTrashDirectory() and drops the
 // split assignment of the image from `config`; the caller saves the project
