@@ -220,6 +220,56 @@ TEST_F(MainWindowNavigationTest, SwitchingSavesPolygonInProgressOnce)
   EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
 }
 
+// PS-904: a label line the editor cannot load (here a YOLO box line) must not
+// vanish silently. Opening and leaving the image writes nothing; the first edit
+// keeps the original file as labels/<name>.txt.bak before rewriting it.
+TEST_F(MainWindowNavigationTest, UnreadableLabelLinesAreBackedUpBeforeRewrite)
+{
+  const QByteArray original = QByteArray(kLabelA) + "1 0.5 0.5 0.2 0.3\n";
+  {
+    QFile label(LabelPath("b"));
+    ASSERT_TRUE(label.open(QIODevice::WriteOnly));
+    ASSERT_EQ(label.write(original), original.size());
+  }
+  const QString backup = LabelPath("b") + ".bak";
+
+  Press(Qt::Key_Right);
+  ASSERT_EQ(Current(), "b.png");
+  EXPECT_TRUE(window_->statusBar()->currentMessage().contains("1 label line(s) could not be read"))
+      << window_->statusBar()->currentMessage().toStdString();
+  Press(Qt::Key_Right);
+  Press(Qt::Key_Left);
+  ASSERT_EQ(Current(), "b.png");
+  EXPECT_EQ(ReadFile(LabelPath("b")), original);
+  EXPECT_FALSE(QFile::exists(backup));
+
+  auto* set = dynamic_cast<segcore::AnnotationSet*>(canvas_->GetAnnotationSet());
+  ASSERT_NE(set, nullptr);
+  ASSERT_EQ(set->GetSegments().size(), 1u);
+  const segcore::SegmentId id = set->BeginSegment(0);
+  set->AddPoint(id, {2, 2});
+  set->AddPoint(id, {10, 2});
+  set->AddPoint(id, {10, 8});
+  Press(Qt::Key_Right);  // commits the polygon and auto-saves b
+
+  EXPECT_EQ(ReadFile(backup), original);
+  const QByteArray rewritten = ReadFile(LabelPath("b"));
+  EXPECT_EQ(rewritten.count('\n'), 2) << rewritten.toStdString();
+
+  // Later edits rewrite the file without another backup
+  Press(Qt::Key_Left);
+  ASSERT_EQ(Current(), "b.png");
+  set = dynamic_cast<segcore::AnnotationSet*>(canvas_->GetAnnotationSet());
+  ASSERT_NE(set, nullptr);
+  const segcore::SegmentId id2 = set->BeginSegment(0);
+  set->AddPoint(id2, {3, 3});
+  set->AddPoint(id2, {11, 3});
+  set->AddPoint(id2, {11, 9});
+  Press(Qt::Key_Right);
+  EXPECT_EQ(ReadFile(LabelPath("b")).count('\n'), 3);
+  EXPECT_FALSE(QFile::exists(backup + ".1"));
+}
+
 // Adding images rescans the sorted image list; the index of the shown image must follow it,
 // otherwise Right reloads the same image (or skips one) and the status bar shows a wrong number.
 TEST_F(MainWindowNavigationTest, AddedImagesKeepTheCurrentPosition)

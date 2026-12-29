@@ -53,6 +53,10 @@ struct DatasetExportResult
   int exported_polygons = 0;  // polygons written
   int skipped_polygons = 0;   // polygons left out: < 3 vertices, or zero area for boxes/COCO
   QVector<DatasetExportSkip> skipped_images;  // labeled images left out
+  // Images whose label file has lines that could not be read exactly (skipped
+  // lines or an ignored trailing token); the reason lists them. These images
+  // may still be exported with their remaining polygons.
+  QVector<DatasetExportSkip> unreadable_label_lines;
   QStringList removed_files;                  // previous export files deleted (replace_previous)
   QStringList written_files;                  // absolute paths; on failure the files written so far
 };

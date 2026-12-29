@@ -454,3 +454,64 @@ TEST(NormalizedBoxesTest, ZeroImageSizeGivesNoOutput)
   EXPECT_EQ(SegmentsToNormalizedBoxes(segs, 0, 100), "");
   EXPECT_EQ(SegmentsToNormalizedFormat(segs, 100, 0), "");
 }
+
+// PS-904: every line that is not read exactly is reported with its 1-based
+// line number and reason; what is accepted does not change.
+TEST(YoloDeserializerTest, ReportsEachUnreadableLine)
+{
+  const std::string text =
+      "0 0.1 0.2 0.3 0.4 0.5 0.6\n"      // 1 ok
+      "\n"                               // 2 blank, not an issue
+      "   \t\n"                          // 3 blank, not an issue
+      "0 0.5 0.5 0.2 0.3\n"              // 4 YOLO box line
+      "x 0.1 0.2 0.3 0.4 0.5 0.6\n"      // 5
+      "0 0.1 abc 0.3 0.4 0.5 0.6\n"      // 6
+      "0 0.1 0.2 1e308 0.4 0.5 0.6\n"    // 7
+      "1 0.1 0.2 0.3 0.4 0.5 0.6 0.7\n"  // 8 trailing token dropped, line kept
+      "2 0.1 0.2 0.3 0.4 0.5 0.6";       // 9 ok, no final newline
+  NormalizedParseReport report;
+  const auto segs = NormalizedFormatToSegments(text, 100, 100, &report);
+  EXPECT_EQ(segs.size(), NormalizedFormatToSegments(text, 100, 100).size());
+  ASSERT_EQ(segs.size(), 3u);
+  EXPECT_EQ(segs[1].class_id, 1);
+  EXPECT_EQ(segs[1].points.size(), 3u);
+
+  using Issue = NormalizedLineIssue;
+  const std::vector<std::pair<int, Issue>> expected = {{4, Issue::kTooFewPoints},
+                                                       {5, Issue::kInvalidClassId},
+                                                       {6, Issue::kInvalidCoordinate},
+                                                       {7, Issue::kCoordinateOutOfRange},
+                                                       {8, Issue::kOddCoordinateCount}};
+  ASSERT_EQ(report.diagnostics.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i)
+  {
+    EXPECT_EQ(report.diagnostics[i].line_number, expected[i].first) << i;
+    EXPECT_EQ(report.diagnostics[i].issue, expected[i].second) << i;
+  }
+  EXPECT_FALSE(report.IsLossless());
+  EXPECT_EQ(report.SkippedLineCount(), 4);
+}
+
+TEST(YoloDeserializerTest, ReportIsEmptyForWrittenFiles)
+{
+  const std::string text = SegmentsToNormalizedFormat({MakeTriangle(1), MakeTriangle(2, 3)}, 1000,
+                                                      1000);
+  NormalizedParseReport report;
+  EXPECT_EQ(NormalizedFormatToSegments(text, 1000, 1000, &report).size(), 2u);
+  EXPECT_TRUE(report.IsLossless());
+  EXPECT_EQ(report.SkippedLineCount(), 0);
+  EXPECT_EQ(DescribeParseReport(report), "");
+}
+
+TEST(YoloDeserializerTest, DescribeParseReportLimitsTheList)
+{
+  NormalizedParseReport report;
+  NormalizedFormatToSegments("0 1\n0 1\n0 1\n1 0.1 0.2 0.3 0.4 0.5 0.6 0.7\n", 10, 10, &report);
+  EXPECT_EQ(DescribeParseReport(report, 2),
+            "line 1: too few points; line 2: too few points; ...and 2 more");
+  EXPECT_EQ(DescribeParseReport(report, 0), "...and 4 more");
+  const std::string all = DescribeParseReport(report, 10);
+  EXPECT_NE(all.find("; line 4: odd number of coordinates, last token ignored"), std::string::npos)
+      << all;
+  EXPECT_EQ(all.find("more"), std::string::npos) << all;
+}

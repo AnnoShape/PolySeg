@@ -316,6 +316,19 @@ TEST_F(DatasetExporterTest, LabelWithOnlyShortPolygonsIsSkipped)
   EXPECT_FALSE(QFile::exists(output_ + "/labels/b.txt"));
 }
 
+TEST_F(DatasetExporterTest, ReportsImagesWithUnreadableLabelLines)
+{
+  WriteFile(project_ + "/labels/b.txt",
+            "0 0.1 0.1 0.5 0.1 0.5 0.5\n0 0.5 0.5 0.2 0.3\n0 0.1 0.1 0.5 0.1 0.5 0.5 0.9\n");
+  const DatasetExportResult result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok);
+  EXPECT_EQ(result.skipped_polygons, 1);
+  ASSERT_EQ(result.unreadable_label_lines.size(), 1);
+  EXPECT_EQ(result.unreadable_label_lines[0].image, "b.png");
+  EXPECT_EQ(result.unreadable_label_lines[0].reason,
+            "line 2: too few points; line 3: odd number of coordinates, last token ignored");
+}
+
 TEST_F(DatasetExporterTest, ZeroAreaPolygonsSkippedForBoxesAndCoco)
 {
   store_.WriteLabels("b.png",

@@ -5,6 +5,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <optional>
 #include <sstream>
 #include <system_error>
 
@@ -104,16 +105,24 @@ std::string SegmentsToNormalizedFormat(const std::vector<Segment>& segs, int w, 
 
 std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h)
 {
+  return NormalizedFormatToSegments(text, w, h, nullptr);
+}
+
+std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, int h,
+                                                NormalizedParseReport* report)
+{
   std::vector<Segment> result;
   std::istringstream stream(text);
   std::string line;
   SegmentId next_id = 1;
+  int line_number = 0;
+  const auto note = [&](NormalizedLineIssue issue)
+  {
+    if (report != nullptr) report->diagnostics.push_back({line_number, issue});
+  };
   while (std::getline(stream, line))
   {
-    if (line.empty())
-    {
-      continue;
-    }
+    ++line_number;
     std::istringstream ls(line);
     std::vector<std::string> tokens;
     std::string token;
@@ -121,37 +130,97 @@ std::vector<Segment> NormalizedFormatToSegments(const std::string& text, int w, 
     {
       tokens.push_back(token);
     }
+    if (tokens.empty())
+    {
+      continue;
+    }
     if (tokens.size() < static_cast<size_t>(1 + 2 * kMinPolygonPoints))
     {
+      note(NormalizedLineIssue::kTooFewPoints);
       continue;
     }
     Segment seg;
     if (!ParseToken(tokens[0], seg.class_id))
     {
+      note(NormalizedLineIssue::kInvalidClassId);
       continue;
     }
-    bool valid = true;
+    std::optional<NormalizedLineIssue> issue;
     for (size_t i = 1; i + 1 < tokens.size(); i += 2)
     {
       double nx = 0.0;
       double ny = 0.0;
       Point2D point;
-      if (!ParseCoordinate(tokens[i], nx) || !ParseCoordinate(tokens[i + 1], ny) ||
-          !ScaleCoordinate(nx, w, point.x) || !ScaleCoordinate(ny, h, point.y))
+      if (!ParseCoordinate(tokens[i], nx) || !ParseCoordinate(tokens[i + 1], ny))
       {
-        valid = false;
+        issue = NormalizedLineIssue::kInvalidCoordinate;
+        break;
+      }
+      if (!ScaleCoordinate(nx, w, point.x) || !ScaleCoordinate(ny, h, point.y))
+      {
+        issue = NormalizedLineIssue::kCoordinateOutOfRange;
         break;
       }
       seg.points.push_back(point);
     }
-    if (!valid)
+    if (issue)
     {
+      note(*issue);
       continue;
+    }
+    // The loop above ignores an unpaired last token; the line is still loaded
+    if (tokens.size() % 2 == 0)
+    {
+      note(NormalizedLineIssue::kOddCoordinateCount);
     }
     seg.id = next_id++;
     result.push_back(std::move(seg));
   }
   return result;
+}
+
+int NormalizedParseReport::SkippedLineCount() const
+{
+  return static_cast<int>(
+      std::count_if(diagnostics.begin(), diagnostics.end(), [](const NormalizedLineDiagnostic& d)
+                    { return d.issue != NormalizedLineIssue::kOddCoordinateCount; }));
+}
+
+const char* NormalizedLineIssueToString(NormalizedLineIssue issue)
+{
+  switch (issue)
+  {
+    case NormalizedLineIssue::kTooFewPoints:
+      return "too few points";
+    case NormalizedLineIssue::kInvalidClassId:
+      return "invalid class id";
+    case NormalizedLineIssue::kInvalidCoordinate:
+      return "invalid coordinate";
+    case NormalizedLineIssue::kCoordinateOutOfRange:
+      return "coordinate out of range";
+    case NormalizedLineIssue::kOddCoordinateCount:
+      return "odd number of coordinates, last token ignored";
+  }
+  return "unknown issue";
+}
+
+std::string DescribeParseReport(const NormalizedParseReport& report, int max_lines)
+{
+  std::string out;
+  const size_t shown = std::min(report.diagnostics.size(),
+                                static_cast<size_t>(std::max(0, max_lines)));
+  for (size_t i = 0; i < shown; ++i)
+  {
+    if (!out.empty()) out += "; ";
+    out += "line " + std::to_string(report.diagnostics[i].line_number) + ": " +
+           NormalizedLineIssueToString(report.diagnostics[i].issue);
+  }
+  if (shown < report.diagnostics.size())
+  {
+    if (!out.empty()) out += "; ";
+    out += "...and " + std::to_string(report.diagnostics.size() - shown) + " more";
+  }
+  return out;
 }
 
 std::string SegmentsToNormalizedBoxes(const std::vector<Segment>& segs, int w, int h, int precision)
