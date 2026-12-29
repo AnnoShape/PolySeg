@@ -244,8 +244,11 @@ add_executable(pluginservesession_tests
     pluginservesession_test.cpp
     batchdetectcontroller_test.cpp
     oneshotpluginsession_test.cpp
-    trainingrun_test.cpp
 )
+# TrainingRun tests drive /bin/sh and POSIX signals (kill, pid_t).
+if(UNIX)
+    target_sources(pluginservesession_tests PRIVATE trainingrun_test.cpp)
+endif()
 
 target_link_libraries(pluginservesession_tests PRIVATE
     gtest

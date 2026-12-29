@@ -739,9 +739,11 @@ TEST_F(AIPluginManagerTrainingTest, RestartReplacesTrainingAndIgnoresStaleFinish
   ASSERT_TRUE(manager_.IsTrainingRunning());
   ASSERT_TRUE(QTest::qWaitFor([this]() { return RunningProcess() != nullptr; }, 60000));
   QProcess* first = RunningProcess();
+  WriteFile("train.cache", "written by the old training");
 
   manager_.RunTrainModel();  // Answered: stop and start a new one
 
+  EXPECT_FALSE(QFile::exists(project_ + "/train.cache"));
   EXPECT_EQ(questions_, (QStringList{"Start Training", "Training Running"}));
   ASSERT_EQ(complete.count(), 1);
   EXPECT_FALSE(complete.first().first().toBool());
@@ -752,6 +754,40 @@ TEST_F(AIPluginManagerTrainingTest, RestartReplacesTrainingAndIgnoresStaleFinish
   EXPECT_TRUE(manager_.IsTrainingRunning());
   EXPECT_NE(RunningProcess(), nullptr);
   EXPECT_EQ(complete.count(), 1);
+}
+
+// "Stop and Start New" with a new training that cannot start keeps the running one.
+TEST_F(AIPluginManagerTrainingTest, FailedRestartKeepsRunningTraining)
+{
+  QSignalSpy complete(&manager_, &AIPluginManager::TrainingComplete);
+  manager_.RunTrainModel();
+  ASSERT_TRUE(manager_.IsTrainingRunning());
+  QProcess* first = manager_.findChild<QProcess*>();
+  ASSERT_NE(first, nullptr);
+
+  WriteFile("train.cache", "written by the running training");
+  UseTrainArgs("\"{project}");  // Unbalanced quote: the invocation is invalid
+  QStringList errors;
+  QTimer dismiss;
+  QObject::connect(&dismiss, &QTimer::timeout,
+                   [&errors]()
+                   {
+                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                     {
+                       errors << box->windowTitle();
+                       box->done(QMessageBox::Ok);
+                     }
+                   });
+  dismiss.start(10);
+  manager_.RunTrainModel();  // Answered: stop and start a new one
+  dismiss.stop();
+
+  EXPECT_EQ(questions_, (QStringList{"Start Training", "Training Running"}));
+  EXPECT_EQ(errors, QStringList{"Plugin Error"});
+  EXPECT_TRUE(QFile::exists(project_ + "/train.cache"));
+  EXPECT_TRUE(manager_.IsTrainingRunning());
+  EXPECT_EQ(complete.count(), 0);
+  EXPECT_EQ(manager_.findChildren<QProcess*>(), QList<QProcess*>{first});
 }
 
 TEST_F(AIPluginManagerTrainingTest, StopKillsTrainingAndCompletesOnce)

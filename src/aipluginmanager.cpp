@@ -633,7 +633,8 @@ void AIPluginManager::RunTrainModel()
     QMessageBox::warning(nullptr, "No Project", "Please open a project first.");
     return;
   }
-  // The dataset files are rewritten below: the running training must stop first.
+  // A running training is stopped only once the new one is ready to start, so a
+  // failure below leaves it running.
   const bool restart = IsTrainingRunning();
   if (restart)
   {
@@ -648,10 +649,6 @@ void AIPluginManager::RunTrainModel()
   if (!ApprovePlugin())
   {
     return;
-  }
-  if (restart)
-  {
-    StopTraining();
   }
 
   // The split files list the labeled images as they are on disk now, also those
@@ -669,22 +666,6 @@ void AIPluginManager::RunTrainModel()
     QMessageBox::warning(nullptr, "Training Not Started",
                          "Could not write the dataset split files.\n\n" + split_error);
     return;
-  }
-
-  // Remove old cache files to force plugin to rescan labels
-  QStringList cache_files;
-  cache_files << project_directory_ + "/images.cache" << project_directory_ + "/train.cache"
-              << project_directory_ + "/val.cache" << project_directory_ + "/test.cache";
-
-  for (const QString& cache_file : cache_files)
-  {
-    if (QFile::exists(cache_file))
-    {
-      if (QFile::remove(cache_file))
-      {
-        spdlog::info("Removed old cache: {}", cache_file.toStdString());
-      }
-    }
   }
 
   // A stale data.yaml (old classes) would train the wrong model.
@@ -737,6 +718,28 @@ void AIPluginManager::RunTrainModel()
                         "Start Training", "Cancel"}))
   {
     return;
+  }
+
+  if (restart)
+  {
+    StopTraining();
+  }
+
+  // Remove old cache files to force plugin to rescan labels (after the old
+  // training is stopped, so it cannot write them again)
+  QStringList cache_files;
+  cache_files << project_directory_ + "/images.cache" << project_directory_ + "/train.cache"
+              << project_directory_ + "/val.cache" << project_directory_ + "/test.cache";
+
+  for (const QString& cache_file : cache_files)
+  {
+    if (QFile::exists(cache_file))
+    {
+      if (QFile::remove(cache_file))
+      {
+        spdlog::info("Removed old cache: {}", cache_file.toStdString());
+      }
+    }
   }
 
   spdlog::info("Executing training: {}", plugincommand::FormatForLog(invocation).toStdString());

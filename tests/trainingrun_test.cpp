@@ -10,7 +10,8 @@
 
 #include <cerrno>
 
-// TrainingRun against /bin/sh (POSIX). Waits have generous upper bounds only.
+// TrainingRun against /bin/sh (POSIX; built on Unix only, see CMakeLists.txt).
+// Waits have generous upper bounds only.
 
 namespace
 {

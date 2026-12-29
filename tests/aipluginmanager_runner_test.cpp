@@ -1361,7 +1361,8 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelWithInvalidArgumentsWritesDataYam
   manager_.RunTrainModel();
 
   EXPECT_EQ(modals_.titles, QStringList{"Plugin Error"});
-  EXPECT_FALSE(QFile::exists(project_ + "/train.cache"));
+  // Caches are removed right before a training starts; none started here
+  EXPECT_TRUE(QFile::exists(project_ + "/train.cache"));
   EXPECT_TRUE(ReadFile("data.yaml").contains("names:\n  0: \"leg\"\n"));
 }
 
