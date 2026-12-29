@@ -54,6 +54,8 @@ class PolygonCanvas : public QLabel
   bool ExportAnnotations(const QString& filename, int class_id = 0, QString* error = nullptr);
   void LoadAnnotations(const QString& filepath, const QVector<QColor>& class_colors);
   void ClearAllPolygons();
+  // Deletes all polygons as one undoable step (Undo restores them) and emits PolygonsChanged.
+  void DeleteAllPolygons();
 
   void StartNewPolygon(int class_id = 0, QColor color = Qt::red);
   void FinishCurrentPolygon();
