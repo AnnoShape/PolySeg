@@ -1025,6 +1025,8 @@ TEST_F(MainWindowGuidelineTest, CustomizedClassKeyCyclesClasses)
   FocusCanvas(window_.get(), Canvas());
   QTest::keyClick(Canvas(), Qt::Key_Tab);
   EXPECT_EQ(window_->CurrentClassId(), 5);
+  // Unbound Tab moves the focus on (to the image list filter); back to the canvas.
+  FocusCanvas(window_.get(), Canvas());
   QTest::keyClick(Canvas(), Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
   EXPECT_EQ(window_->CurrentClassId(), 2);
 }
