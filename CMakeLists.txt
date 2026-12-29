@@ -11,6 +11,17 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(POLYSEG_BUILD_TESTS "Build the unit tests (needs the external/googletest submodule)" ON)
+
+# Fail before any download when the test framework submodule is not checked out
+if(POLYSEG_BUILD_TESTS AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/googletest/CMakeLists.txt")
+    message(FATAL_ERROR
+        "external/googletest is missing (git submodule not checked out).\n"
+        "Run:  git submodule update --init\n"
+        "or configure without tests:  -DPOLYSEG_BUILD_TESTS=OFF"
+    )
+endif()
+
 # Find Qt6 components (matching QT += core gui network widgets)
 # Set CMAKE_PREFIX_PATH to help find Qt6 in common locations
 if(NOT Qt6_FOUND AND NOT CMAKE_PREFIX_PATH)
@@ -223,15 +234,31 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-# Fetch spdlog for structured logging (statically compiled into PolySeg_lib only)
-include(FetchContent)
-FetchContent_Declare(
-    spdlog
-    GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG        v1.15.3
-    GIT_SHALLOW    TRUE
-)
-FetchContent_MakeAvailable(spdlog)
+# spdlog for structured logging: by default the pinned release is fetched and
+# statically compiled into PolySeg_lib, so every build uses the same version.
+# Offline builds: -DPOLYSEG_USE_SYSTEM_SPDLOG=ON with an installed package, or
+# -DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local copy>.
+option(POLYSEG_USE_SYSTEM_SPDLOG "Use an installed spdlog if find_package finds one" OFF)
+if(POLYSEG_USE_SYSTEM_SPDLOG)
+    find_package(spdlog 1.9 CONFIG QUIET)
+endif()
+if(spdlog_FOUND)
+    message(STATUS "Using installed spdlog ${spdlog_VERSION} (${spdlog_DIR})")
+else()
+    if(POLYSEG_USE_SYSTEM_SPDLOG)
+        message(WARNING "POLYSEG_USE_SYSTEM_SPDLOG=ON but no installed spdlog 1.9+ was found; "
+                        "falling back to FetchContent (needs network)")
+    endif()
+    message(STATUS "Using spdlog v1.15.3 via FetchContent")
+    include(FetchContent)
+    FetchContent_Declare(
+        spdlog
+        GIT_REPOSITORY https://github.com/gabime/spdlog.git
+        GIT_TAG        v1.15.3
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(spdlog)
+endif()
 
 # Atomic (QSaveFile based) writes of user data files; QtCore only
 add_library(atomicfile STATIC
@@ -409,6 +436,10 @@ target_compile_definitions(PolySeg PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 # Code Coverage Configuration
 option(ENABLE_COVERAGE "Enable code coverage reporting" OFF)
 
+if(ENABLE_COVERAGE AND NOT POLYSEG_BUILD_TESTS)
+    message(FATAL_ERROR "ENABLE_COVERAGE=ON requires POLYSEG_BUILD_TESTS=ON")
+endif()
+
 if(ENABLE_COVERAGE)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # Add coverage flags
@@ -437,19 +468,17 @@ if(ENABLE_COVERAGE)
     endif()
 endif()
 
-# Enable testing and add Google Test
-enable_testing()
-
-# Add Google Test from external directory
 add_subdirectory(libs/imgproc)
 add_subdirectory(libs/segcore)
 add_subdirectory(libs/edgefit)
-# Test framework only: not part of the installed application
-set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-add_subdirectory(external/googletest)
 
-# Add unit tests
-add_subdirectory(tests)
+if(POLYSEG_BUILD_TESTS)
+    enable_testing()
+    # Test framework only: not part of the installed application
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory(external/googletest)
+    add_subdirectory(tests)
+endif()
 
 # Coverage: instrument the application and libraries, run every test via
 # ctest and report on src/ and libs/ (tests and third-party code excluded).
@@ -491,14 +520,16 @@ if(UNIX AND NOT ANDROID)
     )
 endif()
 
-# Install spdlog license for distribution compliance (statically linked)
-install(FILES ${spdlog_SOURCE_DIR}/LICENSE
-    DESTINATION share/doc/PolySeg/licenses
-    RENAME spdlog-LICENSE.txt
-)
-
-# Install the license of {fmt} bundled with spdlog (SPDLOG_FMT_EXTERNAL is off)
-install(FILES ${spdlog_SOURCE_DIR}/include/spdlog/fmt/bundled/fmt.license.rst
-    DESTINATION share/doc/PolySeg/licenses
-    RENAME fmt-LICENSE.txt
-)
+# Licenses of the fetched spdlog and its bundled {fmt} (both statically linked,
+# SPDLOG_FMT_EXTERNAL is off). An installed spdlog ships its licenses with the
+# distribution package, so there is no source tree to copy them from.
+if(spdlog_SOURCE_DIR)
+    install(FILES ${spdlog_SOURCE_DIR}/LICENSE
+        DESTINATION share/doc/PolySeg/licenses
+        RENAME spdlog-LICENSE.txt
+    )
+    install(FILES ${spdlog_SOURCE_DIR}/include/spdlog/fmt/bundled/fmt.license.rst
+        DESTINATION share/doc/PolySeg/licenses
+        RENAME fmt-LICENSE.txt
+    )
+endif()
