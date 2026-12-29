@@ -199,7 +199,10 @@ release-appimage:
     - cmake --build build-appimage --target PolySeg -j"$(nproc)"
     # The tag must name the version in CMakeLists.txt project(VERSION).
     - version=$(sed -n 's/^#define POLYSEG_VERSION "\(.*\)"$/\1/p' build-appimage/generated/polyseg_version.h)
-    - test "$CI_COMMIT_TAG" = "v$version" || { echo "tag $CI_COMMIT_TAG does not match project version $version"; exit 1; }
+    - >
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+      test "$CI_COMMIT_TAG" = "v$version" || { echo "tag $CI_COMMIT_TAG does not match project version $version"; exit 1; };
+      else echo "trial run without a tag: version check skipped"; fi
     - tools/build_appimage.sh build-appimage "$QT_DIR/$QT_VERSION/gcc_64" release
     # Smoke test: the bundled binary starts and reports the version.
     - QT_QPA_PLATFORM=offscreen release/PolySeg-$version-x86_64.AppImage --appimage-extract-and-run --version | tee version.txt
@@ -211,3 +214,15 @@ release-appimage:
     paths:
       - release/PolySeg-*-x86_64.AppImage
       - release/PolySeg-*-x86_64.AppImage.sha256
+
+# Trial run of the release packaging from a branch or merge request pipeline,
+# started by hand, so the AppImage job can be checked before the first tag.
+release-appimage-trial:
+  extends: release-appimage
+  rules:
+    - if: $CI_COMMIT_BRANCH || $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+  artifacts:
+    name: "PolySeg-$CI_COMMIT_SHORT_SHA-x86_64"
+    expire_in: 1 week

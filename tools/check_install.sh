@@ -47,6 +47,8 @@ fi
 
 if command -v desktop-file-validate > /dev/null; then
   desktop-file-validate "$prefix/share/applications/polyseg.desktop"
+else
+  echo "desktop-file-validate not installed: .desktop validation skipped"
 fi
 
 echo "install check passed: ${#expected[@]} files in $prefix"
