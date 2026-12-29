@@ -1,6 +1,7 @@
 #ifndef POLYSEG_EDGEFIT_EDGE_FIELD_H
 #define POLYSEG_EDGEFIT_EDGE_FIELD_H
 
+#include <cstddef>
 #include <vector>
 
 namespace edgefit
@@ -23,7 +24,7 @@ struct EdgeField
 
   bool IsValid() const { return width > 0 && height > 0 && !mag.empty(); }
   int Index(int x, int y) const { return y * width + x; }
-  float MagAt(int x, int y) const { return mag[static_cast<size_t>(Index(x, y))]; }
+  float MagAt(int x, int y) const { return mag[static_cast<std::size_t>(Index(x, y))]; }
   // Bilinear interpolation of |grad|, clamped to the image.
   float SampleMag(float x, float y) const;
 };
