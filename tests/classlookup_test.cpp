@@ -116,3 +116,82 @@ TEST(ClassLookupTest, EmptyClassList)
   EXPECT_TRUE(ClassNamesById(none).isEmpty());
   EXPECT_TRUE(ClassPositionText(none, 0).isEmpty());
 }
+
+TEST(ClassLookupTest, DetectionClassNameWinsOverId)
+{
+  ProjectConfig config;
+  config.AddClass("car", Qt::red);     // id 0
+  config.AddClass("person", Qt::blue); // id 1
+
+  DetectionClass resolved = ResolveDetectionClass(config, "car", 1);
+  EXPECT_EQ(resolved.id, 0);
+  EXPECT_EQ(resolved.name, "car");
+  EXPECT_FALSE(resolved.created);
+
+  // An unknown name is created even with a known id: never relabelled.
+  resolved = ResolveDetectionClass(config, "bike", 0);
+  EXPECT_TRUE(resolved.created);
+  EXPECT_EQ(resolved.name, "bike");
+  EXPECT_EQ(resolved.id, config.GetClasses().last().id);
+  EXPECT_EQ(ResolveDetectionClass(config, "bike", -1).id, resolved.id);
+
+  // Names match exactly.
+  EXPECT_TRUE(ResolveDetectionClass(config, "Car", -1).created);
+}
+
+TEST(ClassLookupTest, DetectionClassWithoutNameUsesProjectClassId)
+{
+  ProjectConfig config;
+  for (int i = 0; i < 3; ++i) config.AddClass(QString("c%1").arg(i), Qt::gray);  // ids 0..2
+  config.RemoveClass(0);
+  config.MoveClass(2, -1);  // c2 (2), c1 (1): position 1 is c1
+
+  DetectionClass resolved = ResolveDetectionClass(config, "", 1);
+  EXPECT_EQ(resolved.id, 1);
+  EXPECT_EQ(resolved.name, "c1");
+  EXPECT_FALSE(resolved.created);
+
+  // Unknown id: "Class_<id>", created once and found by name afterwards.
+  resolved = ResolveDetectionClass(config, "", 0);
+  EXPECT_TRUE(resolved.created);
+  EXPECT_EQ(resolved.name, "Class_0");
+  EXPECT_EQ(ResolveDetectionClass(config, "", 0).id, resolved.id);
+
+  // Neither name nor id: "Unnamed", created once.
+  resolved = ResolveDetectionClass(config, "", -1);
+  EXPECT_TRUE(resolved.created);
+  EXPECT_EQ(resolved.name, "Unnamed");
+  EXPECT_FALSE(ResolveDetectionClass(config, "", -1).created);
+  EXPECT_EQ(config.GetClasses().size(), 4);
+}
+
+TEST(ClassLookupTest, DetectionClassIdAcceptsNumbersAndDigitStrings)
+{
+  EXPECT_EQ(DetectionClassId(QJsonValue(1)), 1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(0)), 0);
+  EXPECT_EQ(DetectionClassId(QJsonValue(2.0)), 2);
+  EXPECT_EQ(DetectionClassId(QJsonValue("1")), 1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("007")), 7);
+
+  EXPECT_EQ(DetectionClassId(QJsonValue()), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(QJsonValue::Undefined)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(-1)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(1.5)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(1e12)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(true)), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("-1")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue(" 1")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("1.0")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("car")), -1);
+  EXPECT_EQ(DetectionClassId(QJsonValue("99999999999")), -1);
+
+  // A string id selects the project class like a numeric one.
+  ProjectConfig config;
+  config.AddClass("c0", Qt::gray);
+  config.AddClass("c1", Qt::gray);
+  const DetectionClass resolved =
+      ResolveDetectionClass(config, "", DetectionClassId(QJsonValue("1")));
+  EXPECT_EQ(resolved.name, "c1");
+  EXPECT_FALSE(resolved.created);
+}

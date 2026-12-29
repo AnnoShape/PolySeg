@@ -1,5 +1,7 @@
 #include "classlookup.h"
 
+#include <limits>
+
 const ProjectClass* FindClassById(const QVector<ProjectClass>& classes, int class_id)
 {
   const int position = ClassPositionById(classes, class_id);
@@ -50,4 +52,63 @@ QString ClassPositionText(const QVector<ProjectClass>& classes, int class_id)
   if (position < 0)
     return QString();
   return QString("%1 [%2/%3]").arg(classes[position].name).arg(position + 1).arg(classes.size());
+}
+
+namespace
+{
+
+const ProjectClass* FindClassByName(const QVector<ProjectClass>& classes, const QString& name)
+{
+  for (const ProjectClass& cls : classes)
+  {
+    if (cls.name == name)
+      return &cls;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+DetectionClass ResolveDetectionClass(ProjectConfig& config, const QString& name, int class_id)
+{
+  const QVector<ProjectClass>& classes = config.GetClasses();
+  if (name.isEmpty() && class_id >= 0)
+  {
+    if (const ProjectClass* cls = FindClassById(classes, class_id))
+      return {cls->id, cls->name, false};
+  }
+  const QString class_name = !name.isEmpty()  ? name
+                             : class_id >= 0 ? QString("Class_%1").arg(class_id)
+                                             : QString("Unnamed");
+  if (const ProjectClass* cls = FindClassByName(classes, class_name))
+    return {cls->id, cls->name, false};
+
+  const QColor color = QColor::fromHsv((classes.size() * 137) % 360, 200, 200);
+  config.AddClass(class_name, color);
+  return {config.GetClasses().last().id, class_name, true};
+}
+
+int DetectionClassId(const QJsonValue& value)
+{
+  if (value.isDouble())
+  {
+    const double number = value.toDouble();
+    if (number >= 0 && number <= std::numeric_limits<int>::max() &&
+        number == static_cast<int>(number))
+      return static_cast<int>(number);
+    return -1;
+  }
+  if (value.isString())
+  {
+    const QString text = value.toString();
+    for (const QChar c : text)
+    {
+      if (c < u'0' || c > u'9')
+        return -1;
+    }
+    bool ok = false;
+    const int id = text.toInt(&ok);  // fails on empty text and on overflow
+    return ok ? id : -1;
+  }
+  return -1;
 }

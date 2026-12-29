@@ -619,60 +619,93 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectClampsCoordinatesToImage)
   EXPECT_EQ(points[2].y, 24);
 }
 
-// Pins the current behaviour: class_id is a project class id (see
-// AIPluginManagerTest.AutoDetectMapsClassIdById), an unknown name with a known
-// id resolves to that class, and the batch path (.meta) ignores class_id
-// altogether and creates a class by name.
-TEST_F(AIPluginManagerRunnerTest, AutoDetectResolvesClassByNameThenIdElseCreatesIt)
+// One plugin output with every case of the class rule (ResolveDetectionClass), run
+// through auto-detect and batch detect: both must give the same labels.
+namespace
+{
+
+QByteArray MixedClassOutput()
+{
+  const QByteArray triangle = R"("points": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5]])";
+  return "{\"detections\": ["
+         // Known name wins over the id.
+         "{\"class\": \"car\", \"class_id\": 1, " +
+         triangle +
+         "},"
+         // No name: project class id.
+         "{\"class_id\": 1, " +
+         triangle +
+         "},"
+         // Unknown id without a name: new class named after the id.
+         "{\"class_id\": 7, " +
+         triangle +
+         "},"
+         // Neither name nor id: new class "Unnamed".
+         "{" +
+         triangle +
+         "},"
+         // Unknown name with a known id: the name wins, a new class.
+         "{\"class\": \"bike\", \"class_id\": 0, " +
+         triangle +
+         "},"
+         // The same unknown id (as a string) and the same name again: the classes made above.
+         "{\"class_id\": \"7\", " +
+         triangle +
+         "},"
+         "{\"class\": \"bike\", " +
+         triangle +
+         "}"
+         "]}";
+}
+
+}  // namespace
+
+TEST_F(AIPluginManagerRunnerTest, AutoDetectResolvesClassByNameElseIdElseCreatesIt)
 {
   config_.AddClass("car", Qt::red);
   config_.AddClass("person", Qt::blue);
   AttachCanvas();
   QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
-  const QByteArray triangle = R"("points": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5]])";
 
   modals_.Expect();
-  AutoDetect(
-      "{\"detections\": ["
-      // Known name wins over the id.
-      "{\"class\": \"car\", \"class_id\": 1, " +
-      triangle +
-      "},"
-      // No name: project class id.
-      "{\"class_id\": 1, " +
-      triangle +
-      "},"
-      // Unknown id without a name: new class named after the id.
-      "{\"class_id\": 7, " +
-      triangle +
-      "},"
-      // Neither name nor id: new class named after the class count.
-      "{" +
-      triangle +
-      "},"
-      // Unknown name with a known id: the class with that id.
-      "{\"class\": \"bike\", \"class_id\": 0, " +
-      triangle +
-      "},"
-      // Unknown name: new class with that name.
-      "{\"class\": \"bike\", " +
-      triangle +
-      "}"
-      "]}");
+  AutoDetect(MixedClassOutput());
 
   EXPECT_EQ(classes_updated.count(), 3);
   QStringList names;
   for (const auto& cls : config_.GetClasses())
     names.append(cls.name);
-  EXPECT_EQ(names, QStringList({"car", "person", "Class_7", "Class_3", "bike"}));
-  ASSERT_EQ(annotations_.GetSegments().size(), 6u);
-  const auto& segments = annotations_.GetSegments();
-  EXPECT_EQ(segments[0].class_id, ClassId("car"));
-  EXPECT_EQ(segments[1].class_id, ClassId("person"));
-  EXPECT_EQ(segments[2].class_id, ClassId("Class_7"));
-  EXPECT_EQ(segments[3].class_id, ClassId("Class_3"));
-  EXPECT_EQ(segments[4].class_id, ClassId("car"));
-  EXPECT_EQ(segments[5].class_id, ClassId("bike"));
+  EXPECT_EQ(names, QStringList({"car", "person", "Class_7", "Unnamed", "bike"}));
+  QList<int> ids;
+  for (const auto& segment : annotations_.GetSegments())
+    ids.append(segment.class_id);
+  EXPECT_EQ(ids, QList<int>({ClassId("car"), ClassId("person"), ClassId("Class_7"),
+                             ClassId("Unnamed"), ClassId("bike"), ClassId("Class_7"),
+                             ClassId("bike")}));
+}
+
+TEST_F(AIPluginManagerRunnerTest, BatchDetectResolvesClassesLikeAutoDetect)
+{
+  config_.AddClass("car", Qt::red);
+  config_.AddClass("person", Qt::blue);
+  QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
+  runner_->result = Finished(MixedClassOutput());
+
+  manager_.BatchDetectOnImage(image_path_);
+
+  EXPECT_EQ(classes_updated.count(), 3);
+  QStringList names;
+  for (const auto& cls : config_.GetClasses())
+    names.append(cls.name);
+  EXPECT_EQ(names, QStringList({"car", "person", "Class_7", "Unnamed", "bike"}));
+  QList<int> ids;
+  for (const QByteArray& line : ReadFile("labels/img.meta").split('\n'))
+  {
+    if (!line.isEmpty())
+      ids.append(line.split(' ').first().toInt());
+  }
+  EXPECT_EQ(ids, QList<int>({ClassId("car"), ClassId("person"), ClassId("Class_7"),
+                             ClassId("Unnamed"), ClassId("bike"), ClassId("Class_7"),
+                             ClassId("bike")}));
 }
 
 TEST_F(AIPluginManagerRunnerTest, AutoDetectReportsInvalidOutput)
