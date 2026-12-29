@@ -1,7 +1,10 @@
 #include "pluginwizard.h"
 
+#include <QDir>
+#include <QMessageBox>
 #include <QVBoxLayout>
 
+#include "builtinplugins.h"
 #include "pythonenvironmentmanager.h"
 #include "wizardpages/configurationpage.h"
 #include "wizardpages/customconfigurationpage.h"
@@ -146,37 +149,21 @@ PluginConfig PluginWizard::BuildPluginConfig() const
     // Copy custom settings
     config.settings = custom_settings_;
   }
-  else
+  else if (const builtinplugins::Spec* spec = builtinplugins::Find(selected_plugin_id_))
   {
-    // Standard plugin (detectron2 or smp)
-    if (selected_plugin_id_ == "detectron2")
-    {
-      config.name = "Detectron2";
-      config.command = "python3";
-      config.script_path = "examples/plugins/detectron2_plugin.py";
-    }
-    else if (selected_plugin_id_ == "smp")
-    {
-      config.name = "Segmentation Models PyTorch";
-      config.command = "python3";
-      config.script_path = "examples/plugins/smp_plugin.py";
-    }
-
-    // Build detect_args based on configuration
-    config.detect_args = QString("detect --image {image} --model {model} --conf %1")
-                             .arg(confidence_threshold_, 0, 'f', 2);
-
-    // Store settings
-    config.settings["confidence"] = QString::number(confidence_threshold_, 'f', 2);
+    // Settings of the configuration page (e.g. image_size); the plugin's own keys win.
+    config.settings = custom_settings_;
     config.settings["nms_iou"] = QString::number(nms_iou_threshold_, 'f', 2);
     config.settings["device"] = device_mode_;
-    config.settings["model"] = model_path_;
 
-    // Merge any custom settings
-    for (auto it = custom_settings_.begin(); it != custom_settings_.end(); ++it)
-    {
-      config.settings[it.key()] = it.value();
-    }
+    builtinplugins::Selection selection;
+    selection.architecture = selected_architecture_;
+    selection.backbone = selected_backbone_;
+    selection.model_path = model_path_;
+    selection.confidence = confidence_threshold_;
+    selection.image_size = custom_settings_.value("image_size", "512").toInt();
+    selection.class_count = class_count_;
+    builtinplugins::Configure(*spec, selection, project_dir_, &config);
   }
 
   // The project venv runs the plugin through its own interpreter (no shell
@@ -188,4 +175,35 @@ PluginConfig PluginWizard::BuildPluginConfig() const
   }
 
   return config;
+}
+
+void PluginWizard::accept()
+{
+  // The plugin is available as soon as the wizard closes: its script is in the project.
+  if (const builtinplugins::Spec* spec = builtinplugins::Find(selected_plugin_id_))
+  {
+    QString error;
+    QStringList backups;
+    if (!builtinplugins::InstallFiles(*spec, project_dir_, &error, &backups))
+    {
+      QMessageBox::critical(
+          this, tr("Plugin Not Installed"),
+          tr("Could not copy the %1 plugin into the project:\n%2").arg(spec->name, error));
+      return;
+    }
+    if (!backups.isEmpty())
+    {
+      QStringList paths;
+      for (const QString& backup : backups)
+      {
+        paths.append(QDir::toNativeSeparators(backup));
+      }
+      QMessageBox::information(
+          this, tr("Previous Plugin Files Kept"),
+          tr("The project had changed copies of the %1 plugin files. They were replaced with "
+             "the bundled ones and kept as:\n%2")
+              .arg(spec->name, paths.join('\n')));
+    }
+  }
+  QWizard::accept();
 }

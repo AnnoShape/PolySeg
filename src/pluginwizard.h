@@ -152,6 +152,10 @@ class PluginWizard : public QWizard
     custom_settings_ = settings;
   }
 
+  // Highest project class id + 1: the class count of a trained model ({classes})
+  int GetClassCount() const { return class_count_; }
+  void SetClassCount(int count) { class_count_ = count; }
+
   // Model path
   QString GetModelPath() const { return model_path_; }
   void SetModelPath(const QString& path) { model_path_ = path; }
@@ -177,6 +181,9 @@ class PluginWizard : public QWizard
    */
   PluginConfig BuildPluginConfig() const;
 
+  // Copies a built-in plugin's script and requirements into the project, then closes.
+  void accept() override;
+
  protected:
   int nextId() const override;
 
@@ -201,6 +208,7 @@ class PluginWizard : public QWizard
   QString train_args_;
   QMap<QString, QString> custom_settings_;
   QString model_path_;
+  int class_count_ = 1;
 
   // Python environment
   PythonInfo python_info_;

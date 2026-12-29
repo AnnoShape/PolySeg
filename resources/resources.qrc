@@ -3,4 +3,11 @@
   <qresource prefix="/data">
     <file>model_registry.json</file>
   </qresource>
+  <!-- Example plugins the plugin wizard copies into a project (src/builtinplugins.h) -->
+  <qresource prefix="/plugins">
+    <file alias="smp_plugin.py">../examples/plugins/smp_plugin.py</file>
+    <file alias="detectron2_plugin.py">../examples/plugins/detectron2_plugin.py</file>
+    <file alias="requirements/smp.txt">../examples/plugins/requirements/smp.txt</file>
+    <file alias="requirements/detectron2.txt">../examples/plugins/requirements/detectron2.txt</file>
+  </qresource>
 </RCC>
