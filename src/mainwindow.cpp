@@ -887,7 +887,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
 
   const LabelStore labels = Labels();
   QString error;
-  if (backup_label_before_save_)
+  if (unreadable_label_lines_ > 0)
   {
     // The file still holds lines the editor could not load; keep a copy before
     // the rewrite drops them, and do not rewrite when that fails.
@@ -898,7 +898,7 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
       statusBar()->showMessage("Annotations not saved: " + error, kSaveErrorTimeoutMs);
       return false;
     }
-    backup_label_before_save_ = false;
+    unreadable_label_lines_ = 0;
     spdlog::warn("Unreadable label lines kept in backup {}", backup.toStdString());
     statusBar()->showMessage("Original label file with unreadable lines backed up to " + backup,
                              kSaveErrorTimeoutMs);
@@ -1013,23 +1013,25 @@ void MainWindow::LoadImageAtIndex(int index)
     // opening an image would otherwise remove them and auto-save the loss).
     project_core_.GetAnnotations(current_artifact_id_).LoadSegments(*segments);
   }
-  backup_label_before_save_ = !parse_report.IsLossless();
+  unreadable_label_lines_ = static_cast<int>(parse_report.diagnostics.size());
 
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
 
   ui->label->update();
   UpdateWindowTitle();
   UpdateStatusBar();
-  if (backup_label_before_save_)
+  if (unreadable_label_lines_ > 0)
   {
     const QString details = QString::fromStdString(segcore::DescribeParseReport(parse_report));
-    spdlog::warn("{}: {} label line(s) not read exactly ({})", imagePath.toStdString(),
-                 parse_report.diagnostics.size(), details.toStdString());
+    const QString backup = Labels().NextBackupPath(imagePath);
+    spdlog::warn("{}: {} label line(s) not read exactly ({}); backup before the next save: {}",
+                 imagePath.toStdString(), unreadable_label_lines_, details.toStdString(),
+                 backup.toStdString());
     statusBar()->showMessage(
-        QString("Warning: %1 label line(s) could not be read (%2). The file is backed up to "
-                ".txt.bak before the next save.")
-            .arg(parse_report.diagnostics.size())
-            .arg(details),
+        QString("Warning: %1 label line(s) could not be read (%2). The file will be backed up "
+                "to %3 before the next save.")
+            .arg(unreadable_label_lines_)
+            .arg(details, backup),
         kSaveErrorTimeoutMs);
   }
 
@@ -1909,11 +1911,16 @@ void MainWindow::UpdateStatusBar()
         annotated = " - Annotated";
         break;
     }
+    // Persistent PS-904 marker; the load warning is only a timed message
+    const QString unreadable =
+        unreadable_label_lines_ > 0
+            ? QString(" (%1 unreadable label line(s))").arg(unreadable_label_lines_)
+            : QString();
     QPixmap pixmap = ui->label->GetPixmap();
     status_center_->setText(QString("Image %1/%2%3 - %4 (%5x%6)")
                                 .arg(current_image_index_ + 1)
                                 .arg(image_list_.size())
-                                .arg(annotated)
+                                .arg(annotated + unreadable)
                                 .arg(img_name)
                                 .arg(pixmap.width())
                                 .arg(pixmap.height()));

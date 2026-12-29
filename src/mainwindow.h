@@ -208,10 +208,10 @@ class MainWindow : public QMainWindow
     bool has_labels = false;
   };
   std::optional<PendingStatsCsv> pending_stats_csv_;
-  // The label file of the current image has lines the parser could not read
-  // exactly (PS-904): the first write copies it to labels/<name>.txt.bak so
-  // those lines are not lost.
-  bool backup_label_before_save_ = false;
+  // Lines of the current image's label file the parser could not read exactly
+  // (PS-904). While non-zero, the status bar shows a marker and the first write
+  // copies the file to LabelStore::NextBackupPath() so those lines are not lost.
+  int unreadable_label_lines_ = 0;
   // Save errors stay visible longer than the usual 3 s status messages.
   static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;

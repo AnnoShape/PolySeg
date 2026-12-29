@@ -323,6 +323,10 @@ TEST_F(DatasetExporterTest, ReportsImagesWithUnreadableLabelLines)
   const DatasetExportResult result = ExportDataset(request_);
   ASSERT_TRUE(result.ok);
   EXPECT_EQ(result.skipped_polygons, 1);
+  // a.png has two polygons; b.png keeps its first line and the odd-token line
+  EXPECT_EQ(result.exported_images, 2);
+  EXPECT_EQ(result.exported_polygons, 4);
+  EXPECT_EQ(ReadFile(output_ + "/labels/b.txt").count('\n'), 2);
   ASSERT_EQ(result.unreadable_label_lines.size(), 1);
   EXPECT_EQ(result.unreadable_label_lines[0].image, "b.png");
   EXPECT_EQ(result.unreadable_label_lines[0].reason,

@@ -148,6 +148,8 @@ class LabelStore
   // (PS-904), so those lines stay recoverable. Returns the backup path, or an
   // empty string on failure with the reason in `error`.
   QString BackupLabelFile(const QString& image, QString* error = nullptr) const;
+  // The path BackupLabelFile() would write now.
+  QString NextBackupPath(const QString& image) const;
   bool WriteLabels(const QString& image, const std::vector<segcore::Segment>& segments, int width,
                    int height, SaveKind kind = SaveKind::kAutoSave,
                    QString* error = nullptr) const;

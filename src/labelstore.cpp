@@ -97,7 +97,7 @@ std::optional<std::vector<segcore::Segment>> LabelStore::ReadLabels(
   return segcore::NormalizedFormatToSegments(text, width, height, report);
 }
 
-QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
+QString LabelStore::NextBackupPath(const QString& image) const
 {
   const QString source = LabelPath(image);
   QString target = source + ".bak";
@@ -105,6 +105,13 @@ QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
   {
     target = QString("%1.bak.%2").arg(source).arg(i);
   }
+  return target;
+}
+
+QString LabelStore::BackupLabelFile(const QString& image, QString* error) const
+{
+  const QString source = LabelPath(image);
+  const QString target = NextBackupPath(image);
   QFile file(source);
   if (!file.copy(target))
   {

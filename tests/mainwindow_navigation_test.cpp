@@ -34,6 +34,10 @@ namespace
 // Not in the serializer's format (6 decimals): any rewrite changes these bytes.
 const QByteArray kLabelA = "0 0.25 0.25 0.75 0.25 0.75 0.75\n";
 
+// A polygon the serializer writes back unchanged, then a YOLO box line.
+const QByteArray kLabelBUnreadable =
+    "0 0.250000 0.250000 0.750000 0.250000 0.750000 0.750000\n1 0.5 0.5 0.2 0.3\n";
+
 QByteArray ReadFile(const QString& path)
 {
   QFile file(path);
@@ -147,6 +151,25 @@ class MainWindowNavigationTest : public ::testing::Test
     driver.stop();
   }
 
+  // labels/b.txt with one valid polygon and one YOLO box line (PS-904).
+  void WriteUnreadableLabelB()
+  {
+    QFile label(LabelPath("b"));
+    ASSERT_TRUE(label.open(QIODevice::WriteOnly));
+    ASSERT_EQ(label.write(kLabelBUnreadable), kLabelBUnreadable.size());
+  }
+
+  // Starts a triangle on the shown image; navigation or FinishCurrentPolygon commits it.
+  void AddTriangle(int offset)
+  {
+    auto* set = dynamic_cast<segcore::AnnotationSet*>(canvas_->GetAnnotationSet());
+    ASSERT_NE(set, nullptr);
+    const segcore::SegmentId id = set->BeginSegment(0);
+    set->AddPoint(id, {static_cast<double>(offset), 2});
+    set->AddPoint(id, {10, 2});
+    set->AddPoint(id, {10, 8});
+  }
+
   QTemporaryDir root_;
   QString dir_;
   std::unique_ptr<MainWindow> window_;
@@ -225,49 +248,73 @@ TEST_F(MainWindowNavigationTest, SwitchingSavesPolygonInProgressOnce)
 // keeps the original file as labels/<name>.txt.bak before rewriting it.
 TEST_F(MainWindowNavigationTest, UnreadableLabelLinesAreBackedUpBeforeRewrite)
 {
-  const QByteArray original = QByteArray(kLabelA) + "1 0.5 0.5 0.2 0.3\n";
-  {
-    QFile label(LabelPath("b"));
-    ASSERT_TRUE(label.open(QIODevice::WriteOnly));
-    ASSERT_EQ(label.write(original), original.size());
-  }
+  WriteUnreadableLabelB();
   const QString backup = LabelPath("b") + ".bak";
 
   Press(Qt::Key_Right);
   ASSERT_EQ(Current(), "b.png");
-  EXPECT_TRUE(window_->statusBar()->currentMessage().contains("1 label line(s) could not be read"))
-      << window_->statusBar()->currentMessage().toStdString();
+  const QString warning = window_->statusBar()->currentMessage();
+  EXPECT_TRUE(warning.contains("1 label line(s) could not be read")) << warning.toStdString();
+  EXPECT_TRUE(warning.contains(backup)) << warning.toStdString();
+  window_->statusBar()->clearMessage();
+  EXPECT_NE(ImageStatus().find("(1 unreadable label line(s))"), std::string::npos)
+      << ImageStatus();
   Press(Qt::Key_Right);
+  EXPECT_EQ(ImageStatus().find("unreadable"), std::string::npos) << ImageStatus();
   Press(Qt::Key_Left);
   ASSERT_EQ(Current(), "b.png");
-  EXPECT_EQ(ReadFile(LabelPath("b")), original);
+  EXPECT_EQ(ReadFile(LabelPath("b")), kLabelBUnreadable);
   EXPECT_FALSE(QFile::exists(backup));
 
-  auto* set = dynamic_cast<segcore::AnnotationSet*>(canvas_->GetAnnotationSet());
-  ASSERT_NE(set, nullptr);
-  ASSERT_EQ(set->GetSegments().size(), 1u);
-  const segcore::SegmentId id = set->BeginSegment(0);
-  set->AddPoint(id, {2, 2});
-  set->AddPoint(id, {10, 2});
-  set->AddPoint(id, {10, 8});
+  AddTriangle(2);
   Press(Qt::Key_Right);  // commits the polygon and auto-saves b
 
-  EXPECT_EQ(ReadFile(backup), original);
+  EXPECT_EQ(ReadFile(backup), kLabelBUnreadable);
   const QByteArray rewritten = ReadFile(LabelPath("b"));
   EXPECT_EQ(rewritten.count('\n'), 2) << rewritten.toStdString();
+  EXPECT_TRUE(rewritten.startsWith("0 0.250000 0.250000 0.750000 0.250000 0.750000 0.750000\n"))
+      << rewritten.toStdString();
+  EXPECT_FALSE(rewritten.contains("0.2 0.3")) << rewritten.toStdString();
 
-  // Later edits rewrite the file without another backup
+  // Later edits rewrite the file without another backup or marker
   Press(Qt::Key_Left);
   ASSERT_EQ(Current(), "b.png");
-  set = dynamic_cast<segcore::AnnotationSet*>(canvas_->GetAnnotationSet());
-  ASSERT_NE(set, nullptr);
-  const segcore::SegmentId id2 = set->BeginSegment(0);
-  set->AddPoint(id2, {3, 3});
-  set->AddPoint(id2, {11, 3});
-  set->AddPoint(id2, {11, 9});
+  EXPECT_EQ(ImageStatus().find("unreadable"), std::string::npos) << ImageStatus();
+  AddTriangle(3);
   Press(Qt::Key_Right);
   EXPECT_EQ(ReadFile(LabelPath("b")).count('\n'), 3);
   EXPECT_FALSE(QFile::exists(backup + ".1"));
+}
+
+// When the backup cannot be written the label file is left as it is.
+TEST_F(MainWindowNavigationTest, FailedBackupLeavesLabelFileUnchanged)
+{
+  WriteUnreadableLabelB();
+  Press(Qt::Key_Right);
+  ASSERT_EQ(Current(), "b.png");
+  const QString labels = dir_ + "/labels";
+  const auto permissions = QFile::permissions(labels);
+  QFile::setPermissions(labels, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+  QFile probe(labels + "/probe");
+  if (probe.open(QIODevice::WriteOnly))
+  {
+    probe.close();
+    probe.remove();
+    QFile::setPermissions(labels, permissions);
+    GTEST_SKIP() << "directory permissions not enforced";
+  }
+
+  AddTriangle(2);
+  canvas_->FinishCurrentPolygon();
+  const QString message = window_->statusBar()->currentMessage();
+  QFile::setPermissions(labels, permissions);
+
+  // The backup, not the label write, is what failed
+  EXPECT_TRUE(message.startsWith("Annotations not saved: Cannot back up")) << message.toStdString();
+  EXPECT_EQ(ReadFile(LabelPath("b")), kLabelBUnreadable);
+  EXPECT_FALSE(QFile::exists(LabelPath("b") + ".bak"));
+  EXPECT_NE(ImageStatus().find("(1 unreadable label line(s))"), std::string::npos)
+      << ImageStatus();
 }
 
 // Adding images rescans the sorted image list; the index of the shown image must follow it,

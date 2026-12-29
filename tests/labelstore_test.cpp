@@ -239,7 +239,9 @@ TEST_F(LabelStoreTest, BackupLabelFileNeverOverwritesABackup)
 {
   WriteFile("labels/img.txt", "first\n");
   QString error;
+  EXPECT_EQ(store_.NextBackupPath("img.png"), project_ + "/labels/img.txt.bak");
   EXPECT_EQ(store_.BackupLabelFile("img.png", &error), project_ + "/labels/img.txt.bak");
+  EXPECT_EQ(store_.NextBackupPath("img.png"), project_ + "/labels/img.txt.bak.1");
   WriteFile("labels/img.txt", "second\n");
   EXPECT_EQ(store_.BackupLabelFile("img.png", &error), project_ + "/labels/img.txt.bak.1");
   EXPECT_EQ(ReadFile("labels/img.txt.bak"), "first\n");
