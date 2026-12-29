@@ -442,12 +442,8 @@ endif()
 
 if(ENABLE_COVERAGE)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        # Add coverage flags
+        # Applied to POLYSEG_COVERAGE_TARGETS once libs/ is added (below).
         set(COVERAGE_FLAGS --coverage -fprofile-arcs -ftest-coverage)
-        target_compile_options(PolySeg_lib PRIVATE ${COVERAGE_FLAGS})
-        target_link_libraries(PolySeg_lib PRIVATE ${COVERAGE_FLAGS})
-        target_compile_options(classguidelines PRIVATE ${COVERAGE_FLAGS})
-        target_link_libraries(classguidelines PRIVATE ${COVERAGE_FLAGS})
 
         message(STATUS "Code coverage enabled")
 
@@ -482,8 +478,20 @@ endif()
 
 # Coverage: instrument the application and libraries, run every test via
 # ctest and report on src/ and libs/ (tests and third-party code excluded).
+# Every first-party compiled library belongs in this list (imgproc is
+# header-only and is measured through the targets that include it).
+set(POLYSEG_COVERAGE_TARGETS
+    PolySeg_lib
+    atomicfile
+    labelstore
+    datasetexport
+    classguidelines
+    segcore
+    edgefit
+)
+
 if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
-    foreach(target IN ITEMS segcore edgefit)
+    foreach(target IN LISTS POLYSEG_COVERAGE_TARGETS)
         target_compile_options(${target} PRIVATE ${COVERAGE_FLAGS})
         # PUBLIC so every executable linking the library links the runtime.
         target_link_options(${target} PUBLIC --coverage)
@@ -505,7 +513,8 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
             COMMAND echo "Coverage report generated in coverage_html/index.html"
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             DEPENDS PolySeg_tests segcore_tests edgefit_tests polygoncanvas_tests edgeassist_tests
-                    ui_smoke_tests
+                    ui_smoke_tests atomicfile_tests labelstore_tests datasetexport_tests
+                    classguidelines_tests
             COMMENT "Generating code coverage report (src/ and libs/)"
         )
     else()
