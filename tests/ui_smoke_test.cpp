@@ -335,6 +335,18 @@ TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
   EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_val_ratio, 0.30);
 }
 
+// ModelComparisonDialog only shows a placeholder instead of running detection (PS-910).
+TEST(AIModelSettingsTabTest, CompareModelsIsDisabledWithReason)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  ASSERT_GE(config.GetModelVersions().size(), 2);
+  AIModelSettingsTab tab(config, "/tmp/project");
+  tab.LoadFromConfig(config);
+  auto* button = Child<QPushButton>(&tab, "compare_models_button_");
+  EXPECT_FALSE(button->isEnabled());
+  EXPECT_TRUE(button->toolTip().contains("Not available yet"));
+}
+
 TEST(ImportExportSettingsTabTest, RoundTripKeepsConfig)
 {
   ProjectConfig config = MakeNonDefaultConfig();

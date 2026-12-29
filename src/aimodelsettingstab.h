@@ -23,7 +23,8 @@ struct PluginConfig;
  * - AI Plugin Configuration (all fields)
  * - Plugin Settings (dynamic key-value pairs)
  * - Dataset Splits (train/val/test ratios and management)
- * - Model Versions tracking (table + compare)
+ * - Model Versions tracking (table; Compare Models is disabled until the
+ *   comparison dialog runs detections through the plugin)
  */
 class AIModelSettingsTab : public BaseSettingsTab
 {
