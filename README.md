@@ -818,14 +818,31 @@ cp /path/to/PolySeg/examples/plugins/detectron2_plugin.py .
 ```
 Interpreter: plugin/detectron2_venv/bin/python
 Script Path: plugin/detectron2_plugin.py
-Detect Args: detect --image {image} --config {config} --model {model} --conf {confidence}
-Serve Args:  serve --model {model} --conf {confidence}
+Detect Args: detect --image {image} --config {config} --model {model} --conf {confidence} --num-classes {classes}
+Train Args:  train --data {data_yaml} --output {train_output} --config {config} --max-iter {max_iter} --batch-size {batch_size} --lr {lr} --num-workers {num_workers}
+Serve Args:  serve --config {config} --model {model} --conf {confidence} --num-classes {classes}
 
 Settings:
-  config:     COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml
-  model:      models/my_model/model_final.pth
-  confidence: 0.5
+  config:       COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml
+  model:        models/detectron2/model_final.pth
+  confidence:   0.5
+  classes:      1
+  train_output: models/detectron2
+  max_iter:     1000
+  batch_size:   2
+  lr:           0.00025
+  num_workers:  2
 ```
+
+Training uses the train split only: PolySeg writes `data.yaml` and `splits/*.txt` before it starts
+Train Args, and the plugin reads the image list of `train` and the class names and count (`nc`)
+from them, with the labels from `labels/`. The model is `{train_output}/model_final.pth`; register
+that path when PolySeg asks. `classes` is the highest class id + 1 (the number of project classes
+unless a class was deleted); training refuses a different `--num-classes`. Detection with the
+COCO-pretrained model: leave `model` empty and drop `--num-classes {classes}` from Detect Args.
+That model returns COCO class ids, which PolySeg reads as project class ids (COCO 0 `person`
+becomes project class 0, whatever its name), so for your own classes train or fine-tune on the
+project first and keep `--num-classes {classes}` in Detect Args and Serve Args.
 
 Model configurations include `mask_rcnn_R_50_FPN_3x`, `mask_rcnn_R_101_FPN_3x`,
 `pointrend_rcnn_R_50_FPN_3x_coco` and `cascade_mask_rcnn_R_50_FPN_3x`.

@@ -27,6 +27,7 @@ README = REPO / "README.md"
 sys.path.insert(0, str(STUBS))
 
 import segmentation_models_pytorch  # noqa: E402  (stub)
+from detectron2 import engine  # noqa: E402  (stub)
 from torch.utils import data as torch_data  # noqa: E402  (stub)
 
 # Args the plugin wizard writes for every built-in plugin (src/pluginwizard.cpp, PS-941)
@@ -290,6 +291,141 @@ class SmpPluginTest(unittest.TestCase):
     def test_serve_missing_weights_exits_nonzero(self):
         code, replies = serve_session("smp_plugin.py",
                                       ["--weights", str(self.root / "missing.pt")], [])
+        self.assertEqual(code, 1)
+        self.assertEqual(replies, [])
+
+
+class Detectron2PluginTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d2 = load_plugin("detectron2_plugin")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        engine.trainers.clear()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def parse(self, template, variables):
+        return self.d2.build_parser().parse_args(expand(template, variables))
+
+    def test_readme_args_parse(self):
+        args, settings = readme_config("### Detectron2")
+        self.assertEqual(set(args), {"Detect", "Train", "Serve"})
+        variables = {**settings, **SYSTEM_VARS}
+        detect = self.parse(args["Detect"], variables)
+        self.assertEqual((detect.model, detect.num_classes),
+                         ("models/detectron2/model_final.pth", 1))
+        train = self.parse(args["Train"], variables)
+        self.assertEqual((train.data, train.output, train.num_workers),
+                         ("/project/data.yaml", "models/detectron2", 2))
+        self.assertEqual(self.parse(args["Serve"], variables).action, "serve")
+
+    def test_wizard_detect_args_parse(self):
+        args = self.parse(WIZARD_DETECT_ARGS, {"image": "x.png", "model": "m.pth"})
+        self.assertEqual((args.model, args.conf), ("m.pth", 0.5))
+
+    def project(self):
+        return make_project(self.root, {"train": ["a.png", "b.png"], "val": ["c.png"],
+                                        "test": ["d.png"]},
+                            {"a": [LEFT_BOX, RIGHT_BOX], "b": [], "c": [LEFT_BOX],
+                             "d": [LEFT_BOX]},
+                            ["leg", "foot"])
+
+    def test_train_reads_train_split_only(self):
+        data_yaml = self.project()
+        output = self.root / "out"
+        code, out = run_main(self.d2, ["train", "--data", str(data_yaml), "--output",
+                                       str(output), "--num-workers", "0"])
+        self.assertEqual(code, 0, out)
+        reply = reply_of(out)
+        self.assertTrue(reply["success"])
+        self.assertEqual(reply["model_path"], str(output / "model_final.pth"))
+        trainer = engine.trainers[0]
+        # b has no polygons, c and d are val/test images
+        self.assertEqual([Path(r["file_name"]).name for r in trainer.records], ["a.png"])
+        self.assertEqual([a["category_id"] for a in trainer.records[0]["annotations"]], [0, 1])
+        np.testing.assert_allclose(trainer.records[0]["annotations"][0]["bbox"],
+                                   [6.4, 4.8, 25.6, 43.2])
+        self.assertEqual(trainer.cfg.MODEL.ROI_HEADS.NUM_CLASSES, 2)
+        self.assertEqual(trainer.cfg.DATALOADER.NUM_WORKERS, 0)
+        self.assertEqual(self.d2.MetadataCatalog.get("polyseg_train").thing_classes,
+                         ["leg", "foot"])
+
+    def test_train_class_id_gap(self):
+        data_yaml = make_project(self.root, {"train": ["a.png"]}, {"a": [RIGHT_BOX]},
+                                 {0: "leg", 2: "foot"})
+        code, out = run_main(self.d2, ["train", "--data", str(data_yaml), "--output",
+                                       str(self.root / "out")])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(engine.trainers[0].cfg.MODEL.ROI_HEADS.NUM_CLASSES, 3)
+        self.assertEqual(self.d2.MetadataCatalog.get("polyseg_train").thing_classes,
+                         ["leg", "class_1", "foot"])
+
+    def test_train_refuses_num_classes_other_than_nc(self):
+        data_yaml = self.project()
+        code, out = run_main(self.d2, ["train", "--data", str(data_yaml), "--output",
+                                       str(self.root / "out"), "--num-classes", "1"])
+        self.assertEqual(code, 1)
+        self.assertIn("2 class(es)", reply_of(out)["error"])
+
+    def test_train_without_labeled_train_images_fails(self):
+        data_yaml = make_project(self.root, {"train": ["a.png"]}, {}, ["leg"])
+        code, out = run_main(self.d2, ["train", "--data", str(data_yaml), "--output",
+                                       str(self.root / "out")])
+        self.assertEqual(code, 1)
+        self.assertFalse(reply_of(out)["success"])
+        self.assertEqual(engine.trainers, [])
+
+    def test_detect(self):
+        weights = self.root / "model_final.pth"
+        weights.write_bytes(b"w")
+        write_fake_image(self.root / "img.png", 40, 20)
+        code, out = run_main(self.d2, ["detect", "--image", str(self.root / "img.png"),
+                                       "--model", str(weights), "--num-classes", "1"])
+        self.assertEqual(code, 0, out)
+        detections = json.loads(out)["detections"]
+        self.assertEqual([(d["class_id"], d["confidence"]) for d in detections], [(0, 0.9)])
+
+    def test_detect_model_load_failure_fails(self):
+        weights = self.root / "broken.pth"
+        weights.write_bytes(b"w")
+        write_fake_image(self.root / "img.png", 10, 10)
+        code, out = run_main(self.d2, ["detect", "--image", str(self.root / "img.png"),
+                                       "--model", str(weights)])
+        self.assertEqual(code, 1)
+        reply = json.loads(out)
+        self.assertFalse(reply["success"])
+        self.assertIn("not compatible", reply["error"])
+
+    def test_detect_missing_weights_fails(self):
+        code, out = run_main(self.d2, ["detect", "--image", "x.png", "--model",
+                                       str(self.root / "missing.pth")])
+        self.assertEqual(code, 1)
+        self.assertIn("Weights file not found", json.loads(out)["error"])
+
+    def test_detect_unreadable_image_fails(self):
+        code, out = run_main(self.d2, ["detect", "--image", str(self.root / "none.png")])
+        self.assertEqual(code, 1)
+        self.assertIn("Could not load image", json.loads(out)["error"])
+
+    def test_serve(self):
+        write_fake_image(self.root / "img.png", 40, 20)
+        code, replies = serve_session(
+            "detectron2_plugin.py", [],
+            [{"type": "detect", "id": "a", "image": str(self.root / "img.png")},
+             {"type": "detect", "id": "b", "image": str(self.root / "none.png")}])  # then EOF
+        self.assertEqual(code, 0)
+        self.assertEqual(replies[0], {"type": "ready", "protocol": 1, "name": "detectron2"})
+        self.assertEqual((replies[1]["id"], replies[1]["status"]), ("a", "success"))
+        self.assertEqual((replies[2]["id"], replies[2]["status"]), ("b", "error"))
+
+    def test_serve_model_load_failure_exits_nonzero(self):
+        weights = self.root / "broken.pth"
+        weights.write_bytes(b"w")
+        code, replies = serve_session("detectron2_plugin.py", ["--model", str(weights)], [])
         self.assertEqual(code, 1)
         self.assertEqual(replies, [])
 

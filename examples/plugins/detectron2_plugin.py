@@ -19,6 +19,7 @@ os.environ["PYTHONWARNINGS"] = "default"
 
 import cv2
 import numpy as np
+import yaml
 from PIL import Image
 
 try:
@@ -45,48 +46,34 @@ def get_device():
     return "cpu"
 
 
-def yolo_to_coco_dataset(images_dir, labels_dir, class_names=None):
+def images_to_records(image_paths, labels_dir, num_classes=None):
     """
-    Convert YOLO segmentation format to COCO format for Detectron2.
+    Convert PolySeg labels of the given images to Detectron2 dataset records.
 
-    YOLO format: class_id x1 y1 x2 y2 x3 y3 ... (normalized 0-1)
-
-    Args:
-        images_dir: Directory containing images
-        labels_dir: Directory containing .txt label files
-        class_names: List of class names (default: ["object"])
+    Label format: class_id x1 y1 x2 y2 x3 y3 ... (normalized 0-1), in
+    labels_dir/<image stem>.txt. Images without a label file or without
+    polygons are skipped, and so are polygons of class_id >= num_classes.
 
     Returns:
         List of dicts in Detectron2 dataset format
     """
-    if class_names is None:
-        class_names = ["object"]
-
-    images_dir = Path(images_dir)
     labels_dir = Path(labels_dir)
-
     dataset = []
-    image_id = 0
 
-    # Find all images
-    image_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif'}
-    image_files = [f for f in images_dir.iterdir()
-                   if f.suffix.lower() in image_extensions]
-
-    for img_path in sorted(image_files):
-        # Find corresponding label file
+    for img_path in image_paths:
+        img_path = Path(img_path)
         label_path = labels_dir / (img_path.stem + '.txt')
 
         if not label_path.exists():
             continue
 
         # Get image dimensions
-        img = Image.open(img_path)
-        width, height = img.size
+        with Image.open(img_path) as img:
+            width, height = img.size
 
         record = {
             "file_name": str(img_path),
-            "image_id": image_id,
+            "image_id": len(dataset),
             "height": height,
             "width": width,
             "annotations": []
@@ -100,14 +87,16 @@ def yolo_to_coco_dataset(images_dir, labels_dir, class_names=None):
                     continue
 
                 class_id = int(parts[0])
+                if num_classes is not None and not 0 <= class_id < num_classes:
+                    print(f"Skipped polygon of class {class_id} in {label_path}: "
+                          f"the model has {num_classes} class(es)", file=sys.stderr)
+                    continue
                 coords = list(map(float, parts[1:]))
 
                 # Convert normalized coords to absolute pixels
                 polygon = []
-                for i in range(0, len(coords), 2):
-                    x = coords[i] * width
-                    y = coords[i + 1] * height
-                    polygon.extend([x, y])
+                for i in range(0, len(coords) - 1, 2):
+                    polygon.extend([coords[i] * width, coords[i + 1] * height])
 
                 # Calculate bounding box from polygon
                 xs = polygon[0::2]
@@ -125,25 +114,65 @@ def yolo_to_coco_dataset(images_dir, labels_dir, class_names=None):
 
         if record["annotations"]:
             dataset.append(record)
-            image_id += 1
 
     return dataset
 
 
-def register_yolo_dataset(name, images_dir, labels_dir, class_names=None):
-    """Register a YOLO dataset with Detectron2's DatasetCatalog"""
-    if class_names is None:
-        class_names = ["object"]
+def yolo_to_coco_dataset(images_dir, labels_dir):
+    """Records of all images of images_dir that have a label file (convert command)."""
+    image_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif'}
+    image_files = sorted(f for f in Path(images_dir).iterdir()
+                         if f.suffix.lower() in image_extensions)
+    return images_to_records(image_files, labels_dir)
 
+
+def read_data_yaml(data_yaml_path):
+    """Read the data.yaml PolySeg writes before training.
+
+    Returns (base_path, config dict, class names list).
+    """
+    with open(data_yaml_path, 'r', encoding='utf-8') as f:
+        config = yaml.safe_load(f) or {}
+    base_path = Path(config.get('path') or Path(data_yaml_path).parent)
+    names = config.get('names') or {}
+    if isinstance(names, dict):
+        # Class ids are not reused after a class is deleted: one entry up to the highest id
+        names = {int(i): name for i, name in names.items()}
+        count = max(int(config.get('nc', 0)), max(names, default=-1) + 1)
+        names = [str(names.get(i, f"class_{i}")) for i in range(count)]
+    else:
+        names = [str(name) for name in names]
+    return base_path, config, names
+
+
+def split_image_paths(base_path, split_file):
+    """Image paths listed in a PolySeg split file (one path per line)."""
+    split_path = Path(split_file)
+    if not split_path.is_absolute():
+        split_path = base_path / split_path
+    paths = []
+    if not split_path.exists():
+        return paths
+    with open(split_path, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            path = Path(line[2:] if line.startswith('./') else line)
+            path = path if path.is_absolute() else base_path / path
+            if path.exists():
+                paths.append(path)
+    return paths
+
+
+def register_dataset(name, records_fn, class_names):
+    """Register a dataset with Detectron2's DatasetCatalog"""
     # Remove if already registered
     if name in DatasetCatalog.list():
         DatasetCatalog.remove(name)
         MetadataCatalog.remove(name)
 
-    DatasetCatalog.register(
-        name,
-        lambda: yolo_to_coco_dataset(images_dir, labels_dir, class_names)
-    )
+    DatasetCatalog.register(name, records_fn)
     MetadataCatalog.get(name).set(thing_classes=class_names)
 
 
@@ -238,41 +267,54 @@ def run_predictor(predictor, image_path):
     return result
 
 
-def train(images_dir, labels_dir, output_dir,
+def train(data_yaml, output_dir,
           config_path="COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml",
-          num_classes=1, batch_size=2, max_iter=1000, learning_rate=0.00025,
-          class_names=None):
+          num_classes=None, batch_size=2, max_iter=1000, learning_rate=0.00025,
+          num_workers=2):
     """
-    Train Detectron2 model with YOLO format dataset.
+    Train a Detectron2 model on the train split of a PolySeg project.
 
     Args:
-        images_dir: Directory containing training images
-        labels_dir: Directory containing YOLO .txt label files
+        data_yaml: data.yaml written by PolySeg (path, train split file, names, nc);
+            labels are read from <path>/labels/<image stem>.txt
         output_dir: Directory to save trained model
         config_path: Detectron2 config file
-        num_classes: Number of classes to detect
+        num_classes: Number of classes to detect (default: class count of data.yaml)
         batch_size: Training batch size
         max_iter: Maximum training iterations
         learning_rate: Learning rate
-        class_names: List of class names
+        num_workers: DataLoader worker processes (0: none)
 
     Returns:
         dict with training result
     """
-    if class_names is None:
-        class_names = ["object"] * num_classes if num_classes == 1 else [f"class_{i}" for i in range(num_classes)]
+    try:
+        base_path, data_config, class_names = read_data_yaml(data_yaml)
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
+        return {"success": False, "error": f"Could not read {data_yaml}: {e}"}
+
+    nc = len(class_names)
+    if num_classes is None:
+        num_classes = nc
+    elif num_classes != nc:
+        return {"success": False,
+                "error": f"--num-classes {num_classes} does not match the {nc} class(es) of "
+                         f"{data_yaml}"}
+    if num_classes < 1:
+        return {"success": False, "error": f"No classes defined in {data_yaml}"}
+
+    train_split = data_config.get('train', 'splits/train.txt')
+    records = images_to_records(split_image_paths(base_path, train_split),
+                                base_path / 'labels', num_classes)
+    if len(records) == 0:
+        return {
+            "success": False,
+            "error": f"No labeled images found in the train split {base_path / train_split}"
+        }
 
     # Register dataset
     dataset_name = "polyseg_train"
-    register_yolo_dataset(dataset_name, images_dir, labels_dir, class_names)
-
-    # Verify dataset has samples
-    dataset = DatasetCatalog.get(dataset_name)
-    if len(dataset) == 0:
-        return {
-            "success": False,
-            "error": f"No valid image/label pairs found in {images_dir} and {labels_dir}"
-        }
+    register_dataset(dataset_name, lambda: records, class_names)
 
     # Setup config
     cfg = get_cfg()
@@ -281,9 +323,10 @@ def train(images_dir, labels_dir, output_dir,
     cfg.MODEL.DEVICE = get_device()
 
     cfg.DATASETS.TRAIN = (dataset_name,)
+    # DefaultTrainer evaluates TEST datasets after training and needs an evaluator for it
     cfg.DATASETS.TEST = ()
 
-    cfg.DATALOADER.NUM_WORKERS = 2
+    cfg.DATALOADER.NUM_WORKERS = num_workers
     cfg.SOLVER.IMS_PER_BATCH = batch_size
     cfg.SOLVER.BASE_LR = learning_rate
     cfg.SOLVER.MAX_ITER = max_iter
@@ -307,7 +350,7 @@ def train(images_dir, labels_dir, output_dir,
         "success": True,
         "message": f"Training completed. Model saved to {final_model}",
         "model_path": final_model,
-        "num_images": len(dataset),
+        "num_images": len(records),
         "iterations": max_iter
     }
 
@@ -371,7 +414,7 @@ def serve(config_file, model_weights, confidence, num_classes):
     return 0
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(description='Detectron2 Plugin for PolySeg')
     subparsers = parser.add_subparsers(dest='action', help='Action to perform')
 
@@ -402,26 +445,26 @@ def main():
                               help='Number of classes (required for custom-trained models)')
 
     # Train subcommand
-    train_parser = subparsers.add_parser('train', help='Train model with YOLO format dataset')
-    train_parser.add_argument('--images', required=True,
-                              help='Directory containing training images')
-    train_parser.add_argument('--labels', required=True,
-                              help='Directory containing YOLO .txt label files')
+    train_parser = subparsers.add_parser(
+        'train', help='Train on the train split of a PolySeg project (data.yaml)')
+    train_parser.add_argument('--data', required=True,
+                              help='data.yaml written by PolySeg (Train Args: {data_yaml})')
     train_parser.add_argument('--output', required=True,
                               help='Directory to save trained model')
     train_parser.add_argument('--config',
                               default='COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml',
                               help='Detectron2 config file')
-    train_parser.add_argument('--num-classes', type=int, default=1,
-                              help='Number of classes')
-    train_parser.add_argument('--class-names', nargs='+',
-                              help='List of class names (e.g., --class-names leg foot)')
+    train_parser.add_argument('--num-classes', type=int, default=None,
+                              help='Number of classes (default: from data.yaml)')
     train_parser.add_argument('--batch-size', type=int, default=2,
                               help='Batch size for training')
     train_parser.add_argument('--max-iter', type=int, default=1000,
                               help='Maximum iterations')
     train_parser.add_argument('--lr', type=float, default=0.00025,
                               help='Learning rate')
+    train_parser.add_argument('--num-workers', type=int, default=2,
+                              help='DataLoader worker processes (0: none, for containers '
+                                   'with a small /dev/shm)')
 
     # Convert subcommand (utility to export COCO JSON if needed)
     convert_parser = subparsers.add_parser('convert', help='Convert YOLO to COCO JSON')
@@ -433,28 +476,45 @@ def main():
                                 help='Output COCO JSON file path')
     convert_parser.add_argument('--class-names', nargs='+', default=['object'],
                                 help='List of class names')
+    return parser
 
-    args = parser.parse_args()
+
+def resolve_weights(model, config):
+    """Weights path or URL; the model zoo checkpoint of config when model is empty."""
+    if not model:
+        return model_zoo.get_checkpoint_url(config)
+    if "://" not in model and not Path(model).exists():
+        raise FileNotFoundError(f"Weights file not found: {model}")
+    return model
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
 
     if args.action == 'detect':
-        # Use model zoo pretrained if no model specified
-        model_weights = args.model
-        if model_weights is None:
-            model_weights = model_zoo.get_checkpoint_url(args.config)
-        result = detect(args.image, args.config, model_weights, args.conf, args.num_classes)
+        try:
+            model_weights = resolve_weights(args.model, args.config)
+            result = detect(args.image, args.config, model_weights, args.conf, args.num_classes)
+        except Exception as e:  # report every failure in the documented error format
+            result = {"success": False, "error": str(e)}
         print(json.dumps(result, indent=2))
+        if not result.get("success", False):
+            sys.exit(1)
 
     elif args.action == 'serve':
-        model_weights = args.model
-        if model_weights is None:
-            model_weights = model_zoo.get_checkpoint_url(args.config)
+        try:
+            model_weights = resolve_weights(args.model, args.config)
+        except FileNotFoundError as e:
+            print(f"detectron2 plugin: {e}", file=sys.stderr)
+            sys.exit(1)
         sys.exit(serve(args.config, model_weights, args.conf, args.num_classes))
 
     elif args.action == 'train':
         result = train(
-            args.images, args.labels, args.output, args.config,
+            args.data, args.output, args.config,
             args.num_classes, args.batch_size, args.max_iter, args.lr,
-            args.class_names
+            args.num_workers
         )
         print(json.dumps(result, indent=2))
         if not result.get("success", False):
@@ -462,7 +522,7 @@ def main():
 
     elif args.action == 'convert':
         # Export YOLO dataset to COCO JSON format
-        dataset = yolo_to_coco_dataset(args.images, args.labels, args.class_names)
+        dataset = yolo_to_coco_dataset(args.images, args.labels)
         coco_output = {
             "images": [],
             "annotations": [],
