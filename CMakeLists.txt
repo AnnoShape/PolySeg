@@ -444,6 +444,8 @@ enable_testing()
 add_subdirectory(libs/imgproc)
 add_subdirectory(libs/segcore)
 add_subdirectory(libs/edgefit)
+# Test framework only: not part of the installed application
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/googletest)
 
 # Add unit tests
@@ -493,4 +495,10 @@ endif()
 install(FILES ${spdlog_SOURCE_DIR}/LICENSE
     DESTINATION share/doc/PolySeg/licenses
     RENAME spdlog-LICENSE.txt
+)
+
+# Install the license of {fmt} bundled with spdlog (SPDLOG_FMT_EXTERNAL is off)
+install(FILES ${spdlog_SOURCE_DIR}/include/spdlog/fmt/bundled/fmt.license.rst
+    DESTINATION share/doc/PolySeg/licenses
+    RENAME fmt-LICENSE.txt
 )

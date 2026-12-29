@@ -23,6 +23,32 @@ Qt libraries with compatible versions under the terms of LGPL v3.
 Full license text: https://www.gnu.org/licenses/lgpl-3.0.html
 Source code: https://code.qt.io/cgit/qt/
 
+Qt modules linked: Qt Core, Qt GUI, Qt Widgets, Qt Network, Qt Concurrent.
+
+================================================================================
+
+spdlog v1.15.3
+Copyright (c) 2016 Gabi Melman.
+Licensed under the MIT License
+
+spdlog is statically compiled into this application.
+
+Full license text: THIRD-PARTY-LICENSES.md, installed as
+share/doc/PolySeg/licenses/spdlog-LICENSE.txt
+Source code: https://github.com/gabime/spdlog
+
+================================================================================
+
+{fmt} 11.2.0 (bundled with spdlog)
+Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
+Licensed under the MIT License
+
+{fmt} is statically compiled into this application as part of spdlog.
+
+Full license text: THIRD-PARTY-LICENSES.md, installed as
+share/doc/PolySeg/licenses/fmt-LICENSE.txt
+Source code: https://github.com/fmtlib/fmt
+
 ================================================================================
 
 For complete third-party license information, see THIRD-PARTY-LICENSES.md

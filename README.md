@@ -1146,8 +1146,14 @@ platform for both add-ons.
 **PolySeg:** MIT License, see [LICENSE](LICENSE).
 
 **Third-party components:** see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) and
-[NOTICE](NOTICE). PolySeg uses the Qt Framework under LGPL v3, linked dynamically so that the Qt
-libraries can be replaced.
+[NOTICE](NOTICE); `cmake --install` places the license texts in `share/doc/PolySeg/licenses/`.
+
+- **Qt Framework** (Core, GUI, Widgets, Network, Concurrent): LGPL v3, linked dynamically so that
+  the Qt libraries can be replaced ([qt.io](https://www.qt.io/)).
+- **spdlog** v1.15.3: MIT, fetched at configure time (CMake FetchContent) and linked statically
+  ([github.com/gabime/spdlog](https://github.com/gabime/spdlog)).
+- **{fmt}** 11.2.0: MIT, the copy bundled with spdlog, linked statically as part of spdlog
+  ([github.com/fmtlib/fmt](https://github.com/fmtlib/fmt)).
 
 **Plugins:** PolySeg does not impose a license on plugins; they run as separate processes. Some AI
 frameworks have restrictive licenses (for example AGPL-3.0 for YOLOv11, or GPL-3.0); keep such

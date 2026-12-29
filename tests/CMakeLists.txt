@@ -451,3 +451,25 @@ else()
         SKIP_REGULAR_EXPRESSION "SKIPPED: "
     )
 endif()
+
+# Relative links in the Markdown documentation point to existing files (PS-950).
+# Needs only a Python 3 interpreter; without one the tests are missing and
+# configure prints a warning.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME markdown_links
+        COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/check_markdown_links.py
+            ${CMAKE_SOURCE_DIR}
+            README.md DEVELOPMENT.md THIRD-PARTY-LICENSES.md plugins/README.md
+    )
+    # The checker must report the one dead link in the fixture.
+    add_test(NAME markdown_links_detect_dead
+        COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/check_markdown_links.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/markdownlinks dead_link.md
+    )
+    set_tests_properties(markdown_links_detect_dead PROPERTIES
+        PASS_REGULAR_EXPRESSION "dead_link.md:4: dead link 'missing-file.md#section'"
+    )
+else()
+    message(WARNING "Python 3 not found: markdown_links tests are not registered")
+endif()
