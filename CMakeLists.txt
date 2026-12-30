@@ -538,6 +538,17 @@ if(POLYSEG_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
+# README screenshot generator (tools/screenshots/README.md); not part of the
+# default build, CI or the installed application.
+option(POLYSEG_BUILD_SCREENSHOTS "Build the README screenshot generator" OFF)
+if(POLYSEG_BUILD_SCREENSHOTS)
+    find_package(Qt6 COMPONENTS Test REQUIRED)
+    add_executable(PolySeg_screenshots tools/screenshots/screenshots.cpp)
+    target_link_libraries(PolySeg_screenshots PRIVATE PolySeg_lib Qt6::Test)
+    target_compile_options(PolySeg_screenshots PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+    target_compile_definitions(PolySeg_screenshots PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
+endif()
+
 # Coverage: instrument the application and libraries, run every test via
 # ctest and report on src/ and libs/ (tests and third-party code excluded).
 # Every first-party compiled library belongs in this list (imgproc is
