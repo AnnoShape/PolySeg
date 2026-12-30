@@ -23,13 +23,10 @@ Checks: >
 
 WarningsAsErrors: ''
 
-HeaderFilterRegex: '.*'
-ExcludeHeaderFilterRegex: 'CMakeLists\.txt'
-
-CompileFlags:
-  Add:
-    - '-std=c++17'
-    - '-I${CMAKE_SOURCE_DIR}/libs'
+# First-party headers only (not Qt, spdlog or googletest). Compile flags come
+# from compile_commands.json. Keys must be known to clang-tidy 18 (CI): one
+# unknown key makes clang-tidy ignore this whole file.
+HeaderFilterRegex: '/(src|libs)/.*\.h$'
 
 CheckOptions:
   - key: readability-identifier-naming.ClassCase

@@ -8,33 +8,14 @@
 # A new file is checked in full, since every line of it is changed.
 #
 # Usage: tools/check_format.sh [BASE]
-#   BASE defaults to $CI_MERGE_REQUEST_DIFF_BASE_SHA (merge request
-#   pipelines), else to the merge base of HEAD and origin/$CI_DEFAULT_BRANCH
-#   (origin/master outside CI), fetched when missing.
+#   BASE: see tools/diff_base.sh.
 # Environment: CLANG_FORMAT_DIFF overrides the clang-format-diff command,
 #   CLANG_FORMAT the clang-format binary it calls.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-base="${1:-${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}}"
-if [ -z "$base" ]; then
-  branch="${CI_DEFAULT_BRANCH:-master}"
-  if ! git rev-parse --verify --quiet "origin/$branch" > /dev/null; then
-    git fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch"
-  fi
-  # A shallow clone may not reach the merge base: deepen until it does.
-  while ! base="$(git merge-base "origin/$branch" HEAD 2> /dev/null)"; do
-    if [ "$(git rev-parse --is-shallow-repository)" != "true" ]; then
-      echo "check_format: no merge base between HEAD and origin/$branch" >&2
-      exit 2
-    fi
-    git fetch --no-tags --deepen=200 origin HEAD \
-      "+refs/heads/$branch:refs/remotes/origin/$branch"
-  done
-elif ! git cat-file -e "$base^{commit}" 2> /dev/null; then
-  git fetch --no-tags origin "$base"
-fi
+base="$(tools/diff_base.sh "${1:-}")"
 
 echo "Checking C/C++ lines changed since $(git rev-parse --short "$base")"
 

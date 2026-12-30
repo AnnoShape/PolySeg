@@ -26,6 +26,22 @@ if(POLYSEG_BUILD_TESTS AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/goog
     )
 endif()
 
+# Sanitizers (GCC/Clang), e.g. -DPOLYSEG_SANITIZE=address,undefined; see
+# DEVELOPMENT.md. Set for the whole tree before any target exists, so the
+# libraries, the application, the tests and the bundled spdlog and googletest
+# are all instrumented. The first undefined behaviour report aborts the test.
+set(POLYSEG_SANITIZE "" CACHE STRING
+    "Comma-separated sanitizers to build with (GCC/Clang), e.g. address,undefined")
+if(POLYSEG_SANITIZE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "POLYSEG_SANITIZE needs GCC or Clang")
+    endif()
+    message(STATUS "Sanitizers enabled: ${POLYSEG_SANITIZE}")
+    add_compile_options(
+        -fsanitize=${POLYSEG_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=${POLYSEG_SANITIZE})
+endif()
+
 # Find Qt6 components (matching QT += core gui network widgets)
 # Set CMAKE_PREFIX_PATH to help find Qt6 in common locations
 if(NOT Qt6_FOUND AND NOT CMAKE_PREFIX_PATH)

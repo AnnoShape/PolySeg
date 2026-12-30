@@ -1,7 +1,8 @@
 # PolySeg CI: Linux Debug build with coverage, unit tests and lcov report,
 # a Release build with unit tests and an install check, a Release build of
-# the application from a tree without submodules, and a clang-format check
-# of the changed lines. Tags v* also build the AppImage release.
+# the application from a tree without submodules, the unit tests with
+# sanitizers, clang-tidy on the changed files and a clang-format check of the
+# changed lines. Tags v* also build the AppImage release.
 
 workflow:
   rules:
@@ -144,6 +145,50 @@ build-linux-release:
     - apt-get install -y --no-install-recommends desktop-file-utils
     - cmake --install build-release --prefix "$CI_PROJECT_DIR/stage"
     - tools/check_install.sh "$CI_PROJECT_DIR/stage"
+
+# Unit tests under AddressSanitizer (with leak detection) and
+# UndefinedBehaviorSanitizer; any report fails the test (DEVELOPMENT.md).
+test-sanitizers:
+  extends: .linux-qt
+  variables:
+    ASAN_OPTIONS: "detect_leaks=1"
+    UBSAN_OPTIONS: "print_stacktrace=1"
+  cache:
+    key: "qt-$QT_VERSION-linux_gcc_64"
+    paths:
+      - .qt/
+    policy: pull
+  script:
+    - >
+      cmake -S . -B build-sanitizers
+      -DCMAKE_BUILD_TYPE=Debug
+      -DPOLYSEG_SANITIZE=address,undefined
+      -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
+    - cmake --build build-sanitizers -j"$(nproc)"
+    - (cd build-sanitizers && ctest --output-on-failure)
+
+# clang-tidy on the files changed since the merge request target. Fails on the
+# blocking checks listed in tools/check_clang_tidy.sh, prints the rest. Only
+# the generated Qt headers are built, not the application.
+clang-tidy:
+  extends: .linux-qt
+  variables:
+    # Full history, so the merge base with the target branch is reachable.
+    GIT_DEPTH: "0"
+  cache:
+    key: "qt-$QT_VERSION-linux_gcc_64"
+    paths:
+      - .qt/
+    policy: pull
+  script:
+    - apt-get install -y --no-install-recommends clang-tidy
+    - >
+      cmake -S . -B build-tidy
+      -DCMAKE_BUILD_TYPE=Debug
+      -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
+    - cmake --build build-tidy --target PolySeg_lib_autogen -j"$(nproc)"
+    - tools/check_clang_tidy.sh build-tidy
 
 # clang-format on the C/C++ lines changed since the merge request target
 # (or since the merge base with the default branch in branch pipelines).
