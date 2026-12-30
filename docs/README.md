@@ -17,7 +17,8 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 | Page | Content |
 |------|---------|
 | [Thermal Data](thermal-data.md) | Temperature matrices (TXT, ASC): supported files, matching them to images, Import Data as Image, palettes |
-| [Edge Assist](edge-assist.md) | Isotherms, snapping, livewire, fitting polygons to edges, temperature statistics, edge maps |
+| [Numeric TIFF Images](numeric-tiff.md) | One-band uint16, int16 and float32 TIFF: supported files, scale, offset, unit, NoData |
+| [Edge Assist](edge-assist.md) | Isotherms and isolines, snapping, livewire, fitting polygons to edges, temperature statistics, edge maps |
 
 ## Labels and Datasets
 

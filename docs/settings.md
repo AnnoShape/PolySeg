@@ -54,31 +54,38 @@ Result:       Location_A_photo.jpg
 
 ### Supported Image Extensions
 
-Default: `jpg, jpeg, png, bmp`. Files in `images/` with one of these extensions are listed (case
-is ignored), and **Import Images** offers only these files. Separate entries with commas; a leading
-`.` or `*.` is removed, invalid entries are dropped and an empty field restores the defaults.
-Changing the list rescans the project. Add an extension only for formats Qt can read on your system,
-for example `tif, tiff` or `webp` with the Qt Image Formats plugins.
+Default: `jpg, jpeg, png, bmp`. Files in `images/` with one of these extensions are listed (case is
+ignored), and **Import Images** offers these files and the [raw data files](#raw-data-files).
+Separate entries with commas; a leading `.` or `*.` is removed, invalid entries are dropped and an
+empty field restores the defaults. Changing the list rescans the project. Add an extension only for
+formats Qt can read on your system, for example `webp` with the Qt Image Formats plugins.
+`tif, tiff` here lists 8-bit, palette and RGB(A) TIFF files as pictures; TIFF files with
+measurements are always handled as [numeric TIFF](numeric-tiff.md).
 
 ### Raw Data Files
 
-Data files in `images/` (first line `width height`, then the values, or an ASC export) that are
-annotated in place, without a PNG copy.
+Data files in `images/` that are annotated in place, without a PNG copy: temperature matrices (first
+line `width height`, then the values, or an ASC export) and [numeric TIFF](numeric-tiff.md) files
+(one band, uint16, int16 or float32).
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| Extensions | `txt` | Data files listed as images; an empty field turns this off |
+| Extensions | `txt, tif, tiff` | Data files listed as images; an empty field turns this off |
 | Automatic grey range | on | Black and white at the 1st and 99th percentile of each file |
 | Black at / White at | 10 / 40 | The same range for all files, when the automatic range is off |
+| Scale, Offset | 1, 0 | Numeric TIFF: pixel value = stored value * scale + offset |
+| Unit | none | Numeric TIFF: text shown after every pixel value |
+| NoData value | from the file | Numeric TIFF: stored value of pixels without data |
+| Isoline step | automatic | Numeric TIFF: distance between isolines, in the unit above |
 
 - A data file is not listed when it belongs to an image: `a.txt` next to `a.png` or
   `metadata_a_640x480.png` stays the temperature source of that image.
 - Files that cannot be read are marked red in the image list ("Cannot be read") and passed over by
-  Next, Previous and the searches. Select one in the list to see the reason. A wrong first line is
-  found when the project is scanned, wrong values when the file is opened.
+  Next, Previous and the searches. Select one in the list to see the reason. A wrong first line or
+  an unsupported TIFF is found when the project is scanned, wrong values when the file is opened.
 - The project crop is not applied to raw data files.
-- AI plugins get a PNG from `rendered/images/`, made when needed and again after the file or the
-  range changed. Training lists use the same PNGs; `rendered/labels` links to `labels/`.
+- AI plugins get a PNG from `rendered/images/`, made when needed and again after the file or these
+  settings changed. Training lists use the same PNGs; `rendered/labels` links to `labels/`.
 - In a COCO export `file_name` is the name of the data file.
 - Raw files are not listed when `images/` and `labels/` are the same folder, because a label file
   would replace its data file.

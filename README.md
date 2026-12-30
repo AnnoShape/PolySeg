@@ -1,17 +1,17 @@
 # PolySeg
 
 **Offline polygon annotation for images, including images whose pixels are measurements, such as
-temperature matrices.**
+temperature matrices and numeric TIFF.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![pipeline](https://gitlab.com/lustachowicz/PolySeg/badges/master/pipeline.svg)](https://gitlab.com/lustachowicz/PolySeg/-/pipelines?ref=master)
 [![coverage](https://gitlab.com/lustachowicz/PolySeg/badges/master/coverage.svg)](https://gitlab.com/lustachowicz/PolySeg/-/commits/master)
 
 PolySeg is a free desktop editor for instance segmentation masks, written in C++ and Qt. It opens
-ordinary PNG, JPG and BMP images, and it also reads the numbers behind an image: load a
-temperature matrix and PolySeg draws isotherms, places polygon edges on real temperature edges and
-reports statistics in °C for every polygon. Everything runs on your computer; a project is a plain
-folder of images and text files.
+ordinary PNG, JPG and BMP images, and it also reads the numbers behind an image: load a temperature
+matrix or a one-band TIFF and PolySeg draws isolines, places polygon edges on edges of the measured
+values and reports statistics in their unit for every polygon. Everything runs on your computer; a
+project is a plain folder of images and text files.
 
 ![PolySeg main window, thermal image of a cow with the animal and its hooves outlined](docs/screenshots/main-window.png)
 
@@ -27,7 +27,7 @@ folder of images and text files.
 ## Why PolySeg
 
 - **It works on the measured values, not only on the picture.** Isotherms, edge snapping and
-  statistics are computed from the temperature matrix, so they do not depend on the colour palette
+  statistics are computed from the numbers of the file, so they do not depend on the colour palette
   or on the contrast of the picture.
 - **It is offline.** No server, no account, no telemetry. PolySeg uses the network only when you ask
   the plugin wizard to download Python packages or model weights.
@@ -37,9 +37,9 @@ folder of images and text files.
   stdin/stdout, in any language and with any framework. Results of a batch run are proposals until a
   person approves them.
 
-It is meant for people who build segmentation datasets from thermal cameras, for example in medical
-thermography or industrial inspection, and for anyone who needs a local polygon annotation tool
-that can be scripted.
+It is meant for people who build segmentation datasets from measured images, for example in medical
+thermography, industrial inspection or remote sensing, and for anyone who needs a local polygon
+annotation tool that can be scripted.
 
 ## Features
 
@@ -49,10 +49,14 @@ that can be scripted.
 - Class guidelines: a description and example images per class, shown while you annotate
 - Zoom, pan, fill and outline views; [shortcuts](docs/shortcuts.md) that can be changed
 
-**Measurement images** ([thermal data](docs/thermal-data.md), [Edge Assist](docs/edge-assist.md))
+**Measurement images** ([thermal data](docs/thermal-data.md), [numeric TIFF](docs/numeric-tiff.md),
+[Edge Assist](docs/edge-assist.md))
 - Temperature matrices from TXT and ASC exports, annotated directly, imported as images with a
   palette, or used together with the camera image
-- Isotherms, snapping to temperature edges, livewire tracing, fitting existing polygons to edges
+- One-band uint16, int16 and float32 TIFF files, such as NDVI, surface temperature or 16-bit sensor
+  data, with scale, offset, unit and NoData
+- Isotherms and isolines, snapping to edges of the measured values, livewire tracing, fitting
+  existing polygons to edges
 - Minimum, maximum, mean, standard deviation and difference to the background per polygon, live in
   the status bar and as CSV
 - Edge map (Canny or Laplacian of Gaussian) as overlay and snap target, also for ordinary photos
@@ -77,8 +81,9 @@ temperature edge, and the status bar shows the temperatures inside the finished 
 
 1. **File > New Project** creates the project folder; add your classes in
    **File > Project Settings**.
-2. **File > Import Images** copies images into it. For temperature matrices use
-   **File > Import Data as Image**, or import the TXT files like images.
+2. **File > Import Images** copies images into it. Numeric TIFF and temperature TXT files are
+   imported the same way; **File > Import Data as Image** renders temperature matrices with a
+   palette instead.
 3. Click around an object and press `Enter`. `Ctrl+Click` inserts or deletes a vertex, dragging
    moves it, `1`-`9` choose the class of the next polygon.
 4. With temperature data, press `Ctrl+I` for isotherms and `Ctrl+W` for livewire: the outline then
@@ -97,8 +102,8 @@ class_id x1 y1 x2 y2 x3 y3 ...
 
 The [manual](docs/README.md) covers every feature. Frequently used pages:
 [projects](docs/projects.md), [annotation](docs/annotation.md),
-[thermal data](docs/thermal-data.md), [Edge Assist](docs/edge-assist.md),
-[AI plugins](docs/plugins.md), [settings](docs/settings.md),
+[thermal data](docs/thermal-data.md), [numeric TIFF](docs/numeric-tiff.md),
+[Edge Assist](docs/edge-assist.md), [AI plugins](docs/plugins.md), [settings](docs/settings.md),
 [troubleshooting](docs/troubleshooting.md).
 
 ## Known Limitations
@@ -107,8 +112,9 @@ The [manual](docs/README.md) covers every feature. Frequently used pages:
 - A label line holds one outline: holes are not stored, and an object in several parts becomes
   several polygons.
 - Images reviewed as "no objects" are used for training but are left out of a dataset export.
-- Thermal data is read from text files (TXT, ASC). Temperatures embedded in camera image files,
-  such as radiometric JPEG, are not read; export the matrix with the camera software first.
+- Measured values are read from text files (TXT, ASC) and one-band TIFF files. Temperatures embedded
+  in camera image files, such as radiometric JPEG, are not read; export the matrix with the camera
+  software first.
 - **Model Versions > Compare Models** is disabled: the comparison does not run detections yet.
 
 ## Contributing

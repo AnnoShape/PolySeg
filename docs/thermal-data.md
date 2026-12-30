@@ -1,8 +1,9 @@
 # Thermal Data
 
-A radiometric frame holds one temperature per pixel.
-PolySeg uses it in two places: as the image you annotate, and as the temperature field behind
-Edge Assist and temperature statistics.
+A radiometric frame holds one temperature per pixel. This page is about frames in text files; for
+measurements in TIFF files see [Numeric TIFF Images](numeric-tiff.md). PolySeg uses a frame in two
+places: as the image you annotate, and as the temperature field behind Edge Assist and temperature
+statistics.
 
 ## Supported Temperature Files
 
@@ -43,13 +44,13 @@ There are three ways to work with thermal frames today:
    is its own temperature source; no PNG is added to `images/` and the labels go to
    `labels/<name>.txt` (see [Raw Data Files](settings.md#raw-data-files)).
 
-If no matrix is found, or its size does not match the image, Edge Assist maps the grey level back
-to a temperature linearly (grey 0..255 -> 10..35 °C by default, configurable). The status bar
-shows which source is used. This fallback is used only for grey images (R = G = B in every
-sampled pixel, small JPEG noise allowed): in a colour image, such as a camera palette BMP or an
-import with a palette, brightness does not follow the temperature and would produce false edges.
-For a colour image without a matrix Edge Assist stays off (no isotherms, snapping or livewire),
-the status bar says so once per image, and temperature statistics are not available.
+If no matrix is found, or its size does not match the image, Edge Assist maps the grey level of an
+ordinary image back to a temperature linearly (grey 0..255 -> 10..35 °C by default, configurable).
+The status bar shows which source is used. This fallback is used only for grey images (R = G = B in
+every sampled pixel, small JPEG noise allowed): in a colour image, such as a camera palette BMP or
+an import with a palette, brightness does not follow the temperature and would produce false edges.
+For a colour image without a matrix Edge Assist stays off (no isotherms, snapping or livewire), the
+status bar says so once per image, and temperature statistics are not available.
 
 ## Import Data as Image
 

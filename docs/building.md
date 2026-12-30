@@ -4,7 +4,8 @@
 
 - C++17 compiler (GCC or Clang)
 - CMake 3.20 or later
-- Qt 6.8 or later (Core, Gui, Widgets, Network, Concurrent)
+- Qt 6.8 or later (Core, Gui, Widgets, Network, Concurrent) with the Qt Image Formats module, which
+  reads TIFF files
 - Git (googletest is a submodule; spdlog is downloaded by CMake at configure time, so the first
   configure needs network access unless you follow [Offline Build](#offline-build))
 
@@ -25,8 +26,15 @@ Optional: `python3-numpy` and `python3-yaml` for the tests of the example plugin
 them), `lcov` for the coverage report, `libspdlog-dev` for an offline build (see below).
 
 Qt 6.8+ is usually newer than the distribution packages. Install it with the
-[Qt Online Installer](https://www.qt.io/download) (Qt 6.8.3 LTS, Desktop gcc 64-bit) or with
-`aqtinstall`.
+[Qt Online Installer](https://www.qt.io/download) (Qt 6.8.3 LTS, Desktop gcc 64-bit, and Qt Image
+Formats under Additional Libraries) or with `aqtinstall`:
+
+```bash
+aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtimageformats -O ~/Qt
+```
+
+PolySeg builds without the Qt Image Formats module, but then it cannot open TIFF files, and the TIFF
+tests fail.
 
 ## Build
 

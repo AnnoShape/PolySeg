@@ -16,7 +16,7 @@
 ```
 MyProject/
 ├── MyProject.polyseg            # Project configuration (JSON)
-├── images/                      # Images (jpg, jpeg, png, bmp by default) and raw thermal TXT files
+├── images/                      # Images (jpg, jpeg, png, bmp by default) and raw data files (TXT, TIFF)
 ├── labels/
 │   ├── image_001.txt            # Approved labels (used for training and export)
 │   ├── image_002.meta           # Pending AI detections (review required)

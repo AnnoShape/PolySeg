@@ -9,6 +9,11 @@ The temperature source is described in [Thermal
 Data](thermal-data.md#how-temperature-data-reaches-a-project). If the project crops imported images,
 the crop offset is applied to the matrix.
 
+[Numeric TIFF](numeric-tiff.md) images use the same tools on the values of the file, never on grey
+levels mapped to temperatures. Their isolines have their own step, a [project
+setting](settings.md#raw-data-files), the status bar always shows the pixel value under the cursor,
+and the statistics are in the unit of the project.
+
 ![Isotherms over the legs and hooves of the cow](screenshots/isotherms.png)
 
 Isotherms every 2 °C over the legs and hooves of a cow (zoom 200%), with the hot hooves outlined as
@@ -60,7 +65,7 @@ precedence: while it is active (toggle or `Shift`), Snap to Edges is not applied
 
 | Parameter | Default | Stored in | Notes |
 |---|---|---|---|
-| Isotherm step | 0.5 °C | user | |
+| Isotherm step | 0.5 °C | user | not used for numeric TIFF |
 | Bold every N-th line | 4 | user | |
 | Opacity | 0.6 | user | isotherms and the Show Edges overlay |
 | Gaussian sigma | 1.0 px | project | smoothing before isotherms and gradient |
