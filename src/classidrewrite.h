@@ -7,7 +7,7 @@
 #include <QString>
 #include <QStringList>
 
-// Class ids in the label files of a project (PS-901): how many polygons and
+// Class ids in the label files of a project: how many polygons and
 // images use a class, and rewriting or deleting the polygons of a class when
 // the class is removed from the project.
 //
@@ -18,7 +18,7 @@
 //           left with no polygon line is removed (nothing waits for review).
 //           A .txt left without polygons stays as an empty file: the image
 //           remains reviewed (see labelstore.h).
-// Backups (*.txt.bak, *.txt.bak.N, PS-904) and other files are left as they are.
+// Backups (*.txt.bak, *.txt.bak.N) and other files are left as they are.
 //
 // Only the class id token at the start of a polygon line is touched; the rest
 // of the line, the line endings and lines that cannot be read (no integer class

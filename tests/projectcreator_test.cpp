@@ -80,7 +80,7 @@ TEST(ProjectCreatorTest, CreatedProjectOpensWithSameConfig)
   }
 }
 
-// Regression for PS-521: the config of the window that runs New Project
+// Regression: the config of the window that runs New Project
 // (passed as `base`) and its project on disk are not changed.
 TEST(ProjectCreatorTest, BaseConfigAndItsProjectStayUnchanged)
 {
@@ -298,7 +298,7 @@ ProjectConfig ProjectWithData(const QString& directory)
 
 }  // namespace
 
-// PS-525: a new project takes over the settings of the current one.
+// A new project takes over the settings of the current one.
 TEST(ProjectCreatorTemplateTest, KeepsSettings)
 {
   const QString dir_a = "/work/ProjectA";
@@ -409,7 +409,7 @@ TEST(ProjectCreatorTemplateTest, CurrentConfigIsNotModified)
   EXPECT_EQ(current.GetClasses()[0].example_images.size(), 1);
 }
 
-// PS-533: the checks the New Project dialog runs before it closes.
+// The checks the New Project dialog runs before it closes.
 TEST(ProjectCreatorCheckInputTest, AcceptsValidInput)
 {
   QTemporaryDir root;

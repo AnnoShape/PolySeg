@@ -33,7 +33,7 @@ class ImageNavigator
   // `is_labeled` decides per image entry (MainWindow passes LabelStore::HasLabel).
   int NextUnlabeled(const std::function<bool(const QString&)>& is_labeled) const;
   int PreviousUnlabeled(const std::function<bool(const QString&)>& is_labeled) const;
-  // Target of "Go to Image" (PS-906). `input` (surrounding whitespace ignored) is either a
+  // Target of "Go to Image". `input` (surrounding whitespace ignored) is either a
   // 1-based image number or a file name, tried in this order:
   //   1. a decimal number in [1, size]: that image;
   //   2. the exact file name;

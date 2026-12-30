@@ -102,7 +102,7 @@ build-linux:
         path: build/coverage.xml
 
 # Fresh clone without the googletest submodule: tests ON must stop with a
-# clear error, tests OFF must build the application (docs/building.md, PS-948).
+# clear error, tests OFF must build the application (docs/building.md).
 build-linux-no-tests:
   extends: .linux-qt
   variables:
@@ -144,7 +144,7 @@ build-linux-release:
       -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
     - cmake --build build-release -j"$(nproc)"
     - (cd build-release && ctest --output-on-failure)
-    # Install check (PS-949): every file docs/building.md promises.
+    # Install check: every file docs/building.md promises.
     - apt-get install -y --no-install-recommends desktop-file-utils
     - cmake --install build-release --prefix "$CI_PROJECT_DIR/stage"
     - tools/check_install.sh "$CI_PROJECT_DIR/stage"

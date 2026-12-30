@@ -36,7 +36,7 @@
 // Both files use the normalized format `class_id x1 y1 x2 y2 ...` (one polygon
 // per line, coordinates in [0, 1]); see segcore/normalized_format_serializer.h.
 //
-// Review state ("reviewed, empty", PS-002). The existence of the .txt file,
+// Review state ("reviewed, empty"). The existence of the .txt file,
 // not its content, says whether an image was reviewed:
 //   no .txt                       untouched (kUntouched): never saved, never
 //                                 approved; Next/Previous Unlabeled stop here,
@@ -58,7 +58,7 @@
 // No write ever deletes a label file; an image only returns to untouched when
 // its .txt is removed outside the editor.
 //
-// Legacy .meta names: before PS-015 the AI review derived .meta names from
+// Legacy .meta names: in old versions the AI review derived .meta names from
 // QFileInfo::baseName() ("a.b.png" -> "a.meta"). Such a file is still read,
 // approved and rejected when the new name does not exist and the legacy name
 // is unambiguous, i.e. no other image in <project>/images starts with "a.".
@@ -154,14 +154,14 @@ class LabelStore
 
   // Copies the label file of `image` to labels/<name>.txt.bak (or .txt.bak.1,
   // .txt.bak.2, ... when that exists; a backup is never overwritten). The
-  // editor calls it before it rewrites a label file that had unreadable lines
-  // (PS-904), so those lines stay recoverable. Returns the backup path, or an
+  // editor calls it before it rewrites a label file that had unreadable lines,
+  // so those lines stay recoverable. Returns the backup path, or an
   // empty string on failure with the reason in `error`.
   QString BackupLabelFile(const QString& image, QString* error = nullptr) const;
   // The path BackupLabelFile() would write now.
   QString NextBackupPath(const QString& image) const;
   // Writes `text` (e.g. the editor's version of a label file that another
-  // program changed, PS-982) to NextBackupPath() without touching the label
+  // program changed) to NextBackupPath() without touching the label
   // file. Returns the backup path, or an empty string with the reason in
   // `error`.
   QString BackupLabelText(const QString& image, const std::string& text,
@@ -215,7 +215,7 @@ class LabelStore
   // Per-class polygon and image counts read from the label files (LabelPath()).
   Statistics ComputeStatistics(const QStringList& images) const;
 
-  // Label stem collisions (PS-905). Images whose base names differ only in the
+  // Label stem collisions. Images whose base names differ only in the
   // extension ("x.png", "x.jpg") or in case ("X.PNG", "x.png", one file on a
   // case-insensitive file system) would share one label, .meta and statistics
   // file. The naming rule stays as it is (existing projects open unchanged);
@@ -239,7 +239,7 @@ class LabelStore
   static QString FindLabelStemOwner(const QString& image, const QStringList& images);
 
  private:
-  // Legacy (pre PS-015) .meta path of `image` if that file exists and belongs
+  // Legacy .meta path of `image` if that file exists and belongs
   // unambiguously to `image`; empty otherwise.
   QString LegacyMetaPath(const QString& image) const;
   QString project_directory_;

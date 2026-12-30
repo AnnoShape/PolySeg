@@ -251,7 +251,7 @@ TEST_F(DataFileImportTest, DifferentSizeSameNameCollidesOnTheTemperatureCopy)
   EXPECT_FALSE(QFileInfo::exists(Path("project/images/metadata_frame_2x2.png")));
 }
 
-// PS-905: labels/<stem>.txt is shared by images that differ only in extension or case, so a
+// labels/<stem>.txt is shared by images that differ only in extension or case, so a
 // project import refuses an image whose stem is already used by another file in images/.
 TEST_F(DataFileImportTest, LabelStemOfAnotherExtensionIsRefused)
 {
@@ -433,7 +433,7 @@ TEST_F(DataFileImportTest, EdgeAssistFindsTheCopyAfterTheProjectIsMoved)
   EXPECT_TRUE(matrix.IsValid());
 }
 
-// ESRI ASCII grid and "[Settings]" exports (PS-100): read with edgefit like edge assist does.
+// ESRI ASCII grid and "[Settings]" exports: read with edgefit like edge assist does.
 TEST(MetadataImporterTextHeaderTest, ReadsEsriGridWithNoData)
 {
   const QString path = QString(POLYSEG_TEST_DATA_DIR) + "/thermal/esri_4x3.asc";
@@ -573,7 +573,7 @@ TEST_F(DataFileImportTest, FolderPrefixSeparatesSameNamesFromDifferentFolders)
   EXPECT_EQ(found, QDir::cleanPath(Path("project/thermal/p2_frame.txt")));
 }
 
-// PS-100: the default import path config (no base path) adds no prefix, not the whole
+// The default import path config (no base path) adds no prefix, not the whole
 // absolute source folder.
 TEST_F(DataFileImportTest, DefaultFolderPrefixKeepsThePlainName)
 {
@@ -587,7 +587,7 @@ TEST_F(DataFileImportTest, DefaultFolderPrefixKeepsThePlainName)
   EXPECT_EQ(result.temperature_path, Path("project/thermal/frame.txt"));
 }
 
-// PS-100: without a base path a different file with the same name gets the whole folder path
+// Without a base path a different file with the same name gets the whole folder path
 // name instead of being skipped as "already in the project"; the same file is skipped.
 TEST_F(DataFileImportTest, DefaultFolderPrefixFallsBackToTheFolderPathForAnotherFile)
 {
@@ -658,7 +658,7 @@ TEST_F(DataFileImportTest, DefaultFolderPrefixWithoutCopiesComparesThePixels)
   EXPECT_EQ(QDir(Path("project/images")).entryList(QDir::Files).size(), 2);
 }
 
-// PS-100: an image imported before the folder prefix (plain name) is the image of that file:
+// An image imported before the folder prefix (plain name) is the image of that file:
 // it is skipped under its old name and gets its missing copy under the old name too.
 TEST_F(DataFileImportTest, LegacyUnprefixedImageIsAlreadyInTheProject)
 {

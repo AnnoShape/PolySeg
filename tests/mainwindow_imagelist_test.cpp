@@ -1,4 +1,4 @@
-// MainWindow image list dock, Go to Image and resume at the last image (PS-906).
+// MainWindow image list dock, Go to Image and resume at the last image.
 // main() lives in mainwindow_test.cpp (QSettings redirection).
 
 #include <gtest/gtest.h>

@@ -6,7 +6,7 @@
 
 class QSettings;
 
-// The image shown last in each project, so that opening the project resumes there (PS-906).
+// The image shown last in each project, so that opening the project resumes there.
 //
 // Stored in the user's settings, not in the project file: it is a per-user view state, and
 // writing the project file on every image switch would make shared projects change constantly.

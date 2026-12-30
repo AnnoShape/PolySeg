@@ -142,7 +142,7 @@ TEST(YoloSerializerTest, RoundTripStableAcrossMultipleCycles)
 }
 
 // ---------------------------------------------------------------------------
-// Pixel-edge convention and continuous coordinates (PS-007)
+// Pixel-edge convention and continuous coordinates
 // ---------------------------------------------------------------------------
 
 namespace
@@ -455,7 +455,7 @@ TEST(NormalizedBoxesTest, ZeroImageSizeGivesNoOutput)
   EXPECT_EQ(SegmentsToNormalizedFormat(segs, 100, 0), "");
 }
 
-// PS-904: every line that is not read exactly is reported with its 1-based
+// Every line that is not read exactly is reported with its 1-based
 // line number and reason; what is accepted does not change.
 TEST(YoloDeserializerTest, ReportsEachUnreadableLine)
 {

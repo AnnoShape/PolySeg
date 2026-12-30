@@ -32,7 +32,7 @@ struct Options
   std::optional<ImportPathConfig> folder_prefix;
   // A new image whose label stem (LabelStore::LabelStemKey) equals the stem of another file in
   // images_dir, e.g. metadata_t_2x2.png next to metadata_t_2x2.jpg or METADATA_T_2x2.png, is
-  // refused (PS-905): both would share labels/<stem>.txt. Off without a project.
+  // refused: both would share labels/<stem>.txt. Off without a project.
   bool refuse_label_stem_collisions = false;
 };
 

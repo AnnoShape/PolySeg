@@ -149,7 +149,7 @@ TEST_F(LabelStoreTest, PromoteAndDeleteUseMultiDotName)
   EXPECT_EQ(LabelsDirectoryEntries(), QStringList{"scan.01.txt"});
 }
 
-// .meta files written by the AI review before PS-015 used baseName().
+// .meta files written by the AI review of old versions used baseName().
 TEST_F(LabelStoreTest, LegacyMetaIsReadWhenUnambiguous)
 {
   WriteFile("images/scan.01.png", "x");
@@ -285,7 +285,7 @@ TEST_F(LabelStoreTest, WriteCreatesLabelsDirectory)
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray(kLabelText));
 }
 
-// PS-002: auto-save never deletes a label file. Emptying a reviewed image
+// Auto-save never deletes a label file. Emptying a reviewed image
 // keeps it reviewed (empty .txt) instead of making it untouched again.
 TEST_F(LabelStoreTest, AutoSaveOfEmptyTextEmptiesExistingLabelFile)
 {
@@ -313,7 +313,7 @@ TEST_F(LabelStoreTest, AutoSaveOfSegmentsWithoutPolygonsKeepsEmptyLabelFile)
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray());
 }
 
-// --- PS-002: "reviewed, empty" state ---------------------------------------
+// --- "Reviewed, empty" state ---------------------------------------
 
 TEST_F(LabelStoreTest, LabelStateDistinguishesUntouchedEmptyAndAnnotated)
 {

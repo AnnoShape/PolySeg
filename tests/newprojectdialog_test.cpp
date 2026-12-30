@@ -1,4 +1,4 @@
-// New Project dialog validation (PS-533). Runs offscreen.
+// New Project dialog validation. Runs offscreen.
 
 #include "newprojectdialog.h"
 

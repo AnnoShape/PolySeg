@@ -112,7 +112,7 @@ class MainWindow : public QMainWindow
   void OpenProjectPath(const QString& path);
   void OpenRecentProject();
   void SaveProject();
-  // File > Refresh Project (F5, PS-982): saves pending edits of the current image (a failed
+  // File > Refresh Project (F5): saves pending edits of the current image (a failed
   // save asks as on navigation, see ConfirmCurrentImageSaved), then re-reads the project file,
   // rescans the images and reloads the current image's labels from disk. The current image stays
   // shown while it exists; one removed on disk is replaced by the first image of the list.
@@ -137,7 +137,7 @@ class MainWindow : public QMainWindow
   void NextUnlabeledImage();
   void PreviousUnlabeledImage();
   // Shows the image at `index` through the normal navigation path: the polygon being drawn is
-  // finished and auto-saved first. Nothing happens when it is already shown (PS-906).
+  // finished and auto-saved first. Nothing happens when it is already shown.
   void NavigateToImage(int index);
   // Go to Image: asks for a 1-based number or a file name (see ImageNavigator::Find).
   void GoToImage();
@@ -171,8 +171,8 @@ class MainWindow : public QMainWindow
   // Takes edits from a settings dialog: saves the project file (false when there is none or
   // the write failed), keeps the current class only if it still exists, refreshes the UI.
   bool ApplyProjectConfigEdits(const ProjectConfig& config);
-  // Applies the label file changes of removed classes (SettingsDialog::PendingClassRemap,
-  // PS-901): saves the open image if needed, rewrites every label file, reloads the open
+  // Applies the label file changes of removed classes (SettingsDialog::PendingClassRemap):
+  // saves the open image if needed, rewrites every label file, reloads the open
   // image. When the open image cannot be saved no file is changed. Returns the outcome;
   // errors are also shown in the status bar.
   classids::RewriteResult ApplyClassRemap(const QMap<int, int>& mapping);
@@ -224,7 +224,7 @@ class MainWindow : public QMainWindow
   // follows the auto-save rule in labelstore.h.
   bool SaveCurrentImageLabels(LabelStore::SaveKind kind);
   // The label file of the shown image changed on disk since it was loaded or last
-  // written here (PS-982). Asks the user: Reload from Disk writes `mine` (the
+  // written here. Asks the user: Reload from Disk writes `mine` (the
   // editor's label text) to a .bak file and reloads the image once the current
   // event returns; Keep Mine copies the version on disk to a .bak file. True when
   // the caller may write `mine`; false (reason in last_save_error_) otherwise.
@@ -311,7 +311,7 @@ class MainWindow : public QMainWindow
   // Shows the current class in the guideline window when it is open. Called when the
   // class or the project config changes (not on every status bar update).
   void RefreshClassGuideline();
-  // Image list dock and Go to Image action (PS-906); called once by the constructor.
+  // Image list dock and Go to Image action; called once by the constructor.
   void SetupImageListDock();
   // After an image was shown: marks it in the image list and stores it as the project's last
   // image (see imageresume.h).
@@ -333,12 +333,12 @@ class MainWindow : public QMainWindow
     bool has_labels = false;
   };
   std::optional<PendingStatsCsv> pending_stats_csv_;
-  // Lines of the current image's label file the parser could not read exactly
-  // (PS-904). While non-zero, the status bar shows a marker and the first write
+  // Lines of the current image's label file the parser could not read exactly.
+  // While non-zero, the status bar shows a marker and the first write
   // copies the file to LabelStore::NextBackupPath() so those lines are not lost.
   int unreadable_label_lines_ = 0;
   // Label file of the shown image and project file as this window loaded or
-  // last wrote them; a write first checks that they are unchanged (PS-982).
+  // last wrote them; a write first checks that they are unchanged.
   FileStamp label_stamp_;
   FileStamp project_file_stamp_;
   // Reload from Disk was chosen; saves are refused until the image is reloaded. A refused
@@ -355,7 +355,7 @@ class MainWindow : public QMainWindow
   // Save errors stay visible longer than the usual 3 s status messages.
   static constexpr int kSaveErrorTimeoutMs = 10000;
   QStringList image_list_;
-  // Images of image_list_ that share a label file with another image (exact stem, PS-905):
+  // Images of image_list_ that share a label file with another image (exact stem):
   // read-only in the canvas, labels never saved. Filled by ScanProjectImages, which warns when the
   // (case-insensitive) groups change.
   QSet<QString> label_blocked_images_;
@@ -391,7 +391,7 @@ class MainWindow : public QMainWindow
   // Non-modal guideline window, created on first use
   ClassGuidelineWindow* guideline_window_ = nullptr;
 
-  // Image list dock (PS-906): image_list_ with cached states, refreshed after every scan and
+  // Image list dock: image_list_ with cached states, refreshed after every scan and
   // label write
   ImageListModel* image_list_model_ = nullptr;
   ImageListDock* image_list_dock_ = nullptr;

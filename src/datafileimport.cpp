@@ -451,7 +451,7 @@ FileResult Batch::ImportOne(const QString& source_path)
   const QDir images_dir(options_.images_dir);
   result.image_path =
       images_dir.filePath(ImportedImageFileName(base, image.width(), image.height()));
-  // Images imported before the folder prefix (PS-100) are named after the plain source base.
+  // Images imported before the folder prefix are named after the plain source base.
   // Such an image (not written by this batch) is this file, already in the project: it keeps
   // its name and so does its temperature copy, so no second image is created.
   const QString legacy_base = ImportedSourceBase(source_path);

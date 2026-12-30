@@ -1,4 +1,4 @@
-// Removing a class in Project Settings (PS-901): the tab counts the polygons of
+// Removing a class in Project Settings: the tab counts the polygons of
 // the class and records what happens to them; it never writes a label file.
 // Linked into classguidelines_ui_tests, which provides the QApplication.
 

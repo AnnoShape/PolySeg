@@ -30,7 +30,7 @@ import segmentation_models_pytorch  # noqa: E402  (stub)
 from detectron2 import engine  # noqa: E402  (stub)
 from torch.utils import data as torch_data  # noqa: E402  (stub)
 
-# Args the plugin wizard writes for every built-in plugin (src/pluginwizard.cpp, PS-941)
+# Args the plugin wizard writes for every built-in plugin (src/pluginwizard.cpp)
 WIZARD_DETECT_ARGS = "detect --image {image} --model {model} --conf 0.50"
 
 # Variables PolySeg substitutes besides the plugin settings (src/aipluginmanager.cpp)

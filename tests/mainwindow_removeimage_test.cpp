@@ -1,4 +1,4 @@
-// Remove Image from Project (PS-909): the image and its annotation files move
+// Remove Image from Project: the image and its annotation files move
 // to <project>/.trash/<timestamp>/, the split assignment leaves the project
 // file, and the image list and current index stay consistent.
 // main() lives in mainwindow_test.cpp (QSettings redirection).

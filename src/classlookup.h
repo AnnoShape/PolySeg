@@ -54,7 +54,7 @@ DetectionClass ResolveDetectionClass(ProjectConfig& config, const QString& name,
 int DetectionClassId(const QJsonValue& value);
 
 // "unknown class <id>": how a class id that no project class has is shown, e.g.
-// polygons left in label files by a class removed in an older version (PS-901).
+// polygons left in label files by a class removed in an older version.
 QString UnknownClassName(int class_id);
 
 // Ids among the keys of `polygon_counts` (class id -> polygon count) that no class

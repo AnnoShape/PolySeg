@@ -1,4 +1,4 @@
-// MainWindow Reject & Clear (PS-903, PS-988): Reject applies only to AI detections
+// MainWindow Reject & Clear: Reject applies only to AI detections
 // under review (.meta). Without a .meta it does nothing and the action is disabled;
 // with one it always asks, then removes the .meta and moves the review on. Runs
 // offscreen; the confirmation box is answered by a timer. main() lives in

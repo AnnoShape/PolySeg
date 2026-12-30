@@ -10,7 +10,7 @@
 class LabelStore;
 class ProjectConfig;
 
-// Removal of an image from a project (PS-909), without widgets.
+// Removal of an image from a project, without widgets.
 //
 // Nothing is deleted: the image and every file that belongs to it move to a new
 // folder <project>/.trash/<timestamp>/ that keeps the project layout

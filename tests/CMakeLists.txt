@@ -113,7 +113,7 @@ target_include_directories(labelstore_tests PRIVATE
 
 add_test(NAME labelstore_unit_tests COMMAND labelstore_tests)
 
-# Class id usage and rewriting in label files (PS-901); part of the labelstore library.
+# Class id usage and rewriting in label files; part of the labelstore library.
 add_executable(classidrewrite_tests
     classidrewrite_test.cpp
 )
@@ -396,7 +396,7 @@ set_tests_properties(mainwindow_unit_tests PROPERTIES
 )
 
 # Class guideline widgets (settings tab, guideline window) and class removal in the
-# settings tab (PS-901). Needs a QApplication; runs offscreen.
+# settings tab. Needs a QApplication; runs offscreen.
 add_executable(classguidelines_ui_tests
     classguidelines_ui_test.cpp
     projectsettingstab_removeclass_test.cpp
@@ -422,7 +422,7 @@ set_tests_properties(classguidelines_ui_unit_tests PROPERTIES
     TIMEOUT 60
 )
 
-# New Project dialog validation (PS-533). Needs a QApplication; runs offscreen.
+# New Project dialog validation. Needs a QApplication; runs offscreen.
 add_executable(newprojectdialog_tests
     newprojectdialog_test.cpp
 )
@@ -448,7 +448,7 @@ set_tests_properties(newprojectdialog_unit_tests PROPERTIES
     TIMEOUT 60
 )
 
-# Example plugins (examples/plugins/*.py, PS-946): argument parsing, label masks, train data,
+# Example plugins (examples/plugins/*.py): argument parsing, label masks, train data,
 # error replies and serve mode, with torch, OpenCV etc. replaced by tests/plugins/stubs.
 # Needs python3 with numpy and pyyaml only. Without them the test is still
 # registered and reported by ctest as Skipped, naming what is missing;
@@ -497,7 +497,7 @@ else()
     )
 endif()
 
-# Relative links in the Markdown documentation point to existing files (PS-950).
+# Relative links in the Markdown documentation point to existing files.
 # Needs only a Python 3 interpreter; without one the tests are missing and
 # configure prints a warning.
 find_package(Python3 COMPONENTS Interpreter QUIET)

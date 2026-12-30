@@ -1,4 +1,4 @@
-// MainWindow keeps annotations that could not be saved (PS-902): a failed auto-save is retried
+// MainWindow keeps annotations that could not be saved: a failed auto-save is retried
 // before the image is replaced or the window closes, and the user decides (Retry / Discard /
 // Cancel) when it fails again. Closing saves the polygon being drawn, and an image that cannot
 // be read leaves the shown image current. Saves are made to fail by replacing the labels folder
@@ -367,7 +367,7 @@ TEST_F(MainWindowUnsavedTest, ExtensionChangeToUnreadableImageSaysSo)
   EXPECT_EQ(window_->statusBar()->currentMessage(), "Image kept: d.jpg could not be read");
 }
 
-// PS-909 + PS-902: unsaved edits of an image moved to the trash belong to that image. They are
+// Unsaved edits of an image moved to the trash belong to that image. They are
 // not retried or asked about afterwards, and nothing writes labels/<removed>.txt again.
 TEST_F(MainWindowUnsavedTest, RemovedImageDropsItsUnsavedEdits)
 {

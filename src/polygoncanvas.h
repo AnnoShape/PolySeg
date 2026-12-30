@@ -55,7 +55,7 @@ class PolygonCanvas : public QLabel
   // failure (the previous file is kept); `error` receives the reason.
   bool ExportAnnotations(const QString& filename, int class_id = 0, QString* error = nullptr);
   void LoadAnnotations(const QString& filepath, const QVector<QColor>& class_colors);
-  // Removes every polygon; does nothing on a read-only canvas (PS-905).
+  // Removes every polygon; does nothing on a read-only canvas.
   void ClearAllPolygons();
   // Deletes all polygons as one undoable step (Undo restores them) and emits PolygonsChanged.
   void DeleteAllPolygons();
@@ -83,7 +83,7 @@ class PolygonCanvas : public QLabel
   // class_id.
   bool SetSelectedPolygonClass(int class_id);
 
-  // Read-only view (PS-905: an image whose labels cannot be saved). Pan, zoom and copy still
+  // Read-only view (an image whose labels cannot be saved). Pan, zoom and copy still
   // work; clicks, editing keys, undo/redo, paste, fitting and plugin polygons change nothing.
   void SetReadOnly(bool read_only);
   bool IsReadOnly() const { return read_only_; }

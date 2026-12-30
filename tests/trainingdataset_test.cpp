@@ -1,4 +1,4 @@
-// data.yaml written for training plugins (PS-944): quoting of class names and
+// data.yaml written for training plugins: quoting of class names and
 // class ids with gaps.
 
 #include <gtest/gtest.h>

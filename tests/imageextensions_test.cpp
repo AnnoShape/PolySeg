@@ -1,5 +1,5 @@
 // Image extension list of a project (Import/Export Settings) and the image
-// scan that uses it (PS-500).
+// scan that uses it.
 
 #include <gtest/gtest.h>
 

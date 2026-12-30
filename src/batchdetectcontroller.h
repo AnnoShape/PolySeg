@@ -22,7 +22,7 @@ struct BatchDetectSummary
   // Non-empty: stopped before the end (not approved, invalid start, start failed, failures).
   QString stop_reason;
   // File names of images the caller never passed to Start() because they share
-  // their label file (PS-905); filled in by the caller, not counted in `total`.
+  // their label file; filled in by the caller, not counted in `total`.
   QStringList shared_label_images;
 };
 

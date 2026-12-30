@@ -1,4 +1,4 @@
-// MainWindow and files changed by other programs (PS-982): a label file or a
+// MainWindow and files changed by other programs: a label file or a
 // project file rewritten on disk after PolySeg loaded it is never overwritten
 // silently; the user reloads or keeps their version, and the other version is
 // kept in a .bak file. Runs offscreen; message boxes are answered by a timer.

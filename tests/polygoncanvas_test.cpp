@@ -141,7 +141,7 @@ TEST_F(PolygonCanvasTest, MouseReleaseInDrawingModeCallsAddPoint)
   QTest::mouseClick(canvas_, Qt::LeftButton, Qt::NoModifier, QPoint(10, 20));
 }
 
-// PS-905: an image whose labels cannot be saved is shown read-only
+// An image whose labels cannot be saved is shown read-only
 TEST_F(PolygonCanvasTest, ReadOnlyCanvasIgnoresEdits)
 {
   canvas_->SetAnnotationSet(&mock_);
@@ -710,7 +710,7 @@ TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
   EXPECT_TRUE(readout.last().at(0).toString().startsWith("(7, 8)"));
 }
 
-// Status bar line for the polygon under the cursor or the selected one (PS-523).
+// Status bar line for the polygon under the cursor or the selected one.
 class PolygonCanvasPolygonTemperatureTest : public testing::Test
 {
  protected:
@@ -1494,7 +1494,7 @@ TEST_F(PolygonCanvasScrollTest, MiddleDragPans)
 }
 
 // ---------------------------------------------------------------------------
-// Continuous image coordinates (PS-007)
+// Continuous image coordinates
 // ---------------------------------------------------------------------------
 
 TEST_F(PolygonCanvasTest, ClickAtZoomAboveOneGivesSubPixelPosition)
@@ -1959,7 +1959,7 @@ TEST_F(PolygonCanvasPanTest, CtrlShiftPressDuringMiddlePanDoesNotMoveVertex)
 }
 
 // ---------------------------------------------------------------------------
-// Sub-pixel drawing, editing and edge assist paths (PS-007)
+// Sub-pixel drawing, editing and edge assist paths
 // ---------------------------------------------------------------------------
 
 namespace
@@ -2334,7 +2334,7 @@ TEST(PolygonCanvasEdgeAssistTest, FitRightAfterImageLoadWaitsForField)
 }
 
 // ---------------------------------------------------------------------------
-// Interactions on a real annotation set: drawing, selection, editing, display modes (PS-028)
+// Interactions on a real annotation set: drawing, selection, editing, display modes
 // ---------------------------------------------------------------------------
 
 namespace
