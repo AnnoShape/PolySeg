@@ -1,0 +1,52 @@
+# Annotating Images
+
+## Manual Annotation
+
+1. Create or open a project and add images.
+2. Select a class (`Tab`, `Shift+Tab`, `1`-`9`). Classes are edited in **File > Project Settings**.
+3. Click to add vertices around the object; press `Enter` (or right click) to finish the polygon.
+4. Adjust: drag vertices, `Ctrl+Click` to insert or delete, `Del` to delete the selected polygon.
+5. Move between images with `Left`/`Right`, `Home`/`End`, or `Ctrl+L` / `Ctrl+Shift+L` for the
+   next/previous image without a label file.
+
+Labels are saved automatically after each change; `Ctrl+S` saves explicitly.
+
+To fix the class of a drawn polygon, click it to select it, then press `Ctrl+1`-`Ctrl+9` to move it
+to that class (which also becomes the class for drawing), or `Shift+C` (**Edit > Change Class of
+Selected**) to move it to the current class. Plain `1`-`9` and `Tab` only choose the class of the
+next polygon, also while a polygon is selected. The change is one undo step and is auto-saved.
+
+The **Images** panel (View > Images) lists the project's images with a color marker per state
+(gray untouched, orange AI detections to review, blue reviewed with no objects, green annotated)
+and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an image by number
+or file name. A project reopens at the image shown last.
+
+### Editing and View Tools
+
+- **Vertices**: drag to move, `Ctrl+Click` to insert or delete, `Ctrl+Shift+Click` to move the
+  nearest vertex to the cursor.
+- **Undo/redo** (50 steps) and copy/paste of polygons between images.
+- **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
+  outlines only, current class only.
+- **Class guidelines**: a description and example images per class, shown with `F2` while you
+  annotate; they are edited in the [Project tab](settings.md#project-tab).
+
+All keys are listed in [Keyboard Shortcuts](shortcuts.md).
+
+## Thermal Annotation
+
+1. Make the temperature files available as described in [Thermal Data](thermal-data.md).
+2. Turn on isotherms (`Ctrl+I`) to see the temperature structure and read the temperature under
+   the cursor in the status bar.
+3. Draw with snapping (`Ctrl+G`) or livewire (`Ctrl+W`) so vertices land on thermal edges, or draw
+   roughly and use **Fit Selected Polygon to Edges** (`Ctrl+Shift+F`).
+4. Open **Edge Assist > Temperature Statistics** to check the result per polygon.
+
+## AI-Assisted Annotation
+
+**Single image:**
+1. Configure a plugin (**AI Tools > Plugin Wizard** or **File > Project Settings > AI / Model**).
+2. Run detection on the current image (`Ctrl+D`).
+3. Review and edit the proposed polygons; they are saved like manual ones.
+
+**Many images:** see [Batch Detection and Review](review.md).

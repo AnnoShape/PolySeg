@@ -1,4 +1,4 @@
-# README Screenshots
+# Documentation Screenshots
 
 The images in `docs/screenshots/` are rendered by the real application from a public-domain
 thermal photo of a cow (see [data/SOURCE.md](data/SOURCE.md)), so they contain no personal data

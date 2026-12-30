@@ -158,7 +158,7 @@
                <string>Empty: no serve mode (one process per image)</string>
               </property>
               <property name="toolTip">
-               <string>Arguments that start the plugin once in serve mode (see README "Serve mode"), e.g. serve --model {model}</string>
+               <string>Arguments that start the plugin once in serve mode (see docs/plugins.md, "Serve Mode"), e.g. serve --model {model}</string>
               </property>
              </widget>
             </item>

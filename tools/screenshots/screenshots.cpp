@@ -1,4 +1,4 @@
-// Renders the README screenshots (docs/screenshots/) from the cow thermogram.
+// Renders the documentation screenshots (docs/screenshots/) from the cow thermogram.
 //
 //   PolySeg_screenshots <data dir> <output dir>
 //

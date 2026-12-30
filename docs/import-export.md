@@ -1,0 +1,68 @@
+# Label Import and Dataset Export
+
+## Label Import
+
+**File > Import Labels** adds the labels of an existing dataset to images that are already in the
+project (add them first with **File > Import Images**). Images are not copied and splits are not
+imported.
+
+| Source | What to choose | What is read |
+|--------|----------------|--------------|
+| COCO JSON | The annotation file | Polygons; RLE masks (compressed or not) are traced along the pixel edges and simplified (0.75 px) |
+| YOLO Segmentation | The label folder (with subfolders), then `data.yaml` or `classes.txt` | Polygon lines; without a class file the classes are named `class_<id>` |
+| LabelMe | One or more JSON files | Polygons and rectangles |
+
+- **Images** are matched by file name without its folder (upper and lower case are treated as equal
+  when there is no exact match), then by the name without extension. A name that fits several
+  project images is reported as not found.
+- **Classes**: a dialog maps each dataset class to a project class, a new class or "do not import".
+  Classes with the same name are matched automatically. New classes are saved in the project before
+  any label file is written.
+- **Existing labels** are left unchanged unless you choose to replace them; the old file is then
+  copied to `labels/<name>.txt.bak`.
+- **Imported labels count as reviewed.** An image without annotations in the dataset gets an empty
+  label file ("reviewed, no objects"). An image whose annotations could not be imported gets none.
+- An object in several parts becomes one polygon per part, and holes are filled, because a label
+  line holds one outline. Boxes, crowd regions and other LabelMe shapes are left out.
+- The summary counts what was imported and left out; **Show Details** lists the images and reasons.
+
+## Dataset Export
+
+**File > Export Dataset** finishes the polygon being drawn, saves the open image if needed, asks for
+an output directory and exports every image that has a label file, in the format chosen in
+Import/Export Settings. Images are not copied, and the project's `labels/` are not modified.
+
+| Format | Output | Content |
+|--------|--------|---------|
+| Segmentation (normalized) | `<out>/labels/<image>.txt` | `class_id x1 y1 x2 y2 ...` with the chosen precision |
+| Bounding Box (normalized) | `<out>/labels/<image>.txt` | `class_id x_center y_center width height` (YOLO detection) |
+| COCO JSON (pixels) | `<out>/instances.json` or `<out>/instances_<split>.json` | COCO instance segmentation |
+
+Rules:
+- The project directory is refused as output, as is an output whose `labels/` is a symbolic link or
+  resolves to the project's `labels/`, and a directory that holds a `*.polyseg` file.
+- If the output holds files of a previous export (`labels/*.txt`, `instances.json`,
+  `instances_*.json`), PolySeg asks before deleting exactly those files.
+- Vertices are clamped to the image. Polygons with fewer than 3 vertices are skipped; the Bounding
+  Box and COCO formats also skip polygons with zero area or a zero-size box. The number of skipped
+  polygons is shown.
+- Labeled images that cannot be exported are listed with a reason: unreadable image size, empty or
+  unreadable label file, unreadable label lines, no exportable polygon, a label file shared with
+  another image, and for COCO with splits a missing or unknown split.
+- Images without a label file are not exported. When nothing can be exported, no file is written.
+- With the default precision (6), the segmentation export of labels written by PolySeg is identical
+  to the files in `labels/`.
+
+**COCO JSON details:**
+- `images`: `id`, `file_name` (relative to `images/`), `width`, `height`. Ids are 1-based
+  positions in the image list: unique within one export, not stable across exports.
+- `annotations`: one per polygon, `segmentation` `[[x1, y1, ...]]` and `bbox`
+  `[x, y, width, height]` in pixels, `area` (shoelace area; too small for self-intersecting
+  polygons), `iscrowd: 0`, `category_id` = class id.
+- Pixel values are rounded to the resolution of the 6-decimal label file
+  (`6 - ceil(log10(size))` decimals, for example 3 for a 640 px wide image), written without
+  trailing zeros; `bbox` and `area` use the rounded vertices.
+- `categories`: the project classes; ids found in labels but missing from the project are added as
+  `class_<id>`. `category_id` may be 0; remap if your pipeline treats 0 as background.
+- With splits enabled, one file per split (`instances_train.json`, ...); image ids stay unique
+  across the files. Images without an assignment get the split the project would assign them.

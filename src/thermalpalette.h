@@ -15,7 +15,7 @@
 // the check whether an image is greyscale (Edge Assist uses grey levels as temperatures only
 // for grey images).
 //
-// Palettes are JSON files, one palette per file (README, "Thermal palettes"):
+// Palettes are JSON files, one palette per file (docs/thermal-data.md):
 //   {
 //     "name": "Body",
 //     "mode": "absolute",                       // or "relative"

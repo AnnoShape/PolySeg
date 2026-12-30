@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that "cmake --install" put every file users and packagers rely on
-# into the given prefix (README, "Installing").
+# into the given prefix (docs/building.md).
 #   tools/check_install.sh <install prefix>
 set -euo pipefail
 
@@ -18,6 +18,8 @@ expected=(
   share/doc/PolySeg/LICENSE
   share/doc/PolySeg/NOTICE
   share/doc/PolySeg/THIRD-PARTY-LICENSES.md
+  share/doc/PolySeg/README.md
+  share/doc/PolySeg/docs/README.md
   share/doc/PolySeg/licenses/spdlog-LICENSE.txt
   share/doc/PolySeg/licenses/fmt-LICENSE.txt
   share/PolySeg/examples/plugins/detectron2_plugin.py

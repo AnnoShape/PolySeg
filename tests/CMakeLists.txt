@@ -502,11 +502,12 @@ endif()
 # configure prints a warning.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    file(GLOB doc_pages RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/docs/*.md)
     add_test(NAME markdown_links
         COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/check_markdown_links.py
             ${CMAKE_SOURCE_DIR}
             README.md DEVELOPMENT.md THIRD-PARTY-LICENSES.md plugins/README.md
-            tools/screenshots/README.md
+            tools/screenshots/README.md ${doc_pages}
     )
     # The checker must report the one dead link in the fixture.
     add_test(NAME markdown_links_detect_dead

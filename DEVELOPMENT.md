@@ -94,8 +94,8 @@ Install cppcheck extension and configure in `.vscode/settings.json`:
 
 ## Build Instructions
 
-System packages (Ubuntu/Debian, as in the CI job) and Qt 6.8+: see README.md, "Building from
-Source". The unit tests need the googletest submodule.
+System packages (Ubuntu/Debian, as in the CI job) and Qt 6.8+: see
+[Building from Source](docs/building.md). The unit tests need the googletest submodule.
 
 ```bash
 # Fetch the googletest submodule (or clone with --recursive)
@@ -159,7 +159,7 @@ request and on release tags `v*`:
 | `build-linux-release` | Release build (`-O2`, `NDEBUG`) with all tests; `cmake --install` into a staging prefix checked by `tools/check_install.sh` |
 | `build-linux-no-tests` | Clone without the googletest submodule: clear configure error with tests on, application builds with `-DPOLYSEG_BUILD_TESTS=OFF` |
 | `format-check` | `tools/check_format.sh`: clang-format on the C/C++ lines changed since the merge request base (or the merge base with `master`); skipped when no C/C++ file changed |
-| `release-appimage` | Tags `v*` only, after the jobs above: Release build on Ubuntu 22.04, `tools/build_appimage.sh`, `--version` smoke test of the AppImage; the AppImage and its SHA-256 are kept as job artifacts (README, [Cutting a release](README.md#cutting-a-release)) |
+| `release-appimage` | Tags `v*` only, after the jobs above: Release build on Ubuntu 22.04, `tools/build_appimage.sh`, `--version` smoke test of the AppImage; the AppImage and its SHA-256 are kept as job artifacts (see [Cutting a Release](#cutting-a-release)) |
 
 ### Coverage ratchet
 
@@ -183,6 +183,25 @@ Raising the threshold: the merge request that raises coverage also raises the ma
 (the margin absorbs small differences between compilers and lcov versions), and updates the
 baseline comment. A new library gets its own line in the same way. Lowering a value needs a
 justification in the merge request description.
+
+## Cutting a Release
+
+The version has a single source, `project(PolySeg VERSION X.Y.Z)` in `CMakeLists.txt`; the About
+dialog and `PolySeg --version` read it from the generated `polyseg_version.h` (builds from a git
+checkout append the short commit hash).
+
+1. Bump `VERSION` in `CMakeLists.txt` (semantic versioning) in a merge request and merge it.
+2. Tag the merge commit on `master` with the same version and push the tag:
+
+   ```bash
+   git checkout master && git pull
+   git tag -a vX.Y.Z -m "PolySeg X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+3. The tag pipeline runs all test jobs and then `release-appimage`, which fails when the tag does
+   not match the CMake version. Its artifacts (`PolySeg-X.Y.Z-x86_64.AppImage` and `.sha256`)
+   never expire; link them from the release notes.
 
 ## Commit Message Format
 

@@ -13,7 +13,7 @@ workflow:
       when: never
     # master, and branch pushes without an MR yet.
     - if: $CI_COMMIT_BRANCH
-    # Release tags (README, "Cutting a release").
+    # Release tags (DEVELOPMENT.md, "Cutting a Release").
     - if: $CI_COMMIT_TAG =~ /^v/
 
 variables:
@@ -102,7 +102,7 @@ build-linux:
         path: build/coverage.xml
 
 # Fresh clone without the googletest submodule: tests ON must stop with a
-# clear error, tests OFF must build the application (README, PS-948).
+# clear error, tests OFF must build the application (docs/building.md, PS-948).
 build-linux-no-tests:
   extends: .linux-qt
   variables:
@@ -128,8 +128,8 @@ build-linux-no-tests:
     - cmake --build build-no-tests --target PolySeg -j"$(nproc)"
     - test -x build-no-tests/PolySeg
 
-# Release build (-O2, NDEBUG) with the unit tests, as README tells users to
-# build; catches optimisation-only warnings and code that relies on asserts.
+# Release build (-O2, NDEBUG) with the unit tests, as docs/building.md tells
+# users to build; catches optimisation-only warnings and code that relies on asserts.
 build-linux-release:
   extends: .linux-qt
   cache:
@@ -144,7 +144,7 @@ build-linux-release:
       -DCMAKE_PREFIX_PATH="$QT_DIR/$QT_VERSION/gcc_64"
     - cmake --build build-release -j"$(nproc)"
     - (cd build-release && ctest --output-on-failure)
-    # Install check (PS-949): every file README promises under the prefix.
+    # Install check (PS-949): every file docs/building.md promises.
     - apt-get install -y --no-install-recommends desktop-file-utils
     - cmake --install build-release --prefix "$CI_PROJECT_DIR/stage"
     - tools/check_install.sh "$CI_PROJECT_DIR/stage"
@@ -211,7 +211,7 @@ format-check:
 
 # Release AppImage, on tags v* only, after every test job has passed.
 # Built on the oldest supported Ubuntu LTS (22.04, glibc 2.35): an AppImage
-# runs on the glibc it was built with and newer (README, "Installing").
+# runs on the glibc it was built with and newer (docs/installation.md).
 # Qt is bundled as shared libraries with its license texts (LGPL-3.0).
 release-appimage:
   image: ubuntu:22.04

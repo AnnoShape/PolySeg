@@ -1,4 +1,4 @@
-// Fake serve-mode plugin (protocol v1, see README "Serve mode") for the
+// Fake serve-mode plugin (protocol v1, see docs/plugins.md) for the
 // QProcessPluginServeSession tests. Built by CMake, so the tests need no
 // Python or other interpreter.
 //
