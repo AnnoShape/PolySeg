@@ -29,6 +29,8 @@ variables:
 
 # aqtinstall into /opt/venv and Qt $QT_VERSION into $QT_DIR unless the cache
 # already has it (the Qt binaries do not depend on the Ubuntu release).
+# The TIFF plugin is in the separate module qtimageformats; a cache from
+# before it was needed does not have it, so the check looks for the plugin.
 # Shared by .linux-qt and release-appimage.
 .install-qt:
   script:
@@ -37,16 +39,17 @@ variables:
     # download.qt.io redirects to a geo-selected mirror, and some mirrors
     # serve corrupted archives (checksum errors). Try fixed mirrors in order.
     - |
-      if [ ! -d "$QT_DIR/$QT_VERSION/gcc_64" ]; then
+      tiff_plugin="$QT_DIR/$QT_VERSION/gcc_64/plugins/imageformats/libqtiff.so"
+      if [ ! -f "$tiff_plugin" ]; then
         for base in $QT_MIRRORS; do
           echo "Installing Qt $QT_VERSION from $base"
           if /opt/venv/bin/aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 \
-               --outputdir "$QT_DIR" --base "$base"; then
+               -m qtimageformats --outputdir "$QT_DIR" --base "$base"; then
             break
           fi
           rm -rf "$QT_DIR"
         done
-        test -d "$QT_DIR/$QT_VERSION/gcc_64"
+        test -f "$tiff_plugin"
       fi
 
 # Ubuntu image with the system packages and Qt (cached in .qt/).

@@ -10,6 +10,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <cmath>
 
 #include "atomicfile.h"
 #include "imageextensions.h"
@@ -62,6 +63,9 @@ int NormalizeTimeoutS(const QJsonValue& value, int default_s)
   return static_cast<int>(std::min(seconds, static_cast<double>(PluginConfig::kMaxTimeoutS)));
 }
 
+// Longest unit of pixel values: it is part of status bar and table texts.
+constexpr int kMaxUnitLength = 32;
+
 // Keys written by ToJson() (also those written only when set) per object. A
 // loaded key that is not listed is kept as unknown and written back unchanged,
 // so a key listed here that a later save omits is really removed.
@@ -82,7 +86,9 @@ const QMap<QString, QStringList> kSectionKeys = {
     {"statistics", {"total_images", "labeled_images", "total_polygons"}},
     {"crop_config", {"enabled", "x", "y", "width", "height"}},
     {"import_path_config", {"base_path", "skip_folders"}},
-    {"raw_data", {"extensions", "auto_range", "range_min", "range_max"}},
+    {"raw_data",
+     {"extensions", "auto_range", "range_min", "range_max", "scale", "offset", "unit", "nodata",
+      "isoline_step"}},
     {"export_options", {"format", "precision"}},
     {"split_config",
      {"enabled", "target_train_ratio", "target_val_ratio", "target_test_ratio", "hash_salt"}},
@@ -467,14 +473,37 @@ void ProjectConfig::SetRawDataConfig(const RawDataConfig& config)
     raw_data_config_.range_min = RawDataConfig().range_min;
     raw_data_config_.range_max = RawDataConfig().range_max;
   }
+  // A scale of 0 would erase the data
+  if (!std::isfinite(config.scale) || config.scale == 0.0)
+    raw_data_config_.scale = RawDataConfig().scale;
+  if (!std::isfinite(config.offset))
+    raw_data_config_.offset = RawDataConfig().offset;
+  if (config.nodata.has_value() && !std::isfinite(*config.nodata))
+    raw_data_config_.nodata.reset();  // NaN is always NoData
+  if (!std::isfinite(config.isoline_step) || config.isoline_step < 0.0)
+    raw_data_config_.isoline_step = RawDataConfig().isoline_step;
+  raw_data_config_.unit = config.unit.simplified().left(kMaxUnitLength);
 }
 
 QJsonObject RawDataConfig::ToJson() const
 {
-  return {{"extensions", QJsonArray::fromStringList(extensions)},
-          {"auto_range", auto_range},
-          {"range_min", range_min},
-          {"range_max", range_max}};
+  QJsonObject json{{"extensions", QJsonArray::fromStringList(extensions)},
+                   {"auto_range", auto_range},
+                   {"range_min", range_min},
+                   {"range_max", range_max}};
+  // Only what is set, so projects without numeric TIFF files keep their content
+  const RawDataConfig defaults;
+  if (scale != defaults.scale)
+    json["scale"] = scale;
+  if (offset != defaults.offset)
+    json["offset"] = offset;
+  if (!unit.isEmpty())
+    json["unit"] = unit;
+  if (nodata.has_value())
+    json["nodata"] = *nodata;
+  if (isoline_step != defaults.isoline_step)
+    json["isoline_step"] = isoline_step;
+  return json;
 }
 
 RawDataConfig RawDataConfig::FromJson(const QJsonObject& json)
@@ -489,6 +518,12 @@ RawDataConfig RawDataConfig::FromJson(const QJsonObject& json)
   config.auto_range = json["auto_range"].toBool(config.auto_range);
   config.range_min = json["range_min"].toDouble(config.range_min);
   config.range_max = json["range_max"].toDouble(config.range_max);
+  config.scale = json["scale"].toDouble(config.scale);
+  config.offset = json["offset"].toDouble(config.offset);
+  config.unit = json["unit"].toString();
+  if (json["nodata"].isDouble())
+    config.nodata = json["nodata"].toDouble();
+  config.isoline_step = json["isoline_step"].toDouble(config.isoline_step);
   return config;
 }
 

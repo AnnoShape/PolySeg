@@ -97,4 +97,10 @@ linuxdeploy-x86_64.AppImage \
   --plugin qt \
   --output appimage
 
+# TIFF images need the plugin of the Qt Image Formats module.
+if [ ! -f "$appdir/usr/plugins/imageformats/libqtiff.so" ]; then
+  echo "libqtiff.so is not in the AppImage: install the Qt module qtimageformats" >&2
+  exit 1
+fi
+
 ls -l "$output_dir/PolySeg-$version-x86_64.AppImage"

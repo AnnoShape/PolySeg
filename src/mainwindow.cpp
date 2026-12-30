@@ -648,6 +648,9 @@ void MainWindow::AddImageFiles(const QStringList& files)
   {
     QFileInfo file_info(source_path);
     QString filename = file_info.fileName();
+    // Raw data files are copied as they are: a crop would turn the numbers of a TIFF into grey
+    const bool crop_file = project_config_.IsCropEnabled() &&
+                           !rawdata::IsRawFile(source_path, project_config_.GetRawDataConfig());
 
     // Folder-prefix naming from ImportPathConfig (shared with Import Data as Image)
     const ImportPathConfig& import_paths = project_config_.GetImportPathConfig();
@@ -681,8 +684,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
         }
         if (!content)
         {
-          content = AddedImageContent(source_path, project_config_.IsCropEnabled(),
-                                      project_config_.GetCropConfig());
+          content = AddedImageContent(source_path, crop_file, project_config_.GetCropConfig());
         }
         if (FileHasContent(path, *content))
         {
@@ -722,7 +724,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
     {
       // Apply crop if enabled. An image the crop does not fit is not added: kept uncropped,
       // its temperatures would still be shifted by the crop offset (LoadImageAtIndex).
-      if (project_config_.IsCropEnabled())
+      if (crop_file)
       {
         QImage image(dest_path);
         if (!image.isNull())
