@@ -10,17 +10,19 @@
 
 class QAbstractScrollArea;
 
-#include <optional>
-#include <vector>
-
-#include "edgeassist.h"
-#include "edgefieldbuilder.h"
-#include "edgedetector.h"
-#include "viewtransform.h"
 #include <imgproc/frame.h>
 #include <segcore/artifact.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/types.h>
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "edgeassist.h"
+#include "edgedetector.h"
+#include "edgefieldbuilder.h"
+#include "viewtransform.h"
 
 class PolygonCanvas : public QLabel
 {
@@ -125,6 +127,8 @@ class PolygonCanvas : public QLabel
   void SetLiveWireEnabled(bool enabled);
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
+  // Numbers of the next image given to LoadArtifact (numeric TIFF); that call takes them.
+  void SetPixelValues(std::shared_ptr<const PixelValues> values);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
   // Previewed livewire path from the last vertex to the cursor (the next click)
   const QVector<QPointF>& LiveWirePreview() const { return livewire_preview_; }
@@ -158,7 +162,8 @@ class PolygonCanvas : public QLabel
   void PolygonsChanged();
   void CurrentClassChanged(int class_id);
   void EdgeAssistMessage(const QString& message);
-  // Temperature under the cursor while isotherms are shown; empty when there is none.
+  // Temperature under the cursor while isotherms are shown; empty when there is none. The value
+  // of a numeric TIFF is always shown.
   void CursorTemperatureChanged(const QString& text);
   // Temperature statistics of the polygon under the cursor, else of the selected one; empty
   // without such a polygon or without a temperature file.
@@ -333,6 +338,7 @@ class PolygonCanvas : public QLabel
   bool field_report_pending_ = false;  // report the source when the field build finishes
   bool colour_image_warned_ = false;   // the "colour image without temperatures" message was shown
   std::optional<QPoint> temperature_crop_offset_;
+  std::shared_ptr<const PixelValues> next_pixel_values_;  // see SetPixelValues
   bool isotherms_visible_ = false;
   // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change
   QPoint readout_pixel_{-1, -1};

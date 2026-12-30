@@ -21,6 +21,9 @@ class EdgeDetector
     int algorithm = EdgeAssistSettings::kEdgeCanny;
     edgefit::CannyParams canny;
     bool use_temperature = true;  // Canny on the temperatures when they are given
+    // The matrix holds the numbers the image was rendered from (numeric TIFF): both algorithms
+    // use it, whatever use_temperature says, never the 8-bit image
+    bool pixel_values = false;
 
     static Params FromSettings(const EdgeAssistSettings& settings);
     bool operator==(const Params& other) const;
@@ -42,8 +45,9 @@ class EdgeDetector
 
   // Laplacian of Gaussian (the detector before PS-101).
   static Result Detect(const QImage& image);
-  // temperatures: optional matrix of the image size; Canny uses it with use_temperature,
-  // otherwise (and for a matrix of another size) the grey levels of the image.
+  // temperatures: optional matrix of the image size; Canny uses it with use_temperature, both
+  // algorithms with pixel_values, otherwise (and for a matrix of another size) the grey levels
+  // of the image. NaN = missing: no edge there and none at its border.
   static Result Detect(const QImage& image, const Params& params,
                        const std::vector<float>* temperatures = nullptr);
   static QPoint SnapToEdge(const QPoint& img_pos, const Result& edges, int radius = 15);

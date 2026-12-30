@@ -70,13 +70,15 @@ TEST_F(ImageRemovalTest, RelatedFilesListsImageLabelFilesAndStatsCsv)
   WriteFile("labels/b.01.meta", "x");
   WriteFile("labels/b.01.stats.csv", "x");
   WriteFile("labels/b.01.temperature_stats.csv", "x");
+  WriteFile("labels/b.01.value_stats.csv", "x");
   WriteFile("labels/b.02.stats.csv", "x");  // another image
 
   const QString p = project_ + "/";
-  EXPECT_EQ(imageremoval::RelatedFiles(labels_, "b.01.png"),
-            (QStringList{p + "images/b.01.png", p + "labels/b.01.txt", p + "labels/b.01.txt.bak",
-                         p + "labels/b.01.meta", p + "labels/b.01.stats.csv",
-                         p + "labels/b.01.temperature_stats.csv"}));
+  EXPECT_EQ(
+      imageremoval::RelatedFiles(labels_, "b.01.png"),
+      (QStringList{p + "images/b.01.png", p + "labels/b.01.txt", p + "labels/b.01.txt.bak",
+                   p + "labels/b.01.meta", p + "labels/b.01.stats.csv",
+                   p + "labels/b.01.temperature_stats.csv", p + "labels/b.01.value_stats.csv"}));
   EXPECT_EQ(imageremoval::RelatedFiles(labels_, "missing.png"), QStringList());
 }
 

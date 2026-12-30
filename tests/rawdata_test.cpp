@@ -8,9 +8,13 @@
 #include <QImageReader>
 #include <QTemporaryDir>
 
+#include <cmath>
+#include <limits>
+
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "edgeassist.h"
+#include "tifffixture.h"
 
 // Raw data files as project images (PS-981), without widgets.
 
@@ -228,4 +232,303 @@ TEST_F(RawDataTest, ConfigRoundTrip)
   ASSERT_TRUE(loaded.LoadFromFile(file));
   EXPECT_TRUE(loaded.GetRawDataConfig().extensions.isEmpty());
   EXPECT_LT(loaded.GetRawDataConfig().range_min, loaded.GetRawDataConfig().range_max);
+}
+
+// Numeric TIFF files, listed through either extension list.
+TEST_F(RawDataTest, ListsNumericTiffFiles)
+{
+  const QByteArray numeric = tifffixture::Tiff(std::vector<quint16>{1, 2, 3, 4}, 2, 2);
+  Write("images/n.tif", numeric);
+  Write("images/N2.TIFF", numeric);
+  Write("images/grey8.tif", tifffixture::Tiff(std::vector<quint8>{1, 2, 3, 4}, 2, 2));
+  Write("images/wide.tif", tifffixture::Tiff(std::vector<double>(4), 2, 2));
+  WriteImage("b.png");
+  Write("images/b.tif", numeric);
+
+  // TIFF is in neither list
+  RawDataConfig txt_only;
+  txt_only.extensions = QStringList{"txt"};
+  config_.SetRawDataConfig(txt_only);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"b.png"}));
+
+  // Default raw data extensions: measurements only; b.tif belongs to b.png like a data file does
+  config_.SetRawDataConfig(raw_);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_),
+            (QStringList{"N2.TIFF", "b.png", "n.tif", "wide.tif"}));
+
+  // Both lists: ordinary TIFF files are listed too, each file once
+  config_.SetImageExtensions({"png", "tif"});
+  EXPECT_EQ(rawdata::ListImages(Project(), config_),
+            (QStringList{"N2.TIFF", "b.png", "grey8.tif", "n.tif", "wide.tif"}));
+
+  // Image extension only: every TIFF file, as before
+  config_.SetRawDataConfig(txt_only);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_),
+            (QStringList{"b.png", "b.tif", "grey8.tif", "n.tif", "wide.tif"}));
+
+  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("n.tif"), raw_));
+  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("n.tif"), txt_only));
+  EXPECT_FALSE(rawdata::IsRawFile(ImagePath("grey8.tif"), raw_));
+  EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("n.tif"), raw_).isEmpty());
+  EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("grey8.tif"), raw_).isEmpty());
+  EXPECT_FALSE(rawdata::HeaderProblem(ImagePath("wide.tif"), raw_).isEmpty());
+}
+
+TEST_F(RawDataTest, NumericTiffIsShownInItsOwnRange)
+{
+  // A narrow range far from 0: the automatic range covers it, whatever the type
+  const auto check = [this](const QByteArray& bytes, const char* type)
+  {
+    Write("images/a.tif", bytes);
+    const QImage image = rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_);
+    ASSERT_EQ(image.size(), QSize(3, 1)) << type << error_.toStdString();
+    EXPECT_EQ(image.format(), QImage::Format_Grayscale8) << type;
+    EXPECT_EQ(qGray(image.pixel(0, 0)), 0) << type;
+    EXPECT_NEAR(qGray(image.pixel(1, 0)), 127, 1) << type;
+    EXPECT_EQ(qGray(image.pixel(2, 0)), 255) << type;
+    EXPECT_EQ(rawdata::ImageSize(ImagePath("a.tif"), raw_), QSize(3, 1));
+  };
+  check(tifffixture::Tiff(std::vector<quint16>{40000, 40100, 40200}, 3, 1), "uint16");
+  check(tifffixture::Tiff(std::vector<qint16>{-300, -200, -100}, 3, 1), "int16");
+  check(tifffixture::Tiff(std::vector<float>{-0.5f, 0.0f, 0.5f}, 3, 1), "float32");
+
+  // The manual range is the same for every file
+  raw_.auto_range = false;
+  raw_.range_min = 0.0;
+  raw_.range_max = 1000.0;
+  Write("images/a.tif", tifffixture::Tiff(std::vector<quint16>{0, 500, 2000}, 3, 1));
+  const QImage image = rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_);
+  EXPECT_EQ(qGray(image.pixel(0, 0)), 0);
+  EXPECT_NEAR(qGray(image.pixel(1, 0)), 127, 1);
+  EXPECT_EQ(qGray(image.pixel(2, 0)), 255);
+}
+
+// One bright pixel in 400: both percentiles are 0, the full range still shows it.
+TEST_F(RawDataTest, SparseSignalStaysVisible)
+{
+  std::vector<quint16> values(400, 0);
+  values[37] = 900;
+  Write("images/a.tif", tifffixture::Tiff(values, 20, 20));
+  const QImage image = rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_);
+  ASSERT_FALSE(image.isNull());
+  EXPECT_EQ(qGray(image.pixel(17, 1)), 255);
+  EXPECT_EQ(qGray(image.pixel(0, 0)), 0);
+
+  Write("images/a.tif", tifffixture::Tiff(std::vector<quint16>(4, 7), 2, 2));
+  std::shared_ptr<const PixelValues> pixels;
+  EXPECT_FALSE(rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels).isNull());
+  EXPECT_EQ(pixels->isoline_step, 1.0);  // constant image: any step will do
+}
+
+TEST_F(RawDataTest, NoDataIsMarkedAndLeftOutOfTheRange)
+{
+  constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
+  constexpr float kInf = std::numeric_limits<float>::infinity();
+  std::shared_ptr<const PixelValues> pixels;
+  // `missing` pixels are NoData, 1 and 3 are the ends of the range
+  const auto check = [&](const QByteArray& bytes, const std::vector<int>& missing)
+  {
+    Write("images/a.tif", bytes);
+    const QImage image = rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels);
+    ASSERT_FALSE(image.isNull()) << error_.toStdString();
+    for (int x = 0; x < image.width(); ++x)
+    {
+      const bool is_missing = std::count(missing.begin(), missing.end(), x) > 0;
+      EXPECT_EQ(image.pixel(x, 0) == rawdata::kNoDataColor, is_missing) << x;
+      EXPECT_EQ(std::isnan(pixels->At(x, 0)), is_missing) << x;
+    }
+    EXPECT_EQ(image.pixel(0, 0), qRgb(0, 0, 0));
+    EXPECT_EQ(image.pixel(1, 0), qRgb(255, 255, 255));
+  };
+  check(tifffixture::Tiff(std::vector<float>{1, 3, kNan, kInf, -kInf}, 5, 1), {2, 3, 4});
+  check(tifffixture::Tiff(std::vector<float>{1, 3, -9999, 2}, 4, 1, "-9999"), {2});
+  // The tag is text: its double lies just below the lowest float
+  check(tifffixture::Tiff(std::vector<float>{1, 3, std::numeric_limits<float>::lowest()}, 3, 1,
+                          "-3.4028235e+38"),
+        {2});
+  check(tifffixture::Tiff(std::vector<float>{0.5f, 3, 0.1f}, 3, 1, "0.1"), {2});
+  check(tifffixture::Tiff(std::vector<quint16>{75, 15713, 0}, 3, 1, "0"), {2});
+  check(tifffixture::Tiff(std::vector<qint16>{-5, 5, -32768}, 3, 1, "-32768"), {2});
+
+  // The value of the project replaces the one of the file, for a wrong or missing tag
+  raw_.nodata = 9.0;
+  check(tifffixture::Tiff(std::vector<quint16>{0, 5, 9}, 3, 1), {2});
+  check(tifffixture::Tiff(std::vector<quint16>{0, 5, 9}, 3, 1, "0"), {2});
+
+  Write("images/a.tif", tifffixture::Tiff(std::vector<quint16>{9, 9}, 2, 1));
+  EXPECT_TRUE(rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels).isNull());
+  EXPECT_TRUE(error_.contains("NoData")) << error_.toStdString();
+  EXPECT_EQ(pixels, nullptr);
+}
+
+TEST_F(RawDataTest, ScaleOffsetAndUnit)
+{
+  Write("images/a.tif", tifffixture::Tiff(std::vector<quint16>{43460, 52253, 0}, 3, 1, "0"));
+  std::shared_ptr<const PixelValues> pixels;
+  ASSERT_FALSE(rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels).isNull());
+  EXPECT_EQ(pixels->At(0, 0), 43460.0f);  // unscaled by default
+  EXPECT_EQ(pixels->UnitSuffix(), "");
+  EXPECT_EQ(pixels->isoline_step, 1000.0);  // about ten steps over 8793
+
+  // Landsat ST_B10
+  raw_.scale = 0.00341802;
+  raw_.offset = 149.0;
+  raw_.unit = "K";
+  ASSERT_FALSE(rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels).isNull());
+  EXPECT_NEAR(pixels->At(0, 0), 297.547, 1e-3);
+  EXPECT_NEAR(pixels->At(1, 0), 327.602, 1e-3);
+  EXPECT_TRUE(std::isnan(pixels->At(2, 0)));  // NoData is a stored value, not 149 K
+  EXPECT_EQ(pixels->UnitSuffix(), " K");
+  EXPECT_EQ(pixels->isoline_step, 5.0);
+  EXPECT_TRUE(pixels->Contains(2, 0));
+  EXPECT_FALSE(pixels->Contains(3, 0));
+
+  // The manual range is in kelvin too
+  raw_.auto_range = false;
+  raw_.range_min = 297.547;
+  raw_.range_max = 357.657;
+  raw_.isoline_step = 0.25;
+  const QImage image = rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels);
+  EXPECT_NEAR(qRed(image.pixel(1, 0)), 127, 1);
+  EXPECT_EQ(pixels->isoline_step, 0.25);
+
+  raw_.scale = 1e38;  // out of the float range
+  raw_.auto_range = true;
+  EXPECT_TRUE(rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels).isNull());
+}
+
+TEST_F(RawDataTest, UnreadableTiffFilesAreReported)
+{
+  const QByteArray whole = tifffixture::Tiff(std::vector<float>(100, 1.0f), 10, 10);
+  Write("images/cut.tif", whole.left(200));
+  Write("images/wide.tif", tifffixture::Tiff(std::vector<double>(4), 2, 2));
+  Write("images/junk.tif", "not a TIFF file at all");
+  tifffixture::Options options;
+  options.width = 2;
+  options.height = 1;
+  options.samples = 4;
+  Write("images/bands4.tif", tifffixture::Tiff(std::vector<float>(8), options));
+  std::shared_ptr<const PixelValues> pixels;
+  for (const char* name : {"cut.tif", "wide.tif", "junk.tif", "bands4.tif", "missing.tif"})
+  {
+    error_.clear();
+    EXPECT_TRUE(rawdata::LoadImage(ImagePath(name), raw_, &error_, &pixels).isNull()) << name;
+    EXPECT_FALSE(error_.isEmpty()) << name;
+    EXPECT_TRUE(rawdata::PluginImagePath(Project(), ImagePath(name), raw_, &error_).isEmpty() ||
+                !rawdata::IsRawFile(ImagePath(name), raw_))
+        << name;
+  }
+  EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("cut.tif"), raw_).contains("truncated"));
+  EXPECT_FALSE(rawdata::ImageSize(ImagePath("cut.tif"), raw_).isValid());
+  rawdata::LoadImage(ImagePath("bands4.tif"), raw_, &error_);
+  EXPECT_TRUE(error_.contains("4 bands of 32-bit floating point")) << error_.toStdString();
+}
+
+// 8-bit and RGB(A) TIFF files go through QImageReader exactly as other pictures.
+TEST_F(RawDataTest, OrdinaryTiffIsUnchanged)
+{
+  raw_.scale = 2.0;
+  raw_.nodata = 10.0;
+  tifffixture::Options options;
+  options.width = 2;
+  options.height = 2;
+  const std::vector<quint8> grey = {10, 20, 30, 40};
+  Write("images/grey.tif", tifffixture::Tiff(grey, options));
+  options.photometric = 2;
+  options.samples = 3;
+  Write("images/rgb.tif",
+        tifffixture::Tiff(std::vector<quint8>{255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 9, 9}, options));
+  Write("images/rgb16.tif",
+        tifffixture::Tiff(std::vector<quint16>{65535, 0, 0, 0, 65535, 0, 0, 0, 65535, 9, 9, 9},
+                          options));
+  options.samples = 4;
+  options.extra_sample = 2;
+  Write("images/rgba.tif", tifffixture::Tiff(std::vector<quint8>(16, 128), options));
+  for (const char* name : {"grey.tif", "rgb.tif", "rgb16.tif", "rgba.tif"})
+  {
+    const QString path = ImagePath(name);
+    std::shared_ptr<const PixelValues> pixels;
+    const QImage image = rawdata::LoadImage(path, raw_, &error_, &pixels);
+    ASSERT_FALSE(image.isNull()) << name << error_.toStdString();
+    EXPECT_EQ(image, QImageReader(path).read()) << name;
+    EXPECT_EQ(pixels, nullptr) << name;
+    EXPECT_EQ(rawdata::ImageSize(path, raw_), QSize(2, 2)) << name;
+    EXPECT_EQ(rawdata::PluginImagePath(Project(), path, raw_, &error_), path) << name;
+  }
+  EXPECT_EQ(qGray(rawdata::LoadImage(ImagePath("grey.tif"), raw_, &error_).pixel(1, 0)), 20);
+  EXPECT_EQ(rawdata::LoadImage(ImagePath("rgb.tif"), raw_, &error_).pixel(1, 0), qRgb(0, 255, 0));
+}
+
+TEST_F(RawDataTest, PluginsGetARenderedPngOfANumericTiff)
+{
+  Write("images/a.tif", tifffixture::Tiff(std::vector<quint16>{100, 200, 300}, 3, 1));
+  const auto rendered = [this]()
+  { return rawdata::PluginImagePath(Project(), ImagePath("a.tif"), raw_, &error_); };
+  const QString path = rendered();
+  ASSERT_EQ(path, rawdata::RenderedDirectory(Project()) + "/a.png") << error_.toStdString();
+  EXPECT_EQ(QImage(path).size(), QSize(3, 1));
+  EXPECT_EQ(qGray(QImage(path).pixel(2, 0)), 255);
+  EXPECT_EQ(QDir(Project() + "/images").entryList(QDir::Files), (QStringList{"a.tif"}));
+
+  raw_.nodata = 300.0;  // rendered again with the new setting
+  EXPECT_EQ(QImage(rendered()).pixel(2, 0), rawdata::kNoDataColor);
+  raw_.nodata.reset();
+  raw_.auto_range = false;
+  raw_.range_min = 0.0;
+  raw_.range_max = 600.0;
+  EXPECT_NEAR(qGray(QImage(rendered()).pixel(2, 0)), 127, 1);
+  raw_.scale = 2.0;
+  EXPECT_EQ(qGray(QImage(rendered()).pixel(2, 0)), 255);
+}
+
+TEST_F(RawDataTest, NumericTiffConfigRoundTrip)
+{
+  const QString file = dir_.filePath("p.polyseg");
+  // A project saved before the numeric fields existed gets no new keys
+  raw_.range_min = 5.0;
+  config_.SetRawDataConfig(raw_);
+  ASSERT_TRUE(config_.SaveToFile(file));
+  const auto saved = [&file]()
+  {
+    QFile project(file);
+    EXPECT_TRUE(project.open(QIODevice::ReadOnly));
+    return project.readAll();
+  };
+  for (const char* key : {"\"scale\"", "\"offset\"", "\"unit\"", "\"nodata\"", "\"isoline_step\""})
+    EXPECT_FALSE(saved().contains(key)) << key;
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(file));
+  EXPECT_EQ(loaded.GetRawDataConfig(), config_.GetRawDataConfig());
+
+  raw_.scale = 0.00341802;
+  raw_.offset = -149.5;
+  raw_.unit = "  mW / m2 ";
+  raw_.nodata = -3.4028234663852886e+38;
+  raw_.isoline_step = 0.125;
+  config_.SetRawDataConfig(raw_);
+  EXPECT_EQ(config_.GetRawDataConfig().unit, "mW / m2");
+  ASSERT_TRUE(config_.SaveToFile(file));
+  ASSERT_TRUE(loaded.LoadFromFile(file));
+  EXPECT_EQ(loaded.GetRawDataConfig(), config_.GetRawDataConfig());
+  EXPECT_EQ(loaded.GetRawDataConfig().nodata, -3.4028234663852886e+38);
+  EXPECT_NE(loaded.GetRawDataConfig(), RawDataConfig());
+
+  // Cleared again: the key is removed, not kept as an unknown one
+  loaded.SetRawDataConfig(RawDataConfig());
+  ASSERT_TRUE(loaded.SaveToFile(file));
+  EXPECT_FALSE(saved().contains("raw_data"));
+
+  // Hand-edited nonsense falls back to the defaults
+  raw_.scale = 0.0;
+  raw_.offset = std::numeric_limits<double>::infinity();
+  raw_.nodata = std::numeric_limits<double>::quiet_NaN();
+  raw_.isoline_step = -1.0;
+  raw_.unit = QString(500, 'x');
+  config_.SetRawDataConfig(raw_);
+  const RawDataConfig& fixed = config_.GetRawDataConfig();
+  EXPECT_EQ(fixed.scale, 1.0);
+  EXPECT_EQ(fixed.offset, 0.0);
+  EXPECT_FALSE(fixed.nodata.has_value());
+  EXPECT_EQ(fixed.isoline_step, 0.0);
+  EXPECT_EQ(fixed.unit.size(), 32);
 }

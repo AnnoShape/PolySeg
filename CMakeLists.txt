@@ -145,6 +145,7 @@ set(POLYSEG_SOURCES
     src/metadataimporter.cpp
     src/thermalpalette.cpp
     src/datafileimport.cpp
+    src/numerictiff.cpp
     src/rawdata.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
@@ -218,6 +219,8 @@ set(POLYSEG_HEADERS
     src/metadataimporter.h
     src/thermalpalette.h
     src/datafileimport.h
+    src/numerictiff.h
+    src/pixelvalues.h
     src/rawdata.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h

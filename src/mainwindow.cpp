@@ -300,13 +300,18 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   auto* polygon_temperature_label = new QLabel(this);
   polygon_temperature_label->setObjectName("polygon_temperature_label");
   polygon_temperature_label->setToolTip(
-      "Temperatures of the polygon under the cursor, or of the selected polygon.\n"
-      "delta-T: mean of the polygon minus mean of its background ring (Edge Assist Settings).");
+      "Temperatures or pixel values of the polygon under the cursor, or of the selected polygon.\n"
+      "delta-T, delta: mean of the polygon minus mean of its background ring (Edge Assist "
+      "Settings).");
+  // The unit of pixel values is text from the project file
+  polygon_temperature_label->setTextFormat(Qt::PlainText);
   statusBar()->addPermanentWidget(polygon_temperature_label);
   connect(ui->label, &PolygonCanvas::PolygonTemperatureChanged, polygon_temperature_label,
           &QLabel::setText);
   // Cursor temperature goes to a permanent label, so it never overwrites status messages
   cursor_temperature_label_ = new QLabel(this);
+  cursor_temperature_label_->setObjectName("cursor_temperature_label");
+  cursor_temperature_label_->setTextFormat(Qt::PlainText);
   statusBar()->addPermanentWidget(cursor_temperature_label_);
   connect(ui->label, &PolygonCanvas::CursorTemperatureChanged, cursor_temperature_label_,
           &QLabel::setText);
@@ -648,6 +653,9 @@ void MainWindow::AddImageFiles(const QStringList& files)
   {
     QFileInfo file_info(source_path);
     QString filename = file_info.fileName();
+    // Raw data files are copied as they are: a crop would turn the numbers of a TIFF into grey
+    const bool crop_file = project_config_.IsCropEnabled() &&
+                           !rawdata::IsRawFile(source_path, project_config_.GetRawDataConfig());
 
     // Folder-prefix naming from ImportPathConfig (shared with Import Data as Image)
     const ImportPathConfig& import_paths = project_config_.GetImportPathConfig();
@@ -681,8 +689,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
         }
         if (!content)
         {
-          content = AddedImageContent(source_path, project_config_.IsCropEnabled(),
-                                      project_config_.GetCropConfig());
+          content = AddedImageContent(source_path, crop_file, project_config_.GetCropConfig());
         }
         if (FileHasContent(path, *content))
         {
@@ -722,7 +729,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
     {
       // Apply crop if enabled. An image the crop does not fit is not added: kept uncropped,
       // its temperatures would still be shifted by the crop offset (LoadImageAtIndex).
-      if (project_config_.IsCropEnabled())
+      if (crop_file)
       {
         QImage image(dest_path);
         if (!image.isNull())
@@ -1397,7 +1404,8 @@ void MainWindow::LoadImageAtIndex(int index)
   QString imagePath = project_directory_ + "/images/" + image_list_[index];
   const RawDataConfig& raw_data = project_config_.GetRawDataConfig();
   QString load_error;
-  const QImage qimg = rawdata::LoadImage(imagePath, raw_data, &load_error);
+  std::shared_ptr<const PixelValues> pixel_values;
+  const QImage qimg = rawdata::LoadImage(imagePath, raw_data, &load_error, &pixel_values);
   if (qimg.isNull())
   {
     unreadable_images_.insert(image_list_[index]);
@@ -1451,6 +1459,7 @@ void MainWindow::LoadImageAtIndex(int index)
   current_artifact_id_ = project_core_.AddArtifact(std::move(artifact));
   project_core_.SetCurrentArtifact(current_artifact_id_);
 
+  ui->label->SetPixelValues(std::move(pixel_values));
   ui->label->LoadArtifact(*project_core_.GetArtifact(current_artifact_id_));
   ui->label->SetAnnotationSet(&project_core_.GetAnnotations(current_artifact_id_));
 
@@ -2898,9 +2907,12 @@ void MainWindow::ShowTemperatureStatistics()
 {
   PolygonCanvas* canvas = ui->label;
   EdgeAssist& assist = canvas->GetEdgeAssist();
+  const PixelValues* pixel_values = assist.ImagePixelValues();
+  const QString title =
+      pixel_values != nullptr ? "Pixel Value Statistics" : "Temperature Statistics";
   if (!assist.HasImage() || canvas->GetAnnotationSet() == nullptr)
   {
-    QMessageBox::information(this, "Temperature Statistics", "Load an image first.");
+    QMessageBox::information(this, title, "Load an image first.");
     return;
   }
   QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -2910,7 +2922,7 @@ void MainWindow::ShowTemperatureStatistics()
   if (!computed.has_value())
   {
     const QString reason = assist.FallbackReason();
-    QMessageBox::warning(this, "Temperature Statistics",
+    QMessageBox::warning(this, title,
                          "The statistics could not be computed: no temperature data matching "
                          "the image" +
                              (reason.isEmpty() ? QString(" (see the log).") : ":\n" + reason));
@@ -2919,13 +2931,15 @@ void MainWindow::ShowTemperatureStatistics()
   const auto& rows = *computed;
   if (rows.empty())
   {
-    QMessageBox::information(this, "Temperature Statistics",
+    QMessageBox::information(this, title,
                              "No polygons (with at least 3 points) in the current image.");
     return;
   }
 
   TemperatureStatsView view;
   view.real_temperatures = assist.Source() == EdgeAssist::TemperatureSource::kFile;
+  if (pixel_values != nullptr)
+    view.pixel_value_unit = pixel_values->unit;
   view.source = assist.FieldSourceDescription();
   view.fallback_reason = assist.FallbackReason();
   view.ring = assist.StatsRingDescription();
@@ -2935,7 +2949,8 @@ void MainWindow::ShowTemperatureStatistics()
   // Next to the label file in a project, next to the image otherwise; never the
   // auto-save export's own file, which that export may delete
   view.csv_path = EdgeAssist::ManualStatsCsvPath(
-      project_directory_.isEmpty() ? current_image_path_ : Labels().LabelPath(current_image_path_));
+      project_directory_.isEmpty() ? current_image_path_ : Labels().LabelPath(current_image_path_),
+      pixel_values != nullptr);
   TemperatureStatsDialog dialog(rows, view, this);
   dialog.exec();
 }

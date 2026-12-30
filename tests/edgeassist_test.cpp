@@ -11,6 +11,8 @@
 
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <memory>
 
 namespace
 {
@@ -764,3 +766,110 @@ TEST_F(EdgeAssistIsothermTest, FitPolygonMovesEdgeToStep)
 }
 
 }  // namespace
+
+namespace
+{
+
+// 40 x 30 values: 100.5 left of kBoundaryX, 300.25 from it on, one NoData pixel at (3, 4).
+std::shared_ptr<PixelValues> StepValues()
+{
+  auto values = std::make_shared<PixelValues>();
+  values->width = kWidth;
+  values->height = kHeight;
+  values->unit = "mm";
+  values->isoline_step = 50.0;
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x)
+      values->values.push_back(x < kBoundaryX ? 100.5f : 300.25f);
+  values->values[static_cast<size_t>(4) * kWidth + 3] = std::numeric_limits<float>::quiet_NaN();
+  return values;
+}
+
+}  // namespace
+
+// The 8-bit image and a temperature file next to it say something else: only the values count.
+TEST(EdgeAssistPixelValuesTest, ValuesAreTheOnlySource)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ASSERT_TRUE(WriteTemperature(dir.filePath("a.txt"), kWidth, kHeight, PositionTemperature));
+  EdgeAssist assist;
+  EdgeAssistSettings settings;
+  settings.scale_with_image = false;  // the image is small: keep the snap radius of 4 px
+  assist.SetSettings(settings);
+  assist.SetImage(MakeGray(kWidth, kHeight, PositionGray), dir.filePath("a.tif"), std::nullopt,
+                  StepValues());
+  ASSERT_NE(assist.ImagePixelValues(), nullptr);
+  // The value under the cursor needs no edge field
+  EXPECT_EQ(assist.TemperatureAt(QPointF(0.5, 0.5)), 100.5f);
+  EXPECT_EQ(assist.TemperatureAt(QPointF(39.9, 29.9)), 300.25f);
+  EXPECT_FALSE(assist.TemperatureAt(QPointF(3.5, 4.5)).has_value());  // NoData
+  for (const QPointF& outside :
+       {QPointF(-0.1, 5), QPointF(5, -3), QPointF(40, 5), QPointF(5, 1e12)})
+    EXPECT_FALSE(assist.TemperatureAt(outside).has_value());
+
+  EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kFile);
+  EXPECT_EQ(assist.TemperatureFilePath(), dir.filePath("a.tif"));
+  EXPECT_EQ(assist.FieldSourceDescription(), "pixel values: a.tif");
+  ASSERT_NE(assist.FileTemperatures(), nullptr);
+  EXPECT_EQ((*assist.FileTemperatures())[1], 100.5f);
+
+  // Snapping finds the step of the values
+  ASSERT_TRUE(assist.EnsureField());
+  const QPointF snapped = assist.Snap(QPointF(17.5, 15.5), QPointF(1.0, 0.0));
+  EXPECT_NEAR(snapped.x(), kBoundaryX, 1.0);
+
+  // The next image has no values
+  assist.SetImage(MakeGray(kWidth, kHeight, PositionGray), dir.filePath("b.png"));
+  EXPECT_EQ(assist.ImagePixelValues(), nullptr);
+}
+
+TEST(EdgeAssistPixelValuesTest, IsolinesUseTheStepOfTheValues)
+{
+  EdgeAssist assist;
+  EdgeAssistSettings settings;
+  settings.isotherm_step = 0.5;
+  assist.SetSettings(settings);
+  const QImage image = MakeGray(kWidth, kHeight, PositionGray);
+  assist.SetImage(image, "/p/a.tif", std::nullopt, StepValues());
+  EXPECT_EQ(assist.IsolineStep(), 50.0);
+  EXPECT_FALSE(assist.IsothermOverlay(1.0f).isNull());
+  EXPECT_TRUE(assist.TakeIsothermWarning().isEmpty());
+
+  auto fine = StepValues();
+  fine->isoline_step = 0.0001;  // far too many levels per cell
+  assist.SetImage(image, "/p/a.tif", std::nullopt, fine);
+  assist.IsothermOverlay(1.0f);
+  EXPECT_TRUE(assist.TakeIsothermWarning().contains("isoline step"));
+  assist.SetImage(image, "/p/a.png");
+  EXPECT_EQ(assist.IsolineStep(), 0.5);
+}
+
+TEST(EdgeAssistPixelValuesTest, StatisticsLeaveNoDataOutAndNameTheUnit)
+{
+  EdgeAssist assist;
+  assist.SetImage(MakeGray(kWidth, kHeight, PositionGray), "/p/a.tif", std::nullopt, StepValues());
+  segcore::Segment segment;
+  segment.id = 7;
+  segment.points = {{2, 3}, {6, 3}, {6, 7}, {2, 7}};
+  const auto rows = assist.PolygonStats({segment});
+  ASSERT_TRUE(rows.has_value());
+  ASSERT_EQ(rows->size(), 1u);
+  EXPECT_EQ(rows->front().stats.covered_pixels, 16);
+  EXPECT_EQ(rows->front().stats.inside.count, 15);
+  EXPECT_EQ(rows->front().stats.inside.min, 100.5f);
+  EXPECT_EQ(rows->front().stats.inside.max, 100.5f);
+  const QString csv = assist.StatsCsv(*rows);
+  EXPECT_TRUE(csv.contains("value_mean")) << csv.toStdString();
+  EXPECT_FALSE(csv.contains("t_mean"));
+  EXPECT_TRUE(csv.trimmed().endsWith(",mm"));
+  EXPECT_EQ(EdgeAssist::ManualStatsCsvPath("/p/labels/a.txt", true), "/p/labels/a.value_stats.csv");
+}
+
+TEST(EdgeAssistPixelValuesTest, ValuesOfAnotherSizeAreIgnored)
+{
+  EdgeAssist assist;
+  assist.SetImage(MakeGray(10, 10, PositionGray), "/p/a.tif", std::nullopt, StepValues());
+  EXPECT_EQ(assist.ImagePixelValues(), nullptr);
+  EXPECT_EQ(assist.Source(), EdgeAssist::TemperatureSource::kGreyLevels);
+}

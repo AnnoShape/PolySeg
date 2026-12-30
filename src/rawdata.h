@@ -6,18 +6,29 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
+#include "pixelvalues.h"
 #include "projectconfig.h"
 
-// Raw data files (thermal TXT frames, RawDataConfig) used as project images without a PNG copy
-// in images/ (PS-981). They are rendered in memory with MetadataImporter; the label stem is the
-// stem of the data file. No widgets.
+// Raw data files (thermal TXT frames and numeric TIFF files, RawDataConfig) used as project
+// images without a PNG copy in images/ (PS-981). They are rendered in memory with
+// MetadataImporter; the label stem is the stem of the data file. No widgets.
+//
+// A TIFF file is a raw file when its pixels are measurements (numerictiff.h), whichever list
+// has its extension: the project's image extensions or the raw data extensions. Other TIFF
+// files stay ordinary images.
 //
 // Every function also accepts raster images, so callers need not tell the two apart.
 namespace rawdata
 {
 
-// True when the suffix of `file` is one of `config.extensions`, ignoring case.
-bool IsRawFile(const QString& file, const RawDataConfig& config);
+// Colour of the NoData pixels in a rendered numeric TIFF; every valid pixel is grey.
+constexpr QRgb kNoDataColor = 0xffb02030;
+
+// True when the suffix of `path` is one of `config.extensions`, ignoring case. For a TIFF file
+// the header decides instead of the extension; it is read on every call.
+bool IsRawFile(const QString& path, const RawDataConfig& config);
 
 // Files of <project>/images shown as project images, sorted by name: raster images, and raw
 // data files that are not the temperature source of one of them. "a.txt" next to "a.png" or
@@ -25,13 +36,15 @@ bool IsRawFile(const QString& file, const RawDataConfig& config);
 // when images/ and labels/ are the same directory: its label file would replace it.
 QStringList ListImages(const QString& project_directory, const ProjectConfig& config);
 
-// Why the raw file cannot be shown, from its first line only (cheap, for every file of a
-// scan); empty when the header is fine and for raster images. The values are checked by
+// Why the raw file cannot be shown, from its first line or TIFF header only (cheap, for every
+// file of a scan); empty when the header is fine and for raster images. The values are checked by
 // LoadImage().
 QString HeaderProblem(const QString& path, const RawDataConfig& config);
 
-// The image to annotate; null with `error` set when the file cannot be read.
-QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error);
+// The image to annotate; null with `error` set when the file cannot be read. `values` receives
+// the numbers of a numeric TIFF, and null for every other file.
+QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error,
+                 std::shared_ptr<const PixelValues>* values = nullptr);
 
 // Size of LoadImage() without rendering; invalid when unknown.
 QSize ImageSize(const QString& path, const RawDataConfig& config);

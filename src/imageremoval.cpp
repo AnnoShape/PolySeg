@@ -52,7 +52,8 @@ QStringList RelatedFiles(const LabelStore& labels, const QString& image_file)
 
   const QString label_path = labels.LabelPath(image_file);
   for (const QString& csv_path :
-       {EdgeAssist::StatsCsvPathForLabel(label_path), EdgeAssist::ManualStatsCsvPath(label_path)})
+       {EdgeAssist::StatsCsvPathForLabel(label_path), EdgeAssist::ManualStatsCsvPath(label_path),
+        EdgeAssist::ManualStatsCsvPath(label_path, true)})
   {
     if (QFile::exists(csv_path))
       files.append(QDir::cleanPath(csv_path));

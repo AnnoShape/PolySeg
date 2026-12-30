@@ -503,3 +503,24 @@ TEST(TemperatureStatsCsvTest, DecimalPointIgnoresGlobalLocale)
   ASSERT_EQ(lines.size(), 2u);
   EXPECT_NE(lines[1].find(",36.600,36.600,36.600,0.000,"), std::string::npos) << lines[1];
 }
+
+TEST(TemperatureStatsCsvTest, PixelValuesHaveNeutralColumnsAndAUnit)
+{
+  TemperatureStatsRow row;
+  row.class_name = "field";
+  row.stats.covered_pixels = 11;
+  row.stats.inside = {10, 0.00012f, 15713.0f, 0.5f, 0.25f};
+  row.stats.ring = {20, 0.0f, 1.0f, 0.25f, 0.1f};
+  auto context = Context();
+  context.image = "a.tif";
+  context.pixel_value_unit = "W/m2, sr";
+  const auto lines = Lines(FormatTemperatureStatsCsv({row}, context));
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_EQ(lines[0],
+            "image,polygon_index,class_id,class_name,covered_pixels,valid_pixels,value_min,"
+            "value_max,value_mean,value_std,ring_pixels,ring_mean,delta,value_source,ring_gap_px,"
+            "ring_width_px,unit");
+  EXPECT_EQ(lines[1],
+            "a.tif,0,0,field,11,10,0.00012,15713,0.5,0.25,20,0.25,0.25,file,2,5,"
+            "\"W/m2, sr\"");
+}

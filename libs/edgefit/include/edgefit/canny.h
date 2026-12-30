@@ -42,6 +42,8 @@ constexpr float kAutoLowRatio = 0.4f;
 // magnitudes (sharp step between two pixels, flat-topped ramp) the first pixel along the
 // gradient is kept. Returns an all-zero map for a uniform image and an invalid result when
 // the data size does not match width x height. A manual low above high is lowered to high.
+// Missing (non-finite) samples are left out of the blur and the gradient: they are not edges, and
+// neither is the border of a missing area.
 CannyResult Canny(const std::vector<float>& data, int width, int height, const CannyParams& params);
 
 }  // namespace edgefit

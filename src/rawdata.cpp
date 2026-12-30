@@ -9,11 +9,16 @@
 #include <QTextStream>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
 
 #include "datafileimport.h"
 #include "imageextensions.h"
 #include "importedimagename.h"
 #include "metadataimporter.h"
+#include "numerictiff.h"
+#include "thermalpalette.h"
 
 namespace rawdata
 {
@@ -40,18 +45,132 @@ QString RenderKey(const QString& path, const RawDataConfig& config)
   const QString range = config.auto_range
                             ? QStringLiteral("auto")
                             : QString("%1..%2").arg(config.range_min).arg(config.range_max);
-  return QString("%1|%2|%3|%4")
-      .arg(info.fileName())
-      .arg(info.size())
-      .arg(info.lastModified().toMSecsSinceEpoch())
-      .arg(range);
+  const QString key = QString("%1|%2|%3|%4")
+                          .arg(info.fileName())
+                          .arg(info.size())
+                          .arg(info.lastModified().toMSecsSinceEpoch())
+                          .arg(range);
+  if (!numerictiff::HasTiffSuffix(path))
+    return key;
+  const auto exact = [](double value) { return QString::number(value, 'g', 17); };
+  return QString("%1|%2..%3|%4|%5|%6")
+      .arg(key, exact(config.range_min), exact(config.range_max), exact(config.scale),
+           exact(config.offset), config.nodata ? exact(*config.nodata) : QString("file"));
+}
+
+// True when the raw data extensions list the file and the content does not say otherwise.
+bool IsListedRawFile(const QString& path, const RawDataConfig& config)
+{
+  return imageextensions::Matches(path, config.extensions) &&
+         (!numerictiff::HasTiffSuffix(path) || IsRawFile(path, config));
+}
+
+// Range of the display: the project's, or the percentiles used for thermal frames. When the
+// percentiles coincide (a few bright spots on a constant background) the full range is used.
+thermalpalette::Range DisplayRange(const std::vector<double>& values, const RawDataConfig& config)
+{
+  if (!config.auto_range)
+    return {config.range_min, config.range_max};
+  auto range = thermalpalette::PercentileRange(values, thermalpalette::kAutoLowPercentile,
+                                               thermalpalette::kAutoHighPercentile);
+  if (range.has_value() && !(range->min < range->max))
+    range = thermalpalette::PercentileRange(values, 0.0, 100.0);
+  return range.value_or(thermalpalette::Range{});
+}
+
+// About ten isolines over the display range, at a step of 1, 2 or 5 times a power of ten.
+double AutoIsolineStep(const thermalpalette::Range& range)
+{
+  const double raw = (range.max - range.min) / 10.0;
+  if (!(raw > 0.0) || !std::isfinite(raw))
+    return 1.0;
+  const double power = std::pow(10.0, std::floor(std::log10(raw)));
+  for (const double factor : {1.0, 2.0, 5.0})
+  {
+    if (raw <= factor * power)
+      return factor * power;
+  }
+  return 10.0 * power;
+}
+
+// Applies NoData, scale and offset in place: missing values become NaN.
+void ApplyScale(const RawDataConfig& config, const numerictiff::Header& header,
+                std::vector<float>* values)
+{
+  std::optional<double> nodata = config.nodata.has_value() ? config.nodata : header.nodata;
+  if (nodata.has_value() && header.type == numerictiff::SampleType::kFloat32)
+  {
+    // Compared as float32; the text of the lowest float may round to just outside its range
+    constexpr double kMax = std::numeric_limits<float>::max();
+    nodata = static_cast<double>(static_cast<float>(std::clamp(*nodata, -kMax, kMax)));
+  }
+  constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
+  const bool scaled = config.scale != 1.0 || config.offset != 0.0;
+  for (float& value : *values)
+  {
+    const auto stored = static_cast<double>(value);
+    if (!std::isfinite(value) || (nodata.has_value() && stored == *nodata))
+      value = kMissing;
+    else if (scaled)
+      value = static_cast<float>(stored * config.scale + config.offset);
+    if (!std::isfinite(value))  // scaled out of the float range
+      value = kMissing;
+  }
+}
+
+QImage LoadNumericTiff(const QString& path, const numerictiff::Header& header,
+                       const RawDataConfig& config, QString* error,
+                       std::shared_ptr<const PixelValues>* values)
+{
+  auto pixels = std::make_shared<PixelValues>();
+  pixels->values = numerictiff::ReadValues(path, header, error);
+  if (pixels->values.empty())
+    return {};
+  pixels->width = header.size.width();
+  pixels->height = header.size.height();
+  pixels->unit = config.unit;
+  ApplyScale(config, header, &pixels->values);
+  const auto missing = std::count_if(pixels->values.begin(), pixels->values.end(),
+                                     [](float v) { return std::isnan(v); });
+  if (missing == static_cast<std::ptrdiff_t>(pixels->values.size()))
+  {
+    *error = "Every pixel is NoData";
+    return {};
+  }
+
+  const std::vector<double> numbers(pixels->values.begin(), pixels->values.end());
+  const thermalpalette::Range range = DisplayRange(numbers, config);
+  pixels->isoline_step = config.isoline_step > 0.0 ? config.isoline_step : AutoIsolineStep(range);
+  MetadataImporter::ImportSettings settings = RenderSettings(config);
+  settings.auto_range = false;
+  settings.range_min = range.min;
+  settings.range_max = range.max;
+  QImage image = MetadataImporter::RenderValues(numbers, pixels->width, pixels->height, settings);
+  if (missing > 0)
+  {
+    image = image.convertToFormat(QImage::Format_RGB32);
+    for (int y = 0; y < pixels->height; ++y)
+    {
+      auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+      for (int x = 0; x < pixels->width; ++x)
+      {
+        if (std::isnan(pixels->At(x, y)))
+          line[x] = kNoDataColor;
+      }
+    }
+  }
+  if (values != nullptr)
+    *values = std::move(pixels);
+  return image;
 }
 
 }  // namespace
 
-bool IsRawFile(const QString& file, const RawDataConfig& config)
+bool IsRawFile(const QString& path, const RawDataConfig& config)
 {
-  return imageextensions::Matches(file, config.extensions);
+  if (numerictiff::HasTiffSuffix(path))
+    return numerictiff::ReadHeader(path).kind != numerictiff::Kind::kOther;
+  return imageextensions::Matches(path, config.extensions);
 }
 
 QStringList ListImages(const QString& project_directory, const ProjectConfig& config)
@@ -63,7 +182,7 @@ QStringList ListImages(const QString& project_directory, const ProjectConfig& co
   for (const QString& name :
        imageextensions::ListImageFiles(images_dir, config.GetImageExtensions()))
   {
-    if (IsRawFile(name, raw))
+    if (IsListedRawFile(images_dir + "/" + name, raw))
       continue;
     images.append(name);
     const QString stem = QFileInfo(name).completeBaseName();
@@ -75,7 +194,8 @@ QStringList ListImages(const QString& project_directory, const ProjectConfig& co
     return images;
   for (const QString& name : imageextensions::ListImageFiles(images_dir, raw.extensions))
   {
-    if (!sources.contains(QFileInfo(name).completeBaseName()))
+    if (!sources.contains(QFileInfo(name).completeBaseName()) &&
+        IsListedRawFile(images_dir + "/" + name, raw))
       images.append(name);
   }
   std::sort(images.begin(), images.end());
@@ -84,6 +204,8 @@ QStringList ListImages(const QString& project_directory, const ProjectConfig& co
 
 QString HeaderProblem(const QString& path, const RawDataConfig& config)
 {
+  if (numerictiff::HasTiffSuffix(path))
+    return numerictiff::ReadHeader(path).problem;
   if (!IsRawFile(path, config))
     return {};
   QFile file(path);
@@ -101,14 +223,30 @@ QString HeaderProblem(const QString& path, const RawDataConfig& config)
   return "The first line is not \"width height\"";
 }
 
-QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error)
+QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error,
+                 std::shared_ptr<const PixelValues>* values)
 {
-  if (!IsRawFile(path, config))
+  if (values != nullptr)
+    values->reset();
+  const bool tiff = numerictiff::HasTiffSuffix(path);
+  const numerictiff::Header header = tiff ? numerictiff::ReadHeader(path) : numerictiff::Header();
+  if (header.kind == numerictiff::Kind::kUnsupported)
+  {
+    *error = header.problem;
+    return {};
+  }
+  if (header.kind == numerictiff::Kind::kNumeric)
+    return LoadNumericTiff(path, header, config, error, values);
+  if (tiff || !IsRawFile(path, config))
   {
     QImageReader reader(path);
     const QImage image = reader.read();
     if (image.isNull())
+    {
       *error = reader.errorString();
+      if (!header.description.isEmpty())
+        *error += " (TIFF with " + header.description + ")";
+    }
     return image;
   }
   MetadataImporter::ImportError import_error{};
@@ -121,6 +259,13 @@ QImage LoadImage(const QString& path, const RawDataConfig& config, QString* erro
 
 QSize ImageSize(const QString& path, const RawDataConfig& config)
 {
+  if (numerictiff::HasTiffSuffix(path))
+  {
+    const numerictiff::Header header = numerictiff::ReadHeader(path);
+    if (header.kind == numerictiff::Kind::kUnsupported)
+      return {};
+    return header.kind == numerictiff::Kind::kNumeric ? header.size : QImageReader(path).size();
+  }
   if (!IsRawFile(path, config))
     return QImageReader(path).size();
   int width = 0;

@@ -1,6 +1,13 @@
 #ifndef EDGEASSIST_H
 #define EDGEASSIST_H
 
+#include <edgefit/edge_field.h>
+#include <edgefit/isolines.h>
+#include <edgefit/livewire.h>
+#include <edgefit/temperature_stats.h>
+#include <segcore/segment.h>
+#include <segcore/types.h>
+
 #include <QImage>
 #include <QJsonObject>
 #include <QPoint>
@@ -12,18 +19,13 @@
 #include <QVector>
 
 #include <cstdint>
-
-#include <edgefit/edge_field.h>
-#include <edgefit/isolines.h>
-#include <edgefit/livewire.h>
-#include <edgefit/temperature_stats.h>
-#include <segcore/segment.h>
-#include <segcore/types.h>
-
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
+
+#include "pixelvalues.h"
 
 // User-tunable parameters of the edge-assist tools (isotherms, gradient snap,
 // livewire, polygon fitting, temperature statistics). The owner loads them and passes them in, so
@@ -174,6 +176,7 @@ class EdgeAssist
     bool grey_image = true;
     QString source_path;
     std::optional<QPoint> crop_offset;
+    std::shared_ptr<const PixelValues> pixel_values;
     EdgeAssistSettings settings;
     float sigma = 0.0f;
   };
@@ -200,8 +203,11 @@ class EdgeAssist
   // a colour image without a file has no temperature data and no edge field. crop_offset: offset of
   // the image inside the temperature matrix when the project crops imported images; nullopt = no
   // cropping, so a matrix of a different size is rejected instead of being cut at (0, 0).
+  // pixel_values: the numbers of a numeric TIFF, of the size of the image. They take the place
+  // of the temperatures everywhere below, and no temperature file is looked up.
   void SetImage(const QImage& image, const QString& source_path,
-                std::optional<QPoint> crop_offset = std::nullopt);
+                std::optional<QPoint> crop_offset = std::nullopt,
+                std::shared_ptr<const PixelValues> pixel_values = nullptr);
 
   bool HasImage() const { return !gray_.isNull(); }
   // Whether the current image is greyscale (true without an image).
@@ -228,7 +234,12 @@ class EdgeAssist
   bool UsesTemperatureFile() const { return uses_temperature_file_; }
   QString TemperatureFilePath() const { return temperature_path_; }
   QString FieldSourceDescription() const;
+  // The numbers of a numeric TIFF; nullptr for every other image.
+  const PixelValues* ImagePixelValues() const { return pixel_values_.get(); }
+  // Distance between isolines: the isotherm step, or the step of the pixel values.
+  double IsolineStep() const;
   // Temperature of the pixel containing image position p (pixel-edge convention), if inside.
+  // With pixel values: the value, nothing for a NoData pixel; needs no edge field.
   std::optional<float> TemperatureAt(const QPointF& p);
 
   // Isotherm overlay rendered for the given display scale (cached).
@@ -277,7 +288,7 @@ class EdgeAssist
   enum class TemperatureSource
   {
     kNone,  // no image, or a colour image without a temperature file
-    kFile,
+    kFile,  // also the pixel values of a numeric TIFF
     kGreyLevels,
   };
   // Loads the temperature data if needed.
@@ -309,9 +320,9 @@ class EdgeAssist
   // <dir>/<base>.stats.csv for the label file <dir>/<base>.txt: the file owned
   // by the auto-save export, which also deletes it (see DecideStatsCsvAction).
   static QString StatsCsvPathForLabel(const QString& label_path);
-  // <dir>/<base>.temperature_stats.csv: suggested name for a manual export, so
-  // that a file saved by hand is never the one the auto-save export removes.
-  static QString ManualStatsCsvPath(const QString& path);
+  // <dir>/<base>.temperature_stats.csv, or .value_stats.csv for pixel values: suggested name for
+  // a manual export, so that a file saved by hand is never the one the auto-save export removes.
+  static QString ManualStatsCsvPath(const QString& path, bool pixel_values = false);
   // Writes the CSV atomically (atomicfile.h); on failure returns false and sets *error.
   static bool WriteStatsCsv(const QString& path, const QString& csv, QString* error = nullptr);
 
@@ -336,6 +347,7 @@ class EdgeAssist
   bool grey_image_ = true;
   QString source_path_;
   std::optional<QPoint> crop_offset_;
+  std::shared_ptr<const PixelValues> pixel_values_;
 
   bool build_on_demand_ = true;
   uint64_t generation_ = 0;

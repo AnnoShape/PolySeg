@@ -130,7 +130,15 @@ public:
     static bool ParseHeaderWithError(const QString& filepath, int& width, int& height,
                                    ImportError& error);
 
-private:
+    /**
+     * @brief Render the raw values of the (cropped) data with the range and palette settings
+     * @param values width * height values, row by row
+     * @return Grayscale8 image without a palette, RGB32 image with one
+     */
+    static QImage RenderValues(const std::vector<double>& values, int width, int height,
+                               const ImportSettings& settings);
+
+   private:
     /**
      * @brief Process data stream with memory optimization
      * @param filepath Path to metadata file
@@ -164,14 +172,6 @@ private:
      * @return Grayscale value (0-255)
      */
     static uint8_t ConvertToGrayscale(double value, const ImportSettings& settings);
-
-    /**
-     * @brief Render the raw values of the (cropped) data with the range and palette settings
-     * @param values width * height values, row by row
-     * @return Grayscale8 image without a palette, RGB32 image with one
-     */
-    static QImage RenderValues(const std::vector<double>& values, int width, int height,
-                               const ImportSettings& settings);
 
     /**
      * @brief Check if coordinates are within crop region

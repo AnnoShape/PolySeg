@@ -3,6 +3,7 @@
 
 #include <segcore/types.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,8 @@ struct TemperatureStatsCsvContext
   std::string temperature_source;  // "file" or "grey"
   float ring_gap_px = 0.0f;        // effective ring parameters (after image scaling)
   float ring_width_px = 0.0f;
+  // Set for images whose values are not temperatures (numeric TIFF); may be empty.
+  std::optional<std::string> pixel_value_unit;
 };
 
 // CSV export (comma separated, '.' decimal point regardless of the global
@@ -98,6 +101,9 @@ struct TemperatureStatsCsvContext
 // Temperatures have 3 decimals; t_* are empty without valid samples, ring_mean
 // is empty when the ring is empty, delta_t when the ring or the inside is.
 // Text fields are quoted when they contain ',', '"' or a line break.
+// With context.pixel_value_unit the same columns are called value_min, value_max, value_mean,
+// value_std, delta and value_source, a column "unit" follows, and numbers have 7 significant
+// digits, because the values may be of any magnitude.
 std::string FormatTemperatureStatsCsv(const std::vector<TemperatureStatsRow>& rows,
                                       const TemperatureStatsCsvContext& context);
 

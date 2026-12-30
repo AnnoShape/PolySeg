@@ -402,6 +402,58 @@ TEST(ImportExportSettingsTabTest, SaveWarningListsRejectedExtensions)
   EXPECT_EQ(config.GetImageExtensions(), QStringList{"png"});
 }
 
+TEST(ImportExportSettingsTabTest, NumericTiffFields)
+{
+  ProjectConfig config;
+  RawDataConfig raw;
+  raw.auto_range = false;
+  raw.range_min = -0.036512;  // the range of an index needs more than two decimals
+  raw.range_max = 0.893;
+  raw.scale = 0.00341802;
+  raw.offset = 149.0;
+  raw.unit = "K";
+  raw.nodata = 0.0;
+  raw.isoline_step = 0.25;
+  config.SetRawDataConfig(raw);
+  ImportExportSettingsTab tab(config);
+  tab.LoadFromConfig(config);
+  const auto field = [&tab](const char* name) { return tab.findChild<QLineEdit*>(name); };
+  auto* scale = field("raw_scale_edit_");
+  auto* offset = field("raw_offset_edit_");
+  auto* unit = field("raw_unit_edit_");
+  auto* nodata = field("raw_nodata_edit_");
+  auto* step = field("raw_isoline_step_edit_");
+  for (const auto* edit : {scale, offset, unit, nodata, step})
+    ASSERT_NE(edit, nullptr);
+  EXPECT_EQ(scale->text(), "0.00341802");
+  EXPECT_EQ(nodata->text(), "0");  // a set 0 is not the same as an empty field
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetRawDataConfig(), raw);
+  EXPECT_TRUE(tab.SaveWarning().isEmpty()) << tab.SaveWarning().toStdString();
+
+  // Texts that are not usable numbers keep the stored values and are reported
+  scale->setText("0");
+  offset->setText("abc");
+  nodata->setText("none");
+  step->setText("-1");
+  EXPECT_EQ(tab.SaveWarning().split('\n').size(), 4) << tab.SaveWarning().toStdString();
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetRawDataConfig(), raw);
+
+  // A decimal comma is accepted; empty fields are the defaults
+  scale->setText("0,5");
+  offset->clear();
+  nodata->clear();
+  step->clear();
+  unit->setText("mm");
+  tab.SaveToConfig(config);
+  EXPECT_EQ(config.GetRawDataConfig().scale, 0.5);
+  EXPECT_EQ(config.GetRawDataConfig().offset, 0.0);
+  EXPECT_FALSE(config.GetRawDataConfig().nodata.has_value());
+  EXPECT_EQ(config.GetRawDataConfig().isoline_step, 0.0);
+  EXPECT_EQ(config.GetRawDataConfig().unit, "mm");
+}
+
 TEST(ImportExportSettingsTabTest, ImageExtensionsTooltipNamesQtPlugins)
 {
   ProjectConfig config;

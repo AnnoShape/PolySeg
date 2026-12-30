@@ -230,6 +230,32 @@ TEST(TemperatureStatsDialogTest, GreyLevelsAreFlagged)
   EXPECT_EQ(table->item(0, 10)->text(), "");
 }
 
+TEST(TemperatureStatsDialogTest, PixelValuesHaveTheirOwnWordsAndUnit)
+{
+  TemperatureStatsView view;
+  view.real_temperatures = true;
+  view.pixel_value_unit = "mm";
+  edgefit::TemperatureStatsRow row = StatsRow(true);
+  row.stats.inside.mean = 0.00125f;
+  TemperatureStatsDialog dialog({row}, view);
+  EXPECT_EQ(dialog.windowTitle(), "Pixel Value Statistics");
+  auto* table = Child<QTableWidget>(dialog, "stats_table");
+  ASSERT_NE(table, nullptr);
+  EXPECT_EQ(table->horizontalHeaderItem(4)->text(), "Min [mm]");
+  EXPECT_EQ(table->horizontalHeaderItem(10)->text(), "Delta [mm]");
+  EXPECT_EQ(table->item(0, 6)->text(), "0.00125");  // two decimals would show 0.00
+  for (int column = 0; column < table->columnCount(); ++column)
+  {
+    EXPECT_FALSE(table->horizontalHeaderItem(column)->text().contains(QChar(0x00B0)));
+    EXPECT_FALSE(table->horizontalHeaderItem(column)->toolTip().contains("temperature"));
+  }
+
+  view.pixel_value_unit = "";
+  TemperatureStatsDialog without_unit({row}, view);
+  EXPECT_EQ(Child<QTableWidget>(without_unit, "stats_table")->horizontalHeaderItem(6)->text(),
+            "Mean");
+}
+
 TEST(EdgeFitPreviewDialogTest, OpeningDoesNotRecomputeTheFit)
 {
   QImage image(40, 30, QImage::Format_RGB32);

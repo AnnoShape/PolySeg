@@ -51,11 +51,26 @@ Gradient Sobel(const std::vector<float>& v, int width, int height)
   {
     for (int x = 0; x < width; ++x)
     {
-      const float gx = (at(x + 1, y - 1) + 2.0f * at(x + 1, y) + at(x + 1, y + 1)) -
-                       (at(x - 1, y - 1) + 2.0f * at(x - 1, y) + at(x - 1, y + 1));
-      const float gy = (at(x - 1, y + 1) + 2.0f * at(x, y + 1) + at(x + 1, y + 1)) -
-                       (at(x - 1, y - 1) + 2.0f * at(x, y - 1) + at(x + 1, y - 1));
       const size_t i = static_cast<size_t>(y) * width + x;
+      const float centre = v[i];
+      if (!std::isfinite(centre))
+        continue;
+      float gx = (at(x + 1, y - 1) + 2.0f * at(x + 1, y) + at(x + 1, y + 1)) -
+                 (at(x - 1, y - 1) + 2.0f * at(x - 1, y) + at(x - 1, y + 1));
+      float gy = (at(x - 1, y + 1) + 2.0f * at(x, y + 1) + at(x + 1, y + 1)) -
+                 (at(x - 1, y - 1) + 2.0f * at(x, y - 1) + at(x + 1, y - 1));
+      // Next to a missing sample only the pairs of valid samples count
+      const auto difference = [&at](int x1, int y1, int x0, int y0)
+      {
+        const float d = at(x1, y1) - at(x0, y0);
+        return std::isfinite(d) ? d : 0.0f;
+      };
+      if (!std::isfinite(gx))
+        gx = difference(x + 1, y - 1, x - 1, y - 1) + 2.0f * difference(x + 1, y, x - 1, y) +
+             difference(x + 1, y + 1, x - 1, y + 1);
+      if (!std::isfinite(gy))
+        gy = difference(x - 1, y + 1, x - 1, y - 1) + 2.0f * difference(x, y + 1, x, y - 1) +
+             difference(x + 1, y + 1, x + 1, y - 1);
       g.gx[i] = gx;
       g.gy[i] = gy;
       g.mag[i] = std::hypot(gx, gy);
@@ -202,12 +217,15 @@ CannyResult Canny(const std::vector<float>& data, int width, int height, const C
   result.height = height;
   result.edges.assign(data.size(), 0);
 
-  const std::vector<float> blurred = GaussianBlur(data, width, height, params.sigma);
+  const std::vector<float> blurred = SmoothValid(data, width, height, params.sigma);
   const Gradient g = Sobel(blurred, width, height);
   result.max_magnitude = g.max_mag;
   float max_abs = 0.0f;
   for (float v : data)
-    max_abs = std::max(max_abs, std::abs(v));
+  {
+    if (std::isfinite(v))
+      max_abs = std::max(max_abs, std::abs(v));
+  }
   if (!std::isfinite(g.max_mag) || g.max_mag <= kFlatTolerance * kSobelGain * max_abs ||
       !(g.max_mag > 0.0f))
     return result;
