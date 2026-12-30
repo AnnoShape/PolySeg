@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <vector>
 
 namespace
@@ -347,6 +348,64 @@ TEST(EdgeDetectorCannyTest, TemperatureMatrixIsUsedWhenEnabled)
   const EdgeDetector::Result mismatch = EdgeDetector::Detect(image, CannyParams(), &wrong);
   EXPECT_FALSE(mismatch.from_temperature);
   EXPECT_EQ(EdgeCount(mismatch), 0);
+}
+
+// Numbers of a numeric TIFF: both algorithms use them, never the 8-bit image, whatever the
+// Canny option for temperature files says. NoData gives no edge.
+TEST(EdgeDetectorTest, PixelValuesReplaceTheImage)
+{
+  // The image has an edge at x = 35 that the values do not have
+  const QImage image = MakeGray(kWidth, kHeight, [](int x, int) { return x < 35 ? 0 : 255; });
+  for (const float unit : {1000.0f, 1e-4f})  // edges do not depend on the magnitude
+  {
+    std::vector<float> values(static_cast<size_t>(kWidth) * kHeight);
+    for (int y = 0; y < kHeight; ++y)
+    {
+      for (int x = 0; x < kWidth; ++x)
+      {
+        const bool missing = x >= 5 && x < 12 && y >= 10 && y < 20;
+        values[static_cast<size_t>(y) * kWidth + x] =
+            missing ? std::numeric_limits<float>::quiet_NaN() : (x < 20 ? 40.0f : 41.0f) * unit;
+      }
+    }
+    for (const int algorithm : {EdgeAssistSettings::kEdgeCanny, EdgeAssistSettings::kEdgeLoG})
+    {
+      EdgeDetector::Params params;
+      params.algorithm = algorithm;
+      params.use_temperature = false;
+      params.pixel_values = true;
+      const EdgeDetector::Result r = EdgeDetector::Detect(image, params, &values);
+      EXPECT_TRUE(r.from_temperature);
+      EXPECT_GE(EdgeCount(r), kHeight * 2 / 3) << algorithm;
+      for (int y = 0; y < kHeight; ++y)
+      {
+        for (int x = 0; x < kWidth; ++x)
+        {
+          if (IsEdge(r, x, y))
+          {
+            EXPECT_NEAR(x, 19.5, 2.5) << algorithm;
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(EdgeDetectorTest, LogOfFlatOrMissingValuesHasNoEdges)
+{
+  const QImage image = MakeGray(kWidth, kHeight, [](int x, int) { return x < 24 ? 0 : 255; });
+  EdgeDetector::Params params;
+  params.algorithm = EdgeAssistSettings::kEdgeLoG;
+  params.pixel_values = true;
+  EXPECT_NE(params, EdgeDetector::Params());
+  for (const float value : {273.15f, std::numeric_limits<float>::quiet_NaN()})
+  {
+    const std::vector<float> values(static_cast<size_t>(kWidth) * kHeight, value);
+    const EdgeDetector::Result r = EdgeDetector::Detect(image, params, &values);
+    EXPECT_TRUE(r.isValid());
+    EXPECT_EQ(EdgeCount(r), 0);
+  }
+  EXPECT_FALSE(EdgeDetector::Detect(QImage(), params, nullptr).isValid());
 }
 
 }  // namespace

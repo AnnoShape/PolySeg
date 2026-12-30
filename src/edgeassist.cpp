@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "atomicfile.h"
 #include "importedimagename.h"
@@ -323,12 +324,21 @@ void EdgeAssist::SetSettings(const EdgeAssistSettings& requested)
 }
 
 void EdgeAssist::SetImage(const QImage& image, const QString& source_path,
-                          std::optional<QPoint> crop_offset)
+                          std::optional<QPoint> crop_offset,
+                          std::shared_ptr<const PixelValues> pixel_values)
 {
   grey_image_ = thermalpalette::IsGreyImage(image);
   gray_ = image.isNull() ? QImage() : image.convertToFormat(QImage::Format_Grayscale8);
   source_path_ = source_path;
   crop_offset_ = crop_offset;
+  pixel_values_ = std::move(pixel_values);
+  if (pixel_values_ != nullptr &&
+      (pixel_values_->width != gray_.width() || pixel_values_->height != gray_.height()))
+  {
+    spdlog::warn("[EdgeAssist] pixel values {}x{} do not match image {}x{}", pixel_values_->width,
+                 pixel_values_->height, gray_.width(), gray_.height());
+    pixel_values_.reset();
+  }
   ++generation_;
   ++temperature_generation_;
   uses_temperature_file_ = false;
@@ -377,6 +387,7 @@ EdgeAssist::FieldInputs EdgeAssist::CurrentFieldInputs() const
   in.grey_image = grey_image_;
   in.source_path = source_path_;
   in.crop_offset = crop_offset_;
+  in.pixel_values = pixel_values_;
   in.settings = settings_;
   in.sigma = SmoothingSigma();
   return in;
@@ -385,6 +396,13 @@ EdgeAssist::FieldInputs EdgeAssist::CurrentFieldInputs() const
 void EdgeAssist::LoadTemperature(const FieldInputs& in, FieldResult* out)
 {
   out->temperature_generation = in.temperature_generation;
+  if (in.pixel_values != nullptr)
+  {
+    out->temperature = in.pixel_values->values;
+    out->uses_temperature_file = true;
+    out->temperature_path = in.source_path;
+    return;
+  }
   const QImage& gray = in.gray;
   const int w = gray.width();
   const int h = gray.height();
@@ -522,14 +540,29 @@ bool EdgeAssist::EnsureField()
 QString EdgeAssist::FieldSourceDescription() const
 {
   if (gray_.isNull()) return "no image";
+  if (pixel_values_ != nullptr)
+    return "pixel values: " + QFileInfo(source_path_).fileName();
   if (uses_temperature_file_) return "temperature: " + QFileInfo(temperature_path_).fileName();
   if (!grey_image_)
     return "none (colour image without a temperature file)";
   return QString("grey levels (%1..%2 C)").arg(settings_.gray_t_min).arg(settings_.gray_t_max);
 }
 
+double EdgeAssist::IsolineStep() const
+{
+  return pixel_values_ != nullptr ? pixel_values_->isoline_step : settings_.isotherm_step;
+}
+
 std::optional<float> EdgeAssist::TemperatureAt(const QPointF& p)
 {
+  if (pixel_values_ != nullptr)
+  {
+    if (!(p.x() >= 0.0 && p.y() >= 0.0 && p.x() < pixel_values_->width &&
+          p.y() < pixel_values_->height))
+      return std::nullopt;
+    const float value = pixel_values_->At(static_cast<int>(p.x()), static_cast<int>(p.y()));
+    return std::isnan(value) ? std::nullopt : std::optional<float>(value);
+  }
   if (!EnsureField()) return std::nullopt;
   if (!(p.x() >= 0.0 && p.y() >= 0.0 && p.x() < gray_.width() && p.y() < gray_.height()))
     return std::nullopt;
@@ -544,7 +577,7 @@ bool EdgeAssist::EnsureIsolines()
   if (!isolines_valid_)
   {
     isolines_ = edgefit::ComputeIsolines(field_.value, field_.width, field_.height,
-                                         static_cast<float>(settings_.isotherm_step), 0.0f,
+                                         static_cast<float>(IsolineStep()), 0.0f,
                                          edgefit::kMaxIsoSegments, &isoline_stats_);
     isolines_valid_ = true;
     isotherm_warning_pending_ = isoline_stats_.truncated || isoline_stats_.skipped_cells > 0;
@@ -560,6 +593,8 @@ QString EdgeAssist::TakeIsothermWarning()
 {
   if (!isotherm_warning_pending_) return QString();
   isotherm_warning_pending_ = false;
+  if (pixel_values_ != nullptr)
+    return "Isolines incomplete: increase the isoline step (Project Settings > Import/Export)";
   return "Isotherms incomplete: increase the isotherm step";
 }
 
@@ -722,6 +757,8 @@ QString EdgeAssist::StatsCsv(const std::vector<edgefit::TemperatureStatsRow>& ro
   context.temperature_source = Source() == TemperatureSource::kFile ? "file" : "grey";
   context.ring_gap_px = ring.gap;
   context.ring_width_px = ring.width;
+  if (pixel_values_ != nullptr)
+    context.pixel_value_unit = pixel_values_->unit.toStdString();
   return QString::fromStdString(edgefit::FormatTemperatureStatsCsv(rows, context));
 }
 
@@ -743,10 +780,12 @@ int EdgeAssist::RowOfSegment(const std::vector<edgefit::TemperatureStatsRow>& ro
   return -1;
 }
 
-QString EdgeAssist::ManualStatsCsvPath(const QString& path)
+QString EdgeAssist::ManualStatsCsvPath(const QString& path, bool pixel_values)
 {
   const QFileInfo info(path);
-  return QDir(info.path()).filePath(info.completeBaseName() + ".temperature_stats.csv");
+  return QDir(info.path())
+      .filePath(info.completeBaseName() +
+                (pixel_values ? ".value_stats.csv" : ".temperature_stats.csv"));
 }
 
 QString EdgeAssist::StatsCsvPathForLabel(const QString& label_path)

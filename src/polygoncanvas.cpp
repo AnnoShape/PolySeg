@@ -1,5 +1,8 @@
 #include "polygoncanvas.h"
 
+#include <segcore/geometry.h>
+#include <segcore/normalized_format_serializer.h>
+
 #include <QAbstractScrollArea>
 #include <QCoreApplication>
 #include <QFile>
@@ -11,20 +14,18 @@
 #include <QPainterPath>
 #include <QScrollBar>
 #include <QWheelEvent>
-
 #include <QtMath>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "atomicfile.h"
 #include "edgedetector.h"
 #include "logger.h"
 #include "pluginpoints.h"
 #include "qtadapter.h"
-#include <segcore/geometry.h>
-#include <segcore/normalized_format_serializer.h>
 
 namespace {
 
@@ -58,6 +59,7 @@ void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
   UpdateCanvasSize();
   ResetDrag();
   temperature_crop_offset_.reset();
+  next_pixel_values_.reset();
   edge_assist_.SetImage(pm.toImage(), source_path, temperature_crop_offset_);
   colour_image_warned_ = false;
   UpdateCursorTemperature(QPoint(-1, -1));
@@ -92,7 +94,7 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
   else if (const auto* fa = std::get_if<segcore::FloatArtifact>(&artifact.payload))
     source_path = QString::fromStdString(fa->source_path);
   edge_assist_.SetImage(qt_adapter::FrameToQImage(display_frame_), source_path,
-                        temperature_crop_offset_);
+                        temperature_crop_offset_, std::exchange(next_pixel_values_, nullptr));
   colour_image_warned_ = false;
   UpdateCursorTemperature(QPoint(-1, -1));
   ClearLiveWirePreview();
@@ -148,10 +150,12 @@ void PolygonCanvas::ComputeEdges()
     spdlog::debug("[EdgeSnap] ComputeEdges: pixmap is null, skipping");
     return;
   }
-  const auto params = EdgeDetector::Params::FromSettings(edge_assist_.Settings());
+  auto params = EdgeDetector::Params::FromSettings(edge_assist_.Settings());
+  params.pixel_values = edge_assist_.ImagePixelValues() != nullptr;
   // Only a temperature file counts: the grey-level fallback is the image itself
   const std::vector<float>* temperatures =
-      params.algorithm == EdgeAssistSettings::kEdgeCanny && params.use_temperature
+      params.pixel_values ||
+              (params.algorithm == EdgeAssistSettings::kEdgeCanny && params.use_temperature)
           ? edge_assist_.FileTemperatures()
           : nullptr;
   edges_ = EdgeDetector::Detect(pixmap().toImage(), params, temperatures);
@@ -1496,11 +1500,23 @@ void PolygonCanvas::SetIsothermsVisible(bool visible)
 
 void PolygonCanvas::UpdateCursorTemperature(const QPoint& pixel)
 {
-  if (pixel == readout_pixel_ && isotherms_visible_ == readout_shown_) return;
+  const PixelValues* pixel_values = edge_assist_.ImagePixelValues();
+  const bool shown = isotherms_visible_ || pixel_values != nullptr;
+  if (pixel == readout_pixel_ && shown == readout_shown_)
+    return;
   readout_pixel_ = pixel;
-  readout_shown_ = isotherms_visible_;
+  readout_shown_ = shown;
   std::optional<float> t;
-  if (isotherms_visible_ && pixel.x() >= 0) t = edge_assist_.TemperatureAt(pixel);
+  if (shown && pixel.x() >= 0)
+    t = edge_assist_.TemperatureAt(pixel);
+  if (pixel_values != nullptr && pixel_values->Contains(pixel.x(), pixel.y()))
+  {
+    const QString text = t.has_value() ? "value = " + PixelValues::Number(static_cast<double>(*t)) +
+                                             pixel_values->UnitSuffix()
+                                       : QString("no data");
+    emit CursorTemperatureChanged(QString("(%1, %2)  ").arg(pixel.x()).arg(pixel.y()) + text);
+    return;
+  }
   if (!t.has_value())
   {
     emit CursorTemperatureChanged(QString());
@@ -1531,6 +1547,27 @@ void PolygonCanvas::UpdatePolygonTemperature()
   polygon_temperature_text_ = text;
   emit PolygonTemperatureChanged(text);
 }
+
+namespace
+{
+
+// Status bar text for a polygon on a numeric TIFF.
+QString PolygonValueText(const edgefit::PolygonTemperatureStats& stats, const PixelValues& values)
+{
+  if (!stats.inside.IsValid())
+    return "Polygon: no data";
+  const auto number = [](float value) { return PixelValues::Number(static_cast<double>(value)); };
+  QString text = QString("Polygon mean %1%2 (min %3, max %4, std %5)")
+                     .arg(number(stats.inside.mean), values.UnitSuffix(), number(stats.inside.min),
+                          number(stats.inside.max), number(stats.inside.stddev));
+  if (stats.HasDeltaT())
+    text +=
+        QString(", delta %1%2%3")
+            .arg(stats.DeltaT() >= 0.0f ? "+" : "", number(stats.DeltaT()), values.UnitSuffix());
+  return text;
+}
+
+}  // namespace
 
 QString PolygonCanvas::PolygonTemperatureText()
 {
@@ -1569,6 +1606,8 @@ QString PolygonCanvas::PolygonTemperatureText()
     return {};
   const edgefit::PolygonTemperatureStats& stats =
       polygon_stats_.rows[static_cast<size_t>(row)].stats;
+  if (const PixelValues* pixel_values = edge_assist_.ImagePixelValues())
+    return PolygonValueText(stats, *pixel_values);
   if (!stats.inside.IsValid())
     return {};
   const auto number = [](float value) { return QString::number(value, 'f', 2); };
@@ -1592,8 +1631,10 @@ void PolygonCanvas::SetGradientSnapEnabled(bool enabled)
 {
   gradient_snap_enabled_ = enabled;
   if (enabled) PrepareEdgeAssist();
-  emit EdgeAssistMessage(enabled ? "Snap to thermal edge: on (Shift+click places a free point)"
-                                 : "Snap to thermal edge: off (Shift+click snaps one point)");
+  const QString mode =
+      edge_assist_.ImagePixelValues() != nullptr ? "Snap to value edge" : "Snap to thermal edge";
+  emit EdgeAssistMessage(mode + (enabled ? ": on (Shift+click places a free point)"
+                                         : ": off (Shift+click snaps one point)"));
   UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
   repaint();
 }
@@ -1639,6 +1680,11 @@ void PolygonCanvas::SetEdgeAssistSettings(const EdgeAssistSettings& settings)
   readout_pixel_ = QPoint(-1, -1);
   UpdateCursorTemperature(pixel);
   repaint();
+}
+
+void PolygonCanvas::SetPixelValues(std::shared_ptr<const PixelValues> values)
+{
+  next_pixel_values_ = std::move(values);
 }
 
 void PolygonCanvas::SetTemperatureCropOffset(std::optional<QPoint> offset)

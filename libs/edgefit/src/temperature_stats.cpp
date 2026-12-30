@@ -401,11 +401,22 @@ std::string FormatTemperatureStatsCsv(const std::vector<TemperatureStatsRow>& ro
 {
   std::ostringstream out;
   out.imbue(std::locale::classic());  // '.' decimal point regardless of the UI locale
-  out.setf(std::ios::fixed);
-  out.precision(3);
-  out << "image,polygon_index,class_id,class_name,covered_pixels,valid_pixels,t_min,t_max,"
-         "t_mean,t_std,ring_pixels,ring_mean,delta_t,temperature_source,ring_gap_px,"
-         "ring_width_px\n";
+  const bool pixel_values = context.pixel_value_unit.has_value();
+  if (pixel_values)
+  {
+    out.precision(7);
+    out << "image,polygon_index,class_id,class_name,covered_pixels,valid_pixels,value_min,"
+           "value_max,value_mean,value_std,ring_pixels,ring_mean,delta,value_source,ring_gap_px,"
+           "ring_width_px,unit\n";
+  }
+  else
+  {
+    out.setf(std::ios::fixed);
+    out.precision(3);
+    out << "image,polygon_index,class_id,class_name,covered_pixels,valid_pixels,t_min,t_max,"
+           "t_mean,t_std,ring_pixels,ring_mean,delta_t,temperature_source,ring_gap_px,"
+           "ring_width_px\n";
+  }
   const std::string image = CsvField(context.image);
   const std::string source = CsvField(context.temperature_source);
   for (const auto& row : rows)
@@ -426,7 +437,10 @@ std::string FormatTemperatureStatsCsv(const std::vector<TemperatureStatsRow>& ro
     if (row.stats.HasDeltaT())
       out << row.stats.DeltaT();
     out << ',';
-    out << source << ',' << context.ring_gap_px << ',' << context.ring_width_px << '\n';
+    out << source << ',' << context.ring_gap_px << ',' << context.ring_width_px;
+    if (pixel_values)
+      out << ',' << CsvField(*context.pixel_value_unit);
+    out << '\n';
   }
   return out.str();
 }

@@ -7,9 +7,13 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QLabel>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QTimer>
 
 #include <memory>
@@ -226,4 +230,114 @@ TEST_F(MainWindowNumericTiffTest, ImportKeepsTheFileAsItIs)
     EXPECT_EQ(added.readAll(), TiffBytes());
   }
   EXPECT_EQ(window_->ImageList().size(), 5);
+}
+
+// Value under the cursor, polygon statistics and edges come from the file, in its unit.
+TEST_F(MainWindowNumericTiffTest, ValuesOfTheFileAreUsedEverywhere)
+{
+  auto* cursor = window_->findChild<QLabel*>("cursor_temperature_label");
+  auto* polygon = window_->findChild<QLabel*>("polygon_temperature_label");
+  ASSERT_TRUE(cursor != nullptr && polygon != nullptr);
+  EdgeAssist& assist = canvas_->GetEdgeAssist();
+  ASSERT_NE(assist.ImagePixelValues(), nullptr);
+  EXPECT_EQ(assist.FieldSourceDescription(), "pixel values: a.tif");
+
+  const float zoom = static_cast<float>(canvas_->width()) / kWidth;
+  const auto move = [this, zoom](double x, double y)
+  {
+    const QPointF pos(x * zoom, y * zoom);
+    QMouseEvent event(QEvent::MouseMove, pos, canvas_->mapToGlobal(pos), Qt::NoButton, Qt::NoButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(canvas_, &event);
+  };
+  // Without isotherms: 40000 * 0.01 - 100
+  move(5.5, 5.5);
+  EXPECT_EQ(cursor->text(), "(5, 5)  value = 300 K");
+  move(35.5, 5.5);
+  EXPECT_EQ(cursor->text(), "(35, 5)  value = 310 K");
+  move(5.5, 0.5);
+  EXPECT_EQ(cursor->text(), "(5, 0)  no data");
+
+  // A polygon over the NoData row and four valid rows of the right half
+  auto* set = canvas_->GetAnnotationSet();
+  ASSERT_NE(set, nullptr);
+  set->AddSegment(0, {{25, 0}, {30, 0}, {30, 5}, {25, 5}});
+  move(27.5, 3.5);
+  canvas_->grab();  // paints, which starts the update
+  ASSERT_TRUE(QTest::qWaitFor([polygon] { return !polygon->text().isEmpty(); }, 5000));
+  EXPECT_TRUE(polygon->text().startsWith("Polygon mean 310 K (min 310, max 310, std 0)"))
+      << polygon->text().toStdString();
+  EXPECT_FALSE(polygon->text().contains(" C"));
+
+  // Both edge algorithms run on the values: one vertical edge, none along the NoData row
+  for (const int algorithm : {EdgeAssistSettings::kEdgeCanny, EdgeAssistSettings::kEdgeLoG})
+  {
+    EdgeAssistSettings settings = assist.Settings();
+    settings.edge_algorithm = algorithm;
+    settings.edges_on_temperature = false;
+    canvas_->SetEdgeAssistSettings(settings);
+    canvas_->SetEdgesVisible(true);
+    const EdgeDetector::Result& edges = canvas_->Edges();
+    ASSERT_TRUE(edges.isValid());
+    EXPECT_TRUE(edges.from_temperature);
+    int count = 0;
+    for (size_t i = 0; i < edges.edge_map.size(); ++i)
+    {
+      if (edges.edge_map[i] == 0)
+        continue;
+      ++count;
+      EXPECT_NEAR(static_cast<int>(i % kWidth), 19.5, 2.5) << algorithm;
+    }
+    EXPECT_GT(count, kHeight / 2) << algorithm;
+  }
+
+  QSignalSpy messages(canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_->SetGradientSnapEnabled(true);
+  ASSERT_GE(messages.count(), 1);
+  bool named = false;
+  for (const auto& message : messages)
+    named = named || message.at(0).toString().startsWith("Snap to value edge: on");
+  EXPECT_TRUE(named);
+}
+
+// A polygon on NoData only says so instead of showing nothing.
+TEST_F(MainWindowNumericTiffTest, PolygonWithoutValidPixels)
+{
+  auto* polygon = window_->findChild<QLabel*>("polygon_temperature_label");
+  ASSERT_NE(polygon, nullptr);
+  auto* set = canvas_->GetAnnotationSet();
+  set->SelectSegment(set->AddSegment(0, {{5, 0}, {15, 0}, {15, 1}, {5, 1}}));
+  canvas_->grab();  // paints, which starts the update
+  EXPECT_TRUE(QTest::qWaitFor([polygon] { return polygon->text() == "Polygon: no data"; }, 5000))
+      << polygon->text().toStdString();
+}
+
+// New settings reach the image on the screen; the label file format has nothing to do with them.
+TEST_F(MainWindowNumericTiffTest, SettingsAndLabels)
+{
+  Write("labels/b.txt", "0 0.1 0.1 0.9 0.1 0.9 0.9\n");
+  window_->NextImage();
+  ASSERT_EQ(Shown(), "b.tif");
+  EXPECT_EQ(canvas_->GetAnnotationSet()->GetSegments().size(), 1u);
+  window_->Save();
+  QFile label(dir_ + "/labels/b.txt");
+  ASSERT_TRUE(label.open(QIODevice::ReadOnly));
+  const QByteArray before = label.readAll();
+  EXPECT_TRUE(before.startsWith("0 0.1")) << before.toStdString();
+  label.close();
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(dir_ + "/Raw.polyseg"));
+  RawDataConfig raw = config.GetRawDataConfig();
+  raw.scale = 1.0;
+  raw.offset = 0.0;
+  raw.unit = "DN";
+  config.SetRawDataConfig(raw);
+  EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+  ASSERT_NE(canvas_->GetEdgeAssist().ImagePixelValues(), nullptr);
+  EXPECT_EQ(canvas_->GetEdgeAssist().ImagePixelValues()->At(0, 5), 40000.0f);
+  EXPECT_EQ(canvas_->GetEdgeAssist().ImagePixelValues()->unit, "DN");
+  window_->Save();
+  ASSERT_TRUE(label.open(QIODevice::ReadOnly));
+  EXPECT_EQ(label.readAll(), before);
 }

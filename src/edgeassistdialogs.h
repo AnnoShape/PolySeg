@@ -1,15 +1,17 @@
 #ifndef EDGEASSISTDIALOGS_H
 #define EDGEASSISTDIALOGS_H
 
+#include <edgefit/temperature_stats.h>
+#include <segcore/types.h>
+
 #include <QDialog>
 #include <QImage>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "edgeassist.h"
-#include <edgefit/temperature_stats.h>
-#include <segcore/types.h>
 
 class QCheckBox;
 class QComboBox;
@@ -128,6 +130,8 @@ class EdgeFitPreviewDialog : public QDialog
 struct TemperatureStatsView
 {
   bool real_temperatures = false;  // false: grey-level fallback, values are not degrees C
+  // Unit of the values of a numeric TIFF (may be empty); std::nullopt for temperatures
+  std::optional<QString> pixel_value_unit;
   QString source;                  // EdgeAssist::FieldSourceDescription()
   QString fallback_reason;         // EdgeAssist::FallbackReason()
   QString ring;                    // EdgeAssist::StatsRingDescription()

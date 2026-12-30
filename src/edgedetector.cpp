@@ -1,5 +1,6 @@
 #include "edgedetector.h"
 
+#include <edgefit/edge_field.h>
 #include <imgproc/convolution.h>
 #include <imgproc/convolution_kernels.h>
 
@@ -56,6 +57,48 @@ polyseg::Frame<float> ApplyLogAbs(const polyseg::Frame<uint8_t>& input)
       output.data()[y * w + x] = std::abs(sum);
     }
   }
+  return output;
+}
+
+// Absolute LoG response of pixel values, scaled to a maximum of 1 because the threshold below is
+// made for grey levels. 0 where the kernel meets a missing sample, and everywhere on a flat image.
+polyseg::Frame<float> LogAbsOfValues(const std::vector<float>& values, int w, int h)
+{
+  constexpr float kBlurSigma = 1.0f;       // about the 5x5 Gaussian kernel used for grey levels
+  constexpr float kFlatTolerance = 1e-5f;  // rounding noise, relative to the largest value
+  const std::vector<float> blurred = edgefit::SmoothValid(values, w, h, kBlurSigma);
+  const polyseg::LaplacianKernel5 kernel;
+  const auto& kdata = kernel.data();
+  polyseg::Frame<float> output(static_cast<uint16_t>(w), static_cast<uint16_t>(h), 0.0f);
+  float max_response = 0.0f;
+  float max_abs = 0.0f;
+  for (int y = 0; y < h; ++y)
+  {
+    for (int x = 0; x < w; ++x)
+    {
+      const float centre = blurred[static_cast<size_t>(y) * w + x];
+      if (!std::isfinite(centre))
+        continue;
+      max_abs = std::max(max_abs, std::abs(centre));
+      if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2)
+        continue;
+      // Differences to the centre, so that a large offset of the values cancels exactly
+      float sum = 0.0f;
+      for (int ky = 0; ky < kKernelSize; ++ky)
+      {
+        for (int kx = 0; kx < kKernelSize; ++kx)
+          sum += kdata[ky * kKernelSize + kx] *
+                 (blurred[static_cast<size_t>(y + ky - 2) * w + (x + kx - 2)] - centre);
+      }
+      if (!std::isfinite(sum))
+        continue;
+      output.data()[y * w + x] = std::abs(sum);
+      max_response = std::max(max_response, std::abs(sum));
+    }
+  }
+  const float scale = max_response > kFlatTolerance * max_abs ? 1.0f / max_response : 0.0f;
+  for (size_t i = 0; i < output.size(); ++i)
+    output.data()[i] *= scale;
   return output;
 }
 
@@ -258,6 +301,16 @@ EdgeDetector::Result MakeResult(std::vector<uint8_t> edges, int w, int h)
   return result;
 }
 
+// Threshold (Otsu on the normalised response), removal of isolated pixels and thinning to a
+// 1-pixel skeleton: the part of the LoG detector after the response.
+EdgeDetector::Result EdgesOfResponse(const polyseg::Frame<float>& log_response, int w, int h)
+{
+  std::vector<uint8_t> edges = Threshold(log_response);
+  Denoise(edges, w, h);
+  ThinZhangSuen(edges, w, h);
+  return MakeResult(std::move(edges), w, h);
+}
+
 std::vector<float> GreyValues(const QImage& image)
 {
   const QImage gray = image.convertToFormat(QImage::Format_Grayscale8);
@@ -305,18 +358,7 @@ EdgeDetector::Result EdgeDetector::Detect(const QImage& image)
   }
 
   // LoG 5x5 (absolute response)
-  polyseg::Frame<float> log_response = ApplyLogAbs(blurred);
-
-  // Threshold via Otsu on normalized response
-  std::vector<uint8_t> edges = Threshold(log_response);
-
-  // Denoise: remove isolated edge pixels
-  Denoise(edges, w, h);
-
-  // Zhang-Suen thinning to 1-pixel skeleton
-  ThinZhangSuen(edges, w, h);
-
-  return MakeResult(std::move(edges), w, h);
+  return EdgesOfResponse(ApplyLogAbs(blurred), w, h);
 }
 
 EdgeDetector::Params EdgeDetector::Params::FromSettings(const EdgeAssistSettings& settings)
@@ -335,21 +377,29 @@ bool EdgeDetector::Params::operator==(const Params& o) const
 {
   return algorithm == o.algorithm && canny.sigma == o.canny.sigma &&
          canny.auto_thresholds == o.canny.auto_thresholds && canny.low == o.canny.low &&
-         canny.high == o.canny.high && use_temperature == o.use_temperature;
+         canny.high == o.canny.high && use_temperature == o.use_temperature &&
+         pixel_values == o.pixel_values;
 }
 
 EdgeDetector::Result EdgeDetector::Detect(const QImage& image, const Params& params,
                                           const std::vector<float>* temperatures)
 {
+  const int w = image.width();
+  const int h = image.height();
+  const bool matrix_fits =
+      temperatures != nullptr && temperatures->size() == static_cast<size_t>(w) * h;
   if (params.algorithm != EdgeAssistSettings::kEdgeCanny)
-    return Detect(image);
+  {
+    if (image.isNull() || !params.pixel_values || !matrix_fits)
+      return Detect(image);
+    Result result = EdgesOfResponse(LogAbsOfValues(*temperatures, w, h), w, h);
+    result.from_temperature = true;
+    return result;
+  }
   if (image.isNull())
     return {};
 
-  const int w = image.width();
-  const int h = image.height();
-  const bool on_temperature = params.use_temperature && temperatures != nullptr &&
-                              temperatures->size() == static_cast<size_t>(w) * h;
+  const bool on_temperature = (params.use_temperature || params.pixel_values) && matrix_fits;
   const edgefit::CannyResult canny =
       edgefit::Canny(on_temperature ? *temperatures : GreyValues(image), w, h, params.canny);
   spdlog::debug("[EdgeDetect] Canny on {}: low={} high={} max={}",

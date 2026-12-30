@@ -614,7 +614,8 @@ TemperatureStatsDialog::TemperatureStatsDialog(
     QWidget* parent)
     : QDialog(parent), csv_(view.csv), csv_path_(view.csv_path)
 {
-  setWindowTitle("Temperature Statistics");
+  const bool pixel_values = view.pixel_value_unit.has_value();
+  setWindowTitle(pixel_values ? "Pixel Value Statistics" : "Temperature Statistics");
   auto* layout = new QVBoxLayout(this);
   auto* info = new QLabel(QString("Source: %1\nBackground ring: %2").arg(view.source, view.ring));
   info->setWordWrap(true);
@@ -631,19 +632,21 @@ TemperatureStatsDialog::TemperatureStatsDialog(
     layout->addWidget(warning);
   }
 
-  const QString unit = view.real_temperatures ? " [" + kDegrees.trimmed() + "]"
-                                              : QString(" (grey-derived)");
+  QString unit =
+      view.real_temperatures ? " [" + kDegrees.trimmed() + "]" : QString(" (grey-derived)");
+  if (pixel_values)
+    unit = view.pixel_value_unit->isEmpty() ? QString() : " [" + *view.pixel_value_unit + "]";
   const QStringList headers{"#",
                             "Class",
                             "Covered px",
                             "Valid px",
-                            "T min" + unit,
-                            "T max" + unit,
-                            "T mean" + unit,
+                            (pixel_values ? "Min" : "T min") + unit,
+                            (pixel_values ? "Max" : "T max") + unit,
+                            (pixel_values ? "Mean" : "T mean") + unit,
                             "Std" + unit,
                             "Ring px",
                             "Ring mean" + unit,
-                            "Delta-T" + unit};
+                            (pixel_values ? "Delta" : "Delta-T") + unit};
   enum Column
   {
     kClass = 1,
@@ -655,18 +658,21 @@ TemperatureStatsDialog::TemperatureStatsDialog(
   table->setObjectName("stats_table");
   table->setHorizontalHeaderLabels(headers);
   table->horizontalHeaderItem(kValidPx)->setToolTip(
-      "Covered pixels with a finite temperature value (used for the statistics). Boundary "
-      "pixels of the polygon are included.");
+      QString("Covered pixels with a finite %1 value (used for the statistics). Boundary "
+              "pixels of the polygon are included.")
+          .arg(pixel_values ? "pixel" : "temperature"));
   table->horizontalHeaderItem(kRingPx)->setToolTip(
       "Valid pixels of the background ring (outside the polygon and all other polygons)");
   table->horizontalHeaderItem(kDeltaT)->setToolTip(
-      "Mean inside the polygon minus mean of the background ring (positive = polygon warmer). "
-      "Blank when the ring has no valid pixels: ring width 0, or the ring lies outside the "
-      "image or under other polygons.");
+      QString("Mean inside the polygon minus mean of the background ring (positive = polygon "
+              "%1). Blank when the ring has no valid pixels: ring width 0, or the ring lies "
+              "outside the image or under other polygons.")
+          .arg(pixel_values ? "higher" : "warmer"));
   table->verticalHeader()->setVisible(false);
   table->setEditTriggers(QAbstractItemView::NoEditTriggers);
   table->setSelectionBehavior(QAbstractItemView::SelectRows);
-  const auto number = [](double v) { return QString::number(v, 'f', 2); };
+  const auto number = [pixel_values](double v)
+  { return pixel_values ? PixelValues::Number(v) : QString::number(v, 'f', 2); };
   for (int r = 0; r < static_cast<int>(rows.size()); ++r)
   {
     const auto& row = rows[static_cast<size_t>(r)];
@@ -713,8 +719,8 @@ TemperatureStatsDialog::TemperatureStatsDialog(
 
 void TemperatureStatsDialog::SaveCsv()
 {
-  const QString path = QFileDialog::getSaveFileName(this, "Save Temperature Statistics",
-                                                    csv_path_, "CSV files (*.csv)");
+  const QString path =
+      QFileDialog::getSaveFileName(this, "Save " + windowTitle(), csv_path_, "CSV files (*.csv)");
   if (path.isEmpty()) return;
   QString error;
   if (!EdgeAssist::WriteStatsCsv(path, csv_, &error))
