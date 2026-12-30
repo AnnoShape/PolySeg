@@ -12,6 +12,7 @@
 #include <segcore/types.h>
 
 class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
@@ -42,6 +43,8 @@ class EdgeAssistSettingsDialog : public QDialog
   void OrderGrayRange();
   void UpdateEffectiveLabel();
   void UpdateFolderWarning();
+  // Enables the Canny parameters that apply to the chosen algorithm and threshold mode
+  void UpdateEdgeControls();
   // Smallest gap kept between the grey 0 and grey 255 temperatures
   static constexpr double MIN_GRAY_SPAN = 0.5;
 
@@ -66,6 +69,12 @@ class EdgeAssistSettingsDialog : public QDialog
   QDoubleSpinBox* stats_ring_gap_;
   QDoubleSpinBox* stats_ring_width_;
   QCheckBox* export_stats_csv_;
+  QComboBox* edge_algorithm_;
+  QDoubleSpinBox* canny_sigma_;
+  QCheckBox* canny_auto_;
+  QDoubleSpinBox* canny_low_;
+  QDoubleSpinBox* canny_high_;
+  QCheckBox* edges_on_temperature_;
   QCheckBox* save_as_defaults_;
   QLabel* effective_;
 };

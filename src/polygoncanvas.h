@@ -107,10 +107,14 @@ class PolygonCanvas : public QLabel
   void PastePolygon();
   bool HasClipboard() const;
 
-  // Edge snap
+  // Edge map (EdgeDetector, algorithm and parameters from the edge assist settings): drawn as
+  // an overlay (Show Edges) or alone (Edge Map Only), and the target of Snap to Edges. It is
+  // computed once per image and settings, never while painting.
   void SetSnapToEdges(bool enabled);
   void SetEdgeMapOnly(bool enabled);
+  void SetEdgesVisible(bool visible);
   void ComputeEdges();
+  const EdgeDetector::Result& Edges() const { return edges_; }
   // source_path lets edge assist find a temperature file for the image; images
   // shown this way are never cropped, so the crop offset is reset.
   void setPixmap(const QPixmap& pixmap, const QString& source_path = QString());
@@ -205,6 +209,10 @@ class PolygonCanvas : public QLabel
   const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
+  // Snap to Edges, Edge Map Only or Show Edges is on
+  bool EdgeMapNeeded() const { return snap_to_edges_ || edge_map_only_ || edges_visible_; }
+  // Computes the edge map if a mode needs it and it is not cached
+  void EnsureEdges();
   // Starts building the edge field in the background if needed and returns whether the field
   // for the current image and settings is ready. With report, emits its source, or (livewire
   // on) that edges stay straight without it, once the field is ready.
@@ -308,6 +316,7 @@ class PolygonCanvas : public QLabel
   EdgeDetector::Result edges_;
   bool snap_to_edges_ = false;
   bool edge_map_only_ = false;
+  bool edges_visible_ = false;
 
   EdgeAssist edge_assist_;
   EdgeFieldBuilder field_builder_{&edge_assist_};  // declared after edge_assist_: uses it

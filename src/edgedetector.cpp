@@ -224,10 +224,51 @@ QImage CreateOverlay(const std::vector<uint8_t>& edges, int w, int h)
     QRgb* line = reinterpret_cast<QRgb*>(overlay.scanLine(y));
     for (int x = 0; x < w; ++x)
     {
-      if (edges[y * w + x]) line[x] = qRgba(255, 255, 0, 230);
+      if (edges[static_cast<size_t>(y) * w + x])
+        line[x] = EdgeDetector::OVERLAY_COLOR;
     }
   }
   return overlay;
+}
+
+QImage CreateMapImage(const std::vector<uint8_t>& edges, int w, int h)
+{
+  QImage map(w, h, QImage::Format_RGB32);
+  map.fill(Qt::black);
+  for (int y = 0; y < h; ++y)
+  {
+    QRgb* line = reinterpret_cast<QRgb*>(map.scanLine(y));
+    for (int x = 0; x < w; ++x)
+    {
+      if (edges[static_cast<size_t>(y) * w + x])
+        line[x] = qRgb(255, 255, 255);
+    }
+  }
+  return map;
+}
+
+EdgeDetector::Result MakeResult(std::vector<uint8_t> edges, int w, int h)
+{
+  EdgeDetector::Result result;
+  result.width = w;
+  result.height = h;
+  result.edge_map = std::move(edges);
+  result.overlay = CreateOverlay(result.edge_map, w, h);
+  result.map_image = CreateMapImage(result.edge_map, w, h);
+  return result;
+}
+
+std::vector<float> GreyValues(const QImage& image)
+{
+  const QImage gray = image.convertToFormat(QImage::Format_Grayscale8);
+  std::vector<float> values(static_cast<size_t>(gray.width()) * gray.height());
+  for (int y = 0; y < gray.height(); ++y)
+  {
+    const uchar* row = gray.constScanLine(y);
+    for (int x = 0; x < gray.width(); ++x)
+      values[static_cast<size_t>(y) * gray.width() + x] = static_cast<float>(row[x]);
+  }
+  return values;
 }
 
 }  // namespace
@@ -244,14 +285,7 @@ EdgeDetector::Result EdgeDetector::Detect(const QImage& image)
   // The 5x5 kernels give no response on images smaller than the kernel, and the border
   // replication below would call std::clamp with lo > hi (out-of-bounds access).
   if (w < kKernelSize || h < kKernelSize)
-  {
-    Result result;
-    result.width = w;
-    result.height = h;
-    result.edge_map.assign(static_cast<size_t>(w) * h, 0);
-    result.overlay = CreateOverlay(result.edge_map, w, h);
-    return result;
-  }
+    return MakeResult(std::vector<uint8_t>(static_cast<size_t>(w) * h, 0), w, h);
 
   // Gaussian 5x5 blur (denoising before LoG)
   polyseg::Frame<uint8_t> blurred(static_cast<uint16_t>(w), static_cast<uint16_t>(h), uint8_t{0});
@@ -282,11 +316,47 @@ EdgeDetector::Result EdgeDetector::Detect(const QImage& image)
   // Zhang-Suen thinning to 1-pixel skeleton
   ThinZhangSuen(edges, w, h);
 
-  Result result;
-  result.width = w;
-  result.height = h;
-  result.edge_map = std::move(edges);
-  result.overlay = CreateOverlay(result.edge_map, w, h);
+  return MakeResult(std::move(edges), w, h);
+}
+
+EdgeDetector::Params EdgeDetector::Params::FromSettings(const EdgeAssistSettings& settings)
+{
+  Params p;
+  p.algorithm = settings.edge_algorithm;
+  p.canny.sigma = static_cast<float>(settings.canny_sigma);
+  p.canny.auto_thresholds = settings.canny_auto_thresholds;
+  p.canny.low = static_cast<float>(settings.canny_low);
+  p.canny.high = static_cast<float>(settings.canny_high);
+  p.use_temperature = settings.edges_on_temperature;
+  return p;
+}
+
+bool EdgeDetector::Params::operator==(const Params& o) const
+{
+  return algorithm == o.algorithm && canny.sigma == o.canny.sigma &&
+         canny.auto_thresholds == o.canny.auto_thresholds && canny.low == o.canny.low &&
+         canny.high == o.canny.high && use_temperature == o.use_temperature;
+}
+
+EdgeDetector::Result EdgeDetector::Detect(const QImage& image, const Params& params,
+                                          const std::vector<float>* temperatures)
+{
+  if (params.algorithm != EdgeAssistSettings::kEdgeCanny)
+    return Detect(image);
+  if (image.isNull())
+    return {};
+
+  const int w = image.width();
+  const int h = image.height();
+  const bool on_temperature = params.use_temperature && temperatures != nullptr &&
+                              temperatures->size() == static_cast<size_t>(w) * h;
+  const edgefit::CannyResult canny =
+      edgefit::Canny(on_temperature ? *temperatures : GreyValues(image), w, h, params.canny);
+  spdlog::debug("[EdgeDetect] Canny on {}: low={} high={} max={}",
+                on_temperature ? "temperatures" : "grey levels", canny.low, canny.high,
+                canny.max_magnitude);
+  Result result = MakeResult(canny.edges, w, h);
+  result.from_temperature = on_temperature;
   return result;
 }
 

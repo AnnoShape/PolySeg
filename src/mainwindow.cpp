@@ -275,6 +275,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   // Edge assist (all modes off by default)
   connect(ui->actionShowIsotherms, &QAction::toggled, ui->label,
           &PolygonCanvas::SetIsothermsVisible);
+  connect(ui->actionShowEdges, &QAction::toggled, ui->label, &PolygonCanvas::SetEdgesVisible);
   connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
           &PolygonCanvas::SetGradientSnapEnabled);
   connect(ui->actionLiveWire, &QAction::toggled, ui->label, &PolygonCanvas::SetLiveWireEnabled);
@@ -3223,6 +3224,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Keyboard Shortcuts"] = ui->actionKeyboardShortcuts;
   action_map["Class Guideline"] = ui->actionShowClassGuideline;
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
+  action_map["Show Edges"] = ui->actionShowEdges;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
   action_map["Livewire Edges"] = ui->actionLiveWire;
   action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;

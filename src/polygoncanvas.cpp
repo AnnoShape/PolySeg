@@ -64,7 +64,7 @@ void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
   edges_ = EdgeDetector::Result{};
   spdlog::debug("[EdgeSnap] setPixmap called, size={}x{}, snap={}", pm.width(), pm.height(),
                snap_to_edges_);
-  if (snap_to_edges_) ComputeEdges();
+  EnsureEdges();
 }
 
 void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
@@ -96,7 +96,7 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
   snap_preview_.reset();
   if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   edges_ = EdgeDetector::Result{};
-  if (snap_to_edges_) ComputeEdges();
+  EnsureEdges();
 }
 
 void PolygonCanvas::SetClassColors(const QVector<QColor>& colors)
@@ -114,15 +114,28 @@ void PolygonCanvas::SetSnapToEdges(bool enabled)
   snap_to_edges_ = enabled;
   spdlog::debug("[EdgeSnap] SetSnapToEdges({}), pixmap null={}, edges valid={}", enabled,
                pixmap().isNull(), edges_.isValid());
-  if (enabled && !edges_.isValid()) ComputeEdges();
+  EnsureEdges();
   repaint();
 }
 
 void PolygonCanvas::SetEdgeMapOnly(bool enabled)
 {
   edge_map_only_ = enabled;
-  if (enabled && !edges_.isValid()) ComputeEdges();
+  EnsureEdges();
   repaint();
+}
+
+void PolygonCanvas::SetEdgesVisible(bool visible)
+{
+  edges_visible_ = visible;
+  EnsureEdges();
+  repaint();
+}
+
+void PolygonCanvas::EnsureEdges()
+{
+  if (EdgeMapNeeded() && !edges_.isValid())
+    ComputeEdges();
 }
 
 void PolygonCanvas::ComputeEdges()
@@ -132,12 +145,18 @@ void PolygonCanvas::ComputeEdges()
     spdlog::debug("[EdgeSnap] ComputeEdges: pixmap is null, skipping");
     return;
   }
-  spdlog::debug("[EdgeSnap] ComputeEdges: detecting...");
-  edges_ = EdgeDetector::Detect(pixmap().toImage());
+  const auto params = EdgeDetector::Params::FromSettings(edge_assist_.Settings());
+  // Only a temperature file counts: the grey-level fallback is the image itself
+  const std::vector<float>* temperatures =
+      params.algorithm == EdgeAssistSettings::kEdgeCanny && params.use_temperature
+          ? edge_assist_.FileTemperatures()
+          : nullptr;
+  edges_ = EdgeDetector::Detect(pixmap().toImage(), params, temperatures);
   const long edge_count =
       std::count(edges_.edge_map.begin(), edges_.edge_map.end(), uint8_t{1});
-  spdlog::debug("[EdgeSnap] ComputeEdges: found {} edge pixels ({}x{})", edge_count, edges_.width,
-               edges_.height);
+  spdlog::debug("[EdgeSnap] ComputeEdges: found {} edge pixels ({}x{}, {})", edge_count,
+                edges_.width, edges_.height,
+                edges_.from_temperature ? "temperatures" : "grey levels");
   repaint();
 }
 
@@ -1228,28 +1247,22 @@ void PolygonCanvas::DrawImage(QPainter& painter)
 
 void PolygonCanvas::DrawEdgeOverlay(QPainter& painter)
 {
-  if (edges_.overlay.isNull()) return;
-
+  // Both images are built with the edge map; the painter only scales them (a scaled copy
+  // would be huge at high zoom)
+  if (!edges_.isValid())
+    return;
   if (edge_map_only_)
   {
-    QImage bw(edges_.width, edges_.height, QImage::Format_RGB32);
-    bw.fill(Qt::black);
-    for (int y = 0; y < edges_.height; ++y)
-    {
-      QRgb* line = reinterpret_cast<QRgb*>(bw.scanLine(y));
-      for (int x = 0; x < edges_.width; ++x)
-      {
-        if (edges_.edge_map[static_cast<size_t>(y * edges_.width + x)])
-          line[x] = qRgb(255, 255, 255);
-      }
-    }
-    // Painter scaling instead of QImage::scaled: at high zoom a scaled copy would be huge
-    painter.drawImage(view_.ImageRectInView(bw.size()), bw);
+    painter.drawImage(view_.ImageRectInView(edges_.map_image.size()), edges_.map_image);
     return;
   }
-
-  if (!snap_to_edges_) return;
+  if (!edges_visible_)
+    return;
+  // Same opacity as the isotherms; pixels stay sharp when zoomed in
+  painter.save();
+  painter.setOpacity(std::clamp(edge_assist_.Settings().opacity, 0.0, 1.0));
   painter.drawImage(view_.ImageRectInView(edges_.overlay.size()), edges_.overlay);
+  painter.restore();
 }
 
 QPointF PolygonCanvas::DragTarget(const QPointF& pos, Qt::KeyboardModifiers modifiers)
@@ -1543,7 +1556,16 @@ void PolygonCanvas::SetLiveWireEnabled(bool enabled)
 
 void PolygonCanvas::SetEdgeAssistSettings(const EdgeAssistSettings& settings)
 {
+  const EdgeAssistSettings old_settings = edge_assist_.Settings();
   edge_assist_.SetSettings(settings);
+  // The edge map depends on its parameters and, through the temperature file, on the folder
+  const EdgeAssistSettings& now = edge_assist_.Settings();
+  if (EdgeDetector::Params::FromSettings(now) != EdgeDetector::Params::FromSettings(old_settings) ||
+      now.temperature_dir != old_settings.temperature_dir)
+  {
+    edges_ = EdgeDetector::Result{};
+    EnsureEdges();
+  }
   if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   // Temperatures may have changed (grey mapping, temperature folder): refresh the readout
   const QPoint pixel = readout_pixel_;

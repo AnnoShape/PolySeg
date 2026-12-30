@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <segcore/annotation_set.h>
 #include <segcore/iannotation_set.h>
+#include <segcore/normalized_format_serializer.h>
 #include <segcore/segment.h>
 #include <segcore/types.h>
 
@@ -21,15 +22,11 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
-#include "polygoncanvas.h"
-#include <segcore/annotation_set.h>
-#include <segcore/iannotation_set.h>
-#include <segcore/normalized_format_serializer.h>
-#include <segcore/segment.h>
-#include <segcore/types.h>
-
+#include <algorithm>
 #include <cmath>
 #include <limits>
+
+#include "polygoncanvas.h"
 
 // Suppress gmock warnings from -Wshadow and -Wold-style-cast in generated code
 #pragma GCC diagnostic push
@@ -2640,13 +2637,141 @@ TEST_F(PolygonCanvasInteractionTest, EdgeMapOnlyShowsEdgesOnBlack)
     if (image.pixel(x, 20) == qRgb(255, 255, 255))
       EXPECT_NEAR(x, 32, 2);
 
-  // Without edge map only, the snap overlay is drawn over the image
+  // Without edge map only the image is back; Snap to Edges alone draws no overlay
   canvas_.SetEdgeMapOnly(false);
   EXPECT_EQ(Render(&canvas_).pixel(50, 20), qRgb(255, 255, 255));
   canvas_.SetSnapToEdges(true);
-  const QImage overlay = Render(&canvas_);
-  EXPECT_EQ(overlay.pixel(5, 20), qRgb(0, 0, 0));
-  EXPECT_EQ(overlay.pixel(50, 20), qRgb(255, 255, 255));
+  const QImage snap = Render(&canvas_);
+  for (int x = 0; x < 64; ++x)
+    EXPECT_EQ(snap.pixel(x, 20), x < 32 ? qRgb(0, 0, 0) : qRgb(255, 255, 255)) << x;
+}
+
+// Pixels of row y in [x0, x1] that are neither black nor white (an overlay was blended in)
+int TintedPixels(const QImage& image, int y, int x0, int x1)
+{
+  int n = 0;
+  for (int x = x0; x <= x1; ++x)
+  {
+    const QRgb p = image.pixel(x, y);
+    if (p != qRgb(0, 0, 0) && p != qRgb(255, 255, 255))
+      ++n;
+  }
+  return n;
+}
+
+TEST_F(PolygonCanvasInteractionTest, ShowEdgesDrawsTheOverlayWithIsothermOpacity)
+{
+  canvas_.setPixmap(StepPixmap());
+  EXPECT_FALSE(canvas_.Edges().isValid());  // nothing needs the edge map yet
+  EXPECT_EQ(TintedPixels(Render(&canvas_), 20, 0, 63), 0);
+
+  canvas_.SetEdgesVisible(true);
+  ASSERT_TRUE(canvas_.Edges().isValid());
+  const QImage shown = Render(&canvas_);
+  // One thin line at the step, nothing elsewhere
+  EXPECT_EQ(TintedPixels(shown, 20, 0, 63), 1);
+  EXPECT_EQ(TintedPixels(shown, 20, 30, 33), 1);
+  // Partly transparent (default opacity 0.6): blended, not pure magenta
+  bool blended = false;
+  for (int x = 30; x <= 33; ++x)
+    blended = blended ||
+              (shown.pixel(x, 20) != qRgb(0, 0, 0) && shown.pixel(x, 20) != qRgb(255, 255, 255) &&
+               shown.pixel(x, 20) != (EdgeDetector::OVERLAY_COLOR | 0xff000000));
+  EXPECT_TRUE(blended);
+
+  EdgeAssistSettings opaque;
+  opaque.opacity = 1.0;
+  canvas_.SetEdgeAssistSettings(opaque);
+  EXPECT_GT(CountPixels(Render(&canvas_), EdgeDetector::OVERLAY_COLOR), 0);
+
+  canvas_.SetEdgesVisible(false);
+  EXPECT_EQ(TintedPixels(Render(&canvas_), 20, 0, 63), 0);
+}
+
+TEST_F(PolygonCanvasInteractionTest, EdgeMapIsCachedPerImageAndSettings)
+{
+  canvas_.setPixmap(StepPixmap());
+  canvas_.SetEdgesVisible(true);
+  const uint8_t* cached = canvas_.Edges().edge_map.data();
+  // Painting and the other edge modes reuse the map
+  Render(&canvas_);
+  canvas_.SetSnapToEdges(true);
+  canvas_.SetEdgeMapOnly(true);
+  Render(&canvas_);
+  canvas_.SetEdgeMapOnly(false);
+  EXPECT_EQ(canvas_.Edges().edge_map.data(), cached);
+
+  // A setting the edges do not depend on keeps it
+  EdgeAssistSettings settings;
+  settings.isotherm_step = 2.0;
+  canvas_.SetEdgeAssistSettings(settings);
+  EXPECT_EQ(canvas_.Edges().edge_map.data(), cached);
+
+  // An edge parameter recomputes it at once
+  settings.edge_algorithm = EdgeAssistSettings::kEdgeLoG;
+  canvas_.SetEdgeAssistSettings(settings);
+  ASSERT_TRUE(canvas_.Edges().isValid());
+  EXPECT_NE(canvas_.Edges().edge_map.data(), cached);
+  cached = canvas_.Edges().edge_map.data();
+
+  // So does a new image
+  canvas_.setPixmap(GrayPixmap(40, 30));
+  ASSERT_TRUE(canvas_.Edges().isValid());
+  EXPECT_NE(canvas_.Edges().edge_map.data(), cached);
+  EXPECT_EQ(canvas_.Edges().width, 40);
+  EXPECT_EQ(std::count(canvas_.Edges().edge_map.begin(), canvas_.Edges().edge_map.end(), 1), 0);
+
+  // Without a mode that needs it a new image leaves it empty
+  canvas_.SetEdgesVisible(false);
+  canvas_.SetSnapToEdges(false);
+  canvas_.setPixmap(StepPixmap());
+  EXPECT_FALSE(canvas_.Edges().isValid());
+}
+
+TEST_F(PolygonCanvasInteractionTest, CannyEdgesUseTheTemperatureFileWhenEnabled)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  // Uniform grey image; its temperature matrix has a step between columns 19 and 20
+  const QString image_path = dir.filePath("frame.png");
+  QImage grey(48, 32, QImage::Format_Grayscale8);
+  grey.fill(128);
+  ASSERT_TRUE(grey.save(image_path));
+  QFile file(dir.filePath("frame.txt"));
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Text));
+  for (int y = 0; y < grey.height(); ++y)
+  {
+    QByteArray line;
+    for (int x = 0; x < grey.width(); ++x)
+      line += (x < 20 ? "25.0" : "31.5") + QByteArray(" ");
+    file.write(line.trimmed() + "\n");
+  }
+  file.close();
+
+  EdgeAssistSettings settings = SharpEdgeAssistSettings();
+  canvas_.SetEdgeAssistSettings(settings);
+  canvas_.SetEdgesVisible(true);
+  canvas_.setPixmap(QPixmap::fromImage(grey), image_path);
+  const EdgeDetector::Result& edges = canvas_.Edges();
+  ASSERT_TRUE(edges.isValid());
+  EXPECT_TRUE(edges.from_temperature);
+  for (int y = 0; y < edges.height; ++y)
+  {
+    int in_row = 0;
+    for (int x = 0; x < edges.width; ++x)
+      if (edges.edge_map[static_cast<size_t>(y) * edges.width + x])
+      {
+        ++in_row;
+        EXPECT_NEAR(x, 19.5, 1.0);
+      }
+    EXPECT_EQ(in_row, 1) << "row " << y;
+  }
+
+  // Grey levels instead: the uniform image has no edges
+  settings.edges_on_temperature = false;
+  canvas_.SetEdgeAssistSettings(settings);
+  EXPECT_FALSE(canvas_.Edges().from_temperature);
+  EXPECT_EQ(std::count(canvas_.Edges().edge_map.begin(), canvas_.Edges().edge_map.end(), 1), 0);
 }
 
 TEST_F(PolygonCanvasInteractionTest, EdgeComputationWithoutImageIsSkipped)

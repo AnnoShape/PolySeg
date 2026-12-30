@@ -516,6 +516,29 @@ TEST(MainWindowShortcutsTest, StoredShortcutsWinOverDefaults)
   QSettings("PolySeg", "PolySeg").clear();
 }
 
+TEST(MainWindowShortcutsTest, ShowEdgesSitsNextToShowIsotherms)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+
+  auto* isotherms = Child<QAction>(&window, "actionShowIsotherms");
+  auto* edges = Child<QAction>(&window, "actionShowEdges");
+  EXPECT_TRUE(edges->isCheckable());
+  EXPECT_FALSE(edges->isChecked());
+  EXPECT_EQ(edges->shortcut(), QKeySequence("Ctrl+Shift+I"));
+  const QMenu* menu = nullptr;
+  for (QObject* o : isotherms->associatedObjects())
+    if (auto* m = qobject_cast<QMenu*>(o))
+      menu = m;
+  ASSERT_NE(menu, nullptr);
+  const QList<QAction*> actions = menu->actions();
+  const qsizetype at = actions.indexOf(isotherms);
+  ASSERT_GE(at, 0);
+  ASSERT_LT(at + 1, actions.size());
+  EXPECT_EQ(actions[at + 1], edges);
+  EXPECT_TRUE(window.KeyboardShortcutsHtml().contains("Show Edges"));
+}
+
 // Help > Keyboard Shortcuts used to be a fixed table that ignored keys changed by the user
 // (PS-910); it is generated from the actions now.
 TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
@@ -885,6 +908,12 @@ TEST(EdgeAssistSettingsDialogTest, ReturnsTheSettingsItWasGiven)
   in.fit_max_offset = 8.5;
   in.scale_with_image = false;
   in.reference_width = 640;
+  in.edge_algorithm = EdgeAssistSettings::kEdgeLoG;
+  in.canny_sigma = 2.5;
+  in.canny_auto_thresholds = false;
+  in.canny_low = 0.15;
+  in.canny_high = 0.45;
+  in.edges_on_temperature = false;
 
   EdgeAssistSettingsDialog dialog(in, 640);
   const EdgeAssistSettings out = dialog.GetSettings();
@@ -903,6 +932,43 @@ TEST(EdgeAssistSettingsDialogTest, ReturnsTheSettingsItWasGiven)
   EXPECT_DOUBLE_EQ(out.fit_max_offset, in.fit_max_offset);
   EXPECT_EQ(out.scale_with_image, in.scale_with_image);
   EXPECT_EQ(out.reference_width, in.reference_width);
+  EXPECT_EQ(out.edge_algorithm, in.edge_algorithm);
+  EXPECT_DOUBLE_EQ(out.canny_sigma, in.canny_sigma);
+  EXPECT_EQ(out.canny_auto_thresholds, in.canny_auto_thresholds);
+  EXPECT_DOUBLE_EQ(out.canny_low, in.canny_low);
+  EXPECT_DOUBLE_EQ(out.canny_high, in.canny_high);
+  EXPECT_EQ(out.edges_on_temperature, in.edges_on_temperature);
+  // LoG has no Canny parameters
+  EXPECT_FALSE(Child<QDoubleSpinBox>(&dialog, "canny_sigma")->isEnabled());
+  EXPECT_FALSE(Child<QCheckBox>(&dialog, "edges_on_temperature")->isEnabled());
+}
+
+TEST(EdgeAssistSettingsDialogTest, CannyControlsFollowAlgorithmAndThresholdMode)
+{
+  EdgeAssistSettingsDialog dialog(EdgeAssistSettings(), 0);
+  auto* algorithm = Child<QComboBox>(&dialog, "edge_algorithm");
+  auto* automatic = Child<QCheckBox>(&dialog, "canny_auto");
+  auto* low = Child<QDoubleSpinBox>(&dialog, "canny_low");
+  auto* high = Child<QDoubleSpinBox>(&dialog, "canny_high");
+  // Defaults: Canny with automatic thresholds
+  EXPECT_EQ(algorithm->currentData().toInt(), EdgeAssistSettings::kEdgeCanny);
+  EXPECT_TRUE(automatic->isEnabled());
+  EXPECT_FALSE(low->isEnabled());
+  automatic->setChecked(false);
+  EXPECT_TRUE(low->isEnabled());
+  EXPECT_TRUE(high->isEnabled());
+
+  // Low and high keep low <= high
+  high->setValue(0.5);
+  low->setValue(0.7);
+  EXPECT_DOUBLE_EQ(high->value(), 0.7);
+  high->setValue(0.2);
+  EXPECT_DOUBLE_EQ(low->value(), 0.2);
+
+  algorithm->setCurrentIndex(algorithm->findData(EdgeAssistSettings::kEdgeLoG));
+  EXPECT_FALSE(automatic->isEnabled());
+  EXPECT_FALSE(low->isEnabled());
+  EXPECT_EQ(dialog.GetSettings().edge_algorithm, EdgeAssistSettings::kEdgeLoG);
 }
 
 TEST(EdgeAssistSettingsDialogTest, RestoreDefaultsResetsNumericValues)

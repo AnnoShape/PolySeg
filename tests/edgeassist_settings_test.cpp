@@ -45,6 +45,12 @@ EdgeAssistSettings NonDefaultSettings()
   s.stats_ring_gap = 3.0;
   s.stats_ring_width = 7.0;
   s.export_stats_csv = true;
+  s.edge_algorithm = EdgeAssistSettings::kEdgeLoG;
+  s.canny_sigma = 2.25;
+  s.canny_auto_thresholds = false;
+  s.canny_low = 0.15;
+  s.canny_high = 0.55;
+  s.edges_on_temperature = false;
   return s;
 }
 
@@ -180,13 +186,26 @@ TEST(EdgeAssistProjectSettingsTest, FromJsonRestoresUnorderedGreyMapping)
   EXPECT_LT(s.gray_t_min, s.gray_t_max);
 }
 
+TEST(EdgeAssistProjectSettingsTest, CannyLowIsNeverAboveHigh)
+{
+  QJsonObject o;
+  o["canny_low"] = 0.8;
+  o["canny_high"] = 0.4;
+  const EdgeAssistSettings s = EdgeAssistSettings::FromJson(o);
+  EXPECT_DOUBLE_EQ(s.canny_high, 0.4);
+  EXPECT_DOUBLE_EQ(s.canny_low, 0.4);
+  // An unknown algorithm number is clamped to a known one
+  o["edge_algorithm"] = 7;
+  EXPECT_EQ(EdgeAssistSettings::FromJson(o).edge_algorithm, EdgeAssistSettings::kEdgeCanny);
+}
+
 TEST(EdgeAssistProjectSettingsTest, RangesAreTheClampingRanges)
 {
-  for (const char* key : {"isotherm_step", "opacity", "smoothing_sigma", "gray_t_min",
-                          "gray_t_max", "snap_radius", "livewire_epsilon",
-                          "livewire_length_penalty", "livewire_margin", "simplify_tolerance",
-                          "fit_max_offset", "stats_ring_gap", "stats_ring_width", "bold_every",
-                          "reference_width"})
+  for (const char* key :
+       {"isotherm_step", "opacity", "smoothing_sigma", "gray_t_min", "gray_t_max", "snap_radius",
+        "livewire_epsilon", "livewire_length_penalty", "livewire_margin", "simplify_tolerance",
+        "fit_max_offset", "stats_ring_gap", "stats_ring_width", "bold_every", "reference_width",
+        "canny_sigma", "canny_low", "canny_high", "edge_algorithm"})
   {
     const auto [min, max] = EdgeAssistSettings::Range(key);
     ASSERT_LT(min, max) << key;
@@ -197,7 +216,8 @@ TEST(EdgeAssistProjectSettingsTest, RangesAreTheClampingRanges)
     // A grey bound clamped across the other one resets the mapping, so only the
     // direction that keeps gray_t_min < gray_t_max is checked for them
     const QString k(key);
-    if (k != "gray_t_min")
+    // canny_low is also kept at or below canny_high
+    if (k != "gray_t_min" && k != "canny_low")
       EXPECT_DOUBLE_EQ(EdgeAssistSettings::FromJson(above).ToJson()[key].toDouble(), max) << key;
     if (k != "gray_t_max")
       EXPECT_DOUBLE_EQ(EdgeAssistSettings::FromJson(below).ToJson()[key].toDouble(), min) << key;
@@ -218,11 +238,26 @@ TEST(EdgeAssistProjectSettingsTest, ProjectJsonHoldsOnlyResultParameters)
     EXPECT_FALSE(project.contains(user_key)) << user_key;
     EXPECT_FALSE(EdgeAssistSettings::IsProjectKey(user_key)) << user_key;
   }
-  for (const char* key :
-       {"smoothing_sigma", "gray_t_min", "gray_t_max", "snap_radius", "livewire_epsilon",
-        "livewire_length_penalty", "livewire_margin", "simplify_tolerance", "fit_max_offset",
-        "scale_with_image", "reference_width", "stats_ring_gap", "stats_ring_width",
-        "export_stats_csv"})
+  for (const char* key : {"smoothing_sigma",
+                          "gray_t_min",
+                          "gray_t_max",
+                          "snap_radius",
+                          "livewire_epsilon",
+                          "livewire_length_penalty",
+                          "livewire_margin",
+                          "simplify_tolerance",
+                          "fit_max_offset",
+                          "scale_with_image",
+                          "reference_width",
+                          "stats_ring_gap",
+                          "stats_ring_width",
+                          "export_stats_csv",
+                          "edge_algorithm",
+                          "canny_sigma",
+                          "canny_auto_thresholds",
+                          "canny_low",
+                          "canny_high",
+                          "edges_on_temperature"})
   {
     EXPECT_TRUE(project.contains(key)) << key;
     EXPECT_TRUE(EdgeAssistSettings::IsProjectKey(key)) << key;

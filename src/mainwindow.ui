@@ -141,6 +141,7 @@
      <string>Edge Assist</string>
     </property>
     <addaction name="actionShowIsotherms"/>
+    <addaction name="actionShowEdges"/>
     <addaction name="actionGradientSnap"/>
     <addaction name="actionLiveWire"/>
     <addaction name="separator"/>
@@ -524,6 +525,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+I</string>
+   </property>
+  </action>
+  <action name="actionShowEdges">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Show Edges</string>
+   </property>
+   <property name="toolTip">
+    <string>Overlay the detected edges (Canny or LoG, see Edge Assist Settings) that Snap to Edges uses (Ctrl+Shift+I)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+I</string>
    </property>
   </action>
   <action name="actionGradientSnap">
