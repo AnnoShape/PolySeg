@@ -254,6 +254,11 @@ class EdgeAssist
   float SmoothingSigma() const;
   static constexpr double MAX_EFFECTIVE_SIGMA = 20.0;
   edgefit::RingParams StatsRing() const;
+  // True when the image has a readable temperature file, loading it if needed. Grey levels are
+  // not enough.
+  bool HasTemperatureFile() { return EnsureTemperature() && uses_temperature_file_; }
+  // Changes whenever the temperatures of the image may have changed.
+  uint64_t TemperatureGeneration() const { return temperature_generation_; }
 
   // Snap, LiveWire and FitPolygon take and return image coordinates in the pixel-edge convention
   // (see segcore::Point2D). The edge field holds one sample per pixel at the pixel centre, so

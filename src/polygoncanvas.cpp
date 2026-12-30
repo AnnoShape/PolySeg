@@ -47,6 +47,9 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
   connect(&livewire_timer_, &QTimer::timeout, this, &PolygonCanvas::OnLiveWirePreviewTimer);
   connect(&field_builder_, &EdgeFieldBuilder::FieldAdopted, this,
           &PolygonCanvas::OnEdgeFieldAdopted);
+  polygon_stats_timer_.setSingleShot(true);
+  polygon_stats_timer_.setInterval(POLYGON_STATS_INTERVAL_MS);
+  connect(&polygon_stats_timer_, &QTimer::timeout, this, &PolygonCanvas::UpdatePolygonTemperature);
 }
 
 void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
@@ -455,6 +458,7 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
     return;
   }
   cursor_pos_ = WidgetToImage(ev->position());
+  cursor_on_canvas_ = true;
 
   UpdateVertexHighlights(ev->modifiers());
 
@@ -799,6 +803,7 @@ void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
 
 void PolygonCanvas::leaveEvent(QEvent* ev)
 {
+  cursor_on_canvas_ = false;
   snap_preview_.reset();
   UpdateVertexHighlights(Qt::NoModifier);
   update();
@@ -829,6 +834,8 @@ void PolygonCanvas::paintEvent(QPaintEvent*)
   DrawCompletedSegments(painter);
   DrawInProgressSegment(painter);
   DrawEdgeAssistPreview(painter);
+  if (!polygon_stats_timer_.isActive())
+    polygon_stats_timer_.start();
 }
 
 QSize PolygonCanvas::GetOriginalImageSize() const
@@ -934,22 +941,21 @@ bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized,
   return true;
 }
 
+segcore::SegmentId PolygonCanvas::VisibleSegmentAt(const QPointF& pos) const
+{
+  const auto& all = annotation_set_->GetSegments();
+  if (!polygons_hidden_ && !current_class_only_)
+    return segcore::HitTestSegment(all, qt_adapter::FromQPointF(pos));
+  std::vector<segcore::Segment> visible;
+  std::copy_if(all.begin(), all.end(), std::back_inserter(visible),
+               [this](const segcore::Segment& seg) { return IsSegmentVisible(seg); });
+  return segcore::HitTestSegment(visible, qt_adapter::FromQPointF(pos));
+}
+
 void PolygonCanvas::SelectPolygon(const QPointF& pos)
 {
   if (annotation_set_ == nullptr) return;
-  const auto& all = annotation_set_->GetSegments();
-  segcore::SegmentId seg_id = segcore::kInvalidSegmentId;
-  if (polygons_hidden_ || current_class_only_)
-  {
-    std::vector<segcore::Segment> visible;
-    std::copy_if(all.begin(), all.end(), std::back_inserter(visible),
-                 [this](const segcore::Segment& seg) { return IsSegmentVisible(seg); });
-    seg_id = segcore::HitTestSegment(visible, qt_adapter::FromQPointF(pos));
-  }
-  else
-  {
-    seg_id = segcore::HitTestSegment(all, qt_adapter::FromQPointF(pos));
-  }
+  const segcore::SegmentId seg_id = VisibleSegmentAt(pos);
   annotation_set_->DeselectAll();
   if (seg_id != segcore::kInvalidSegmentId)
   {
@@ -1512,6 +1518,67 @@ void PolygonCanvas::UpdateCursorTemperature(const QPoint& pixel)
           .arg(value)
           .arg(edge_assist_.UsesTemperatureFile() ? "" : " (grey estimate)")
           .arg(incomplete ? "  (isotherms incomplete)" : ""));
+}
+
+void PolygonCanvas::UpdatePolygonTemperature()
+{
+  // A dragged polygon changes with every mouse move; its values follow after the release
+  if (drag_active_)
+    return;
+  const QString text = PolygonTemperatureText();
+  if (text == polygon_temperature_text_)
+    return;
+  polygon_temperature_text_ = text;
+  emit PolygonTemperatureChanged(text);
+}
+
+QString PolygonCanvas::PolygonTemperatureText()
+{
+  if (annotation_set_ == nullptr)
+    return {};
+  segcore::SegmentId id =
+      cursor_on_canvas_ ? VisibleSegmentAt(cursor_pos_) : segcore::kInvalidSegmentId;
+  if (id == segcore::kInvalidSegmentId)
+    id = annotation_set_->GetSelectedSegmentId();
+  if (id == segcore::kInvalidSegmentId || !edge_assist_.HasTemperatureFile())
+    return {};
+
+  const std::vector<segcore::Segment>& segments = annotation_set_->GetSegments();
+  const edgefit::RingParams ring = edge_assist_.StatsRing();
+  const bool current =
+      polygon_stats_.valid &&
+      polygon_stats_.temperature_generation == edge_assist_.TemperatureGeneration() &&
+      polygon_stats_.ring.gap == ring.gap && polygon_stats_.ring.width == ring.width &&
+      std::equal(segments.begin(), segments.end(), polygon_stats_.polygons.begin(),
+                 polygon_stats_.polygons.end(), [](const segcore::Segment& seg, const auto& cached)
+                 { return seg.id == cached.first && seg.points == cached.second; });
+  if (!current)
+  {
+    polygon_stats_ = PolygonStatsCache();
+    polygon_stats_.valid = true;
+    polygon_stats_.temperature_generation = edge_assist_.TemperatureGeneration();
+    polygon_stats_.ring = ring;
+    for (const segcore::Segment& seg : segments)
+      polygon_stats_.polygons.emplace_back(seg.id, seg.points);
+    if (auto rows = edge_assist_.PolygonStats(segments))
+      polygon_stats_.rows = std::move(*rows);
+  }
+
+  const int row = EdgeAssist::RowOfSegment(polygon_stats_.rows, id);
+  if (row < 0)
+    return {};
+  const edgefit::PolygonTemperatureStats& stats =
+      polygon_stats_.rows[static_cast<size_t>(row)].stats;
+  if (!stats.inside.IsValid())
+    return {};
+  const auto number = [](float value) { return QString::number(value, 'f', 2); };
+  QString text = QString("Polygon T mean %1 C (min %2, max %3, std %4)")
+                     .arg(number(stats.inside.mean), number(stats.inside.min),
+                          number(stats.inside.max), number(stats.inside.stddev));
+  if (stats.HasDeltaT())
+    text +=
+        QString(", delta-T %1%2 C").arg(stats.DeltaT() >= 0.0f ? "+" : "", number(stats.DeltaT()));
+  return text;
 }
 
 float PolygonCanvas::QuantizedOverlayScale(float scale)
