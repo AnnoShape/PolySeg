@@ -18,14 +18,38 @@ reformat whole files in a feature merge request. New files are formatted in full
 Configuration: `.clang-format`. CI (`format-check`) uses clang-format 18 from Ubuntu 24.04.
 
 ### clang-tidy
-Static analysis for code quality:
+Static analysis for code quality. It needs a build directory with `compile_commands.json` and the
+generated Qt headers:
 
 ```bash
-# Analyze C++ files (requires C++17)
-clang-tidy -checks=* libs/imgproc/convolution.h -- -std=c++17 -Ilibs
+cmake -S . -B build-tidy -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build-tidy --target PolySeg_lib_autogen
+# Files changed since the merge base with origin/master (as CI does)
+tools/check_clang_tidy.sh build-tidy
+# The blocking checks on every source file
+tools/check_clang_tidy.sh build-tidy --all
 ```
 
-Configuration: `.clang-tidy`
+A small set of checks for likely memory errors and undefined behaviour (`BLOCKING_CHECKS` in the
+script) runs on the whole changed files of `src/` and `libs/` and fails the CI job `clang-tidy`.
+All checks of `.clang-tidy` are reported for the changed lines only and never fail.
+
+Configuration: `.clang-tidy`. CI uses clang-tidy 18 from Ubuntu 24.04. After editing the file run
+`clang-tidy --verify-config`: one unknown key makes clang-tidy ignore the whole file.
+
+### Sanitizers
+`POLYSEG_SANITIZE` builds everything (application, libraries, tests, spdlog, googletest) with
+AddressSanitizer and UndefinedBehaviorSanitizer (GCC or Clang), as the CI job `test-sanitizers` does:
+
+```bash
+cmake -S . -B build-sanitizers -DCMAKE_BUILD_TYPE=Debug -DPOLYSEG_SANITIZE=address,undefined
+cmake --build build-sanitizers -j$(nproc)
+cd build-sanitizers
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ctest --output-on-failure
+```
+
+Any report, including a memory leak, fails the test. There is no suppressions file because no Qt
+false positive is known; if one appears, add a file under `tests/` and pass it with `LSAN_OPTIONS`.
 
 ### cppcheck
 Static code analysis tool:
