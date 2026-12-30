@@ -56,6 +56,7 @@
 #include "datafileimport.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
+#include "datasetimporter.h"
 #include "edgeassistdialogs.h"
 #include "filestamp.h"
 #include "imageextensions.h"
@@ -65,6 +66,7 @@
 #include "imageremoval.h"
 #include "imageresume.h"
 #include "importedimagename.h"
+#include "labelimportdialog.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
@@ -234,6 +236,9 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionImportDataAsImage, &QAction::triggered, this, &MainWindow::ImportDataAsImage);
   connect(ui->actionSave, &QAction::triggered, this, &MainWindow::Save);
   connect(ui->actionExportDataset, &QAction::triggered, this, &MainWindow::ExportDataset);
+  connect(ui->actionImportCoco, &QAction::triggered, this, &MainWindow::ImportCocoLabels);
+  connect(ui->actionImportYolo, &QAction::triggered, this, &MainWindow::ImportYoloLabels);
+  connect(ui->actionImportLabelMe, &QAction::triggered, this, &MainWindow::ImportLabelMeLabels);
   connect(ui->actionRemoveImage, &QAction::triggered, this,
           &MainWindow::RemoveCurrentImageFromProject);
   connect(ui->actionExit, &QAction::triggered, this, &QMainWindow::close);
@@ -950,6 +955,153 @@ void MainWindow::ExportDataset()
                               .arg(result.written_files.size())
                               .arg(result.removed_files.size());
   QMessageBox::information(this, "Export Dataset", message + skipped);
+}
+
+void MainWindow::ImportCocoLabels()
+{
+  if (project_directory_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+  const QString path = QFileDialog::getOpenFileName(this, "Import COCO Labels",
+                                                    QFileInfo(project_directory_).absolutePath(),
+                                                    "COCO JSON (*.json);;All Files (*)");
+  if (path.isEmpty())
+    return;
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly))
+  {
+    QMessageBox::critical(this, "Import Labels",
+                          QString("Cannot read %1:\n%2").arg(path, file.errorString()));
+    return;
+  }
+  ImportedDataset dataset;
+  {
+    WaitCursorGuard wait_cursor;
+    dataset = ReadCocoDataset(file.readAll());
+  }
+  ImportLabelDataset(dataset);
+}
+
+void MainWindow::ImportYoloLabels()
+{
+  if (project_directory_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+  const QString directory =
+      QFileDialog::getExistingDirectory(this, "Import YOLO Segmentation Labels: Label Folder",
+                                        QFileInfo(project_directory_).absolutePath());
+  if (directory.isEmpty())
+    return;
+  // Cancel: the classes are named after their ids
+  const QString class_file = QFileDialog::getOpenFileName(
+      this, "Class Names (data.yaml or classes.txt; Cancel to go on without names)",
+      QFileInfo(directory).absolutePath(),
+      "Class names (*.yaml *.yml *.txt *.names);;All Files (*)");
+  ImportedDataset dataset;
+  {
+    WaitCursorGuard wait_cursor;
+    dataset = ReadYoloDataset(directory, class_file);
+  }
+  ImportLabelDataset(dataset);
+}
+
+void MainWindow::ImportLabelMeLabels()
+{
+  if (project_directory_.isEmpty())
+  {
+    QMessageBox::warning(this, "No Project", "Please open a project first.");
+    return;
+  }
+  const QStringList files = QFileDialog::getOpenFileNames(
+      this, "Import LabelMe Labels", QFileInfo(project_directory_).absolutePath(),
+      "LabelMe JSON (*.json);;All Files (*)");
+  if (files.isEmpty())
+    return;
+  ImportedDataset dataset;
+  {
+    WaitCursorGuard wait_cursor;
+    dataset = ReadLabelMeDataset(files);
+  }
+  ImportLabelDataset(dataset);
+}
+
+void MainWindow::ImportLabelDataset(const ImportedDataset& dataset)
+{
+  if (!dataset.error.isEmpty())
+  {
+    QMessageBox::critical(this, "Import Labels", dataset.error);
+    return;
+  }
+  // The label file of the open image may be replaced: save it first, as on navigation
+  ui->label->FinishCurrentPolygon();
+  if (!ConfirmCurrentImageSaved())
+    return;
+
+  LabelImportRequest request;
+  request.project_directory = project_directory_;
+  request.images = image_list_;
+  request.blocked_images = label_blocked_images_;
+  LabelImportDialog dialog(dataset, project_config_.GetClasses(),
+                           CountLabeledMatches(dataset, request), this);
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  request.replace_existing = dialog.ReplaceExisting();
+
+  // New classes are saved before any label file refers to them
+  const ProjectConfig previous_config = project_config_;
+  bool classes_added = false;
+  for (const LabelImportDialog::Mapping& mapping : dialog.Mappings())
+  {
+    if (mapping.target == LabelImportDialog::kSkipClass)
+      continue;
+    int class_id = mapping.target;
+    if (class_id == LabelImportDialog::kCreateClass)
+    {
+      // Finds the class when an earlier dataset class of the same name created it
+      const DetectionClass created = ResolveDetectionClass(project_config_, mapping.name, -1);
+      class_id = created.id;
+      classes_added = classes_added || created.created;
+    }
+    request.class_map.insert(mapping.source_class, class_id);
+  }
+  if (classes_added && !SaveProjectConfig())
+  {
+    project_config_ = previous_config;
+    QMessageBox::critical(
+        this, "Import Labels",
+        "The new classes could not be saved, so no labels were imported.\n\n" + last_save_error_);
+    return;
+  }
+
+  LabelImportResult result;
+  {
+    WaitCursorGuard wait_cursor;
+    result = ImportLabels(dataset, request);
+  }
+
+  image_list_model_->RefreshAll();
+  if (current_image_index_ >= 0)
+    LoadImageAtIndex(current_image_index_);  // its labels as they are on disk now
+  const auto& classes = project_config_.GetClasses();
+  if (!classes.isEmpty() && FindClassById(classes, current_class_id_) == nullptr)
+    OnClassSelected(0);
+  ui->label->SetClassColors(BuildClassColorTable());
+  ui->label->update();
+  UpdateStatusBar();
+  RefreshClassGuideline();
+
+  const QString details = FormatImportDetails(result);
+  spdlog::info("Label import: {}\n{}", FormatImportSummary(result).toStdString(),
+               details.toStdString());
+  QMessageBox box(result.failed.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+                  "Import Labels", FormatImportSummary(result), QMessageBox::Ok, this);
+  if (!details.isEmpty())
+    box.setDetailedText(details);
+  box.exec();
 }
 
 bool MainWindow::SaveProjectConfig()

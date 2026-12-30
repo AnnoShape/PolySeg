@@ -27,6 +27,7 @@ QT_END_NAMESPACE
 
 class AIPluginManager;
 struct BatchDetectSummary;
+struct ImportedDataset;
 class ClassGuidelineWindow;
 class ImageListDock;
 class ImageListModel;
@@ -64,6 +65,13 @@ class MainWindow : public QMainWindow
  public slots:
   void Save();
   void ExportDataset();
+  // File > Import Labels: ask for the files, then ImportLabelDataset().
+  void ImportCocoLabels();
+  void ImportYoloLabels();
+  void ImportLabelMeLabels();
+  // Asks for the class mapping, adds new classes to the project, writes the label files and
+  // reports the result.
+  void ImportLabelDataset(const ImportedDataset& dataset);
 
   void Increase();
   void Decrease();

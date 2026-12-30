@@ -67,6 +67,7 @@ add_executable(segcore_tests
     segcore/coco_serializer_test.cpp
     segcore/display_test.cpp
     segcore/annotation_set_test.cpp
+    segcore/mask_polygons_test.cpp
     segcore/project_test.cpp
 )
 
@@ -149,6 +150,19 @@ target_include_directories(datasetexport_tests PRIVATE
 )
 
 add_test(NAME datasetexport_unit_tests COMMAND datasetexport_tests)
+
+# Label import links QtCore, QtGui, LabelStore, segcore and edgefit: no widgets.
+add_executable(datasetimport_tests
+    datasetimporter_test.cpp
+)
+
+target_link_libraries(datasetimport_tests PRIVATE gtest_main datasetimport)
+
+target_include_directories(datasetimport_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/googletest/googletest/include
+)
+
+add_test(NAME datasetimport_unit_tests COMMAND datasetimport_tests)
 
 # Class guideline paths and example image copies: QtCore only.
 add_executable(classguidelines_tests
@@ -351,6 +365,7 @@ add_executable(mainwindow_tests
     mainwindow_external_change_test.cpp
     mainwindow_removeimage_test.cpp
     mainwindow_unsaved_test.cpp
+    mainwindow_labelimport_test.cpp
 )
 
 target_link_libraries(mainwindow_tests PRIVATE
