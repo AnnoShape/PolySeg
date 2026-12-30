@@ -1,8 +1,5 @@
 #include "batchdetectcontroller.h"
 
-#include <QImageReader>
-#include <QSize>
-
 bool BatchDetectController::Start(IPluginServeSession* session, const QStringList& image_paths,
                                   Hooks hooks)
 {
@@ -117,8 +114,9 @@ void BatchDetectController::SendRequest()
     Finish(kNotApproved);
     return;
   }
-  // Informative only: an unreadable header gives 0 x 0
-  const QSize size = QImageReader(image).size().expandedTo(QSize(0, 0));
+  // Informative only: an unknown size is sent as 0 x 0
+  const QSize size =
+      hooks_.image_size ? hooks_.image_size(image).expandedTo(QSize(0, 0)) : QSize(0, 0);
   pending_id_ = session_->Detect(image, size.width(), size.height(), hooks_.image_timeout_ms());
   if (pending_id_.isEmpty() && MarkFailed("Plugin is not ready for requests"))
   {
@@ -149,14 +147,21 @@ void BatchDetectController::OnResult(const PluginServeResult& result)
   {
     ++summary_.skipped;  // Neither a success nor a failure of the plugin
   }
-  else if (result.success && hooks_.handle_result(images_[next_], result.detections, &error))
+  else
   {
-    ++summary_.succeeded;
-    consecutive_failures_ = 0;
-  }
-  else if (!MarkFailed(error))
-  {
-    return;
+    const Outcome outcome = result.success
+                                ? hooks_.handle_result(images_[next_], result.detections, &error)
+                                : Outcome::kFailed;
+    if (outcome != Outcome::kFailed)
+    {
+      ++summary_.succeeded;
+      summary_.detected += outcome == Outcome::kDetected ? 1 : 0;
+      consecutive_failures_ = 0;
+    }
+    else if (!MarkFailed(error))
+    {
+      return;
+    }
   }
   ++next_;
   ProcessNext();

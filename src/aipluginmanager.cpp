@@ -8,6 +8,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMessageBox>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "atomicfile.h"
+#include "batchreport.h"
 #include "builtinplugins.h"
 #include "classlookup.h"
 #include "imageextensions.h"
@@ -507,6 +509,8 @@ BatchDetectController::Hooks AIPluginManager::SessionHooks(bool serve)
   { return SessionStart(serve, start, error); };
   hooks.image_timeout_ms = [this]()
   { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
+  // Reads the image header only; an invalid size for an unreadable file
+  hooks.image_size = [](const QString& image_path) { return QImageReader(image_path).size(); };
   return hooks;
 }
 
@@ -523,7 +527,8 @@ void AIPluginManager::RunServeAutoDetect(const QString& image_path)
   hooks.handle_result = [this](const QString&, const QJsonArray& detections, QString*)
   {
     auto_detect_detections_ = detections;
-    return true;
+    return detections.isEmpty() ? BatchDetectController::Outcome::kNothingFound
+                                : BatchDetectController::Outcome::kDetected;
   };
   emit StatusMessage("Auto-detect running (serve mode)...");
   batch_->Start(serve_session_.get(), {image_path}, std::move(hooks));
@@ -831,12 +836,9 @@ void AIPluginManager::RunBatchDetect()
     return;
   }
 
-  // Images with approved annotations are skipped
-  const LabelStore labels = Labels();
+  // Images with approved annotations are skipped by the controller (hooks.skip)
   QStringList image_paths;
-  batch_skipped_ = 0;
   batch_blocked_.clear();
-  batch_detected_ = 0;
   for (const QString& image_file : *image_list_)
   {
     const QString image_path = project_directory_ + "/images/" + image_file;
@@ -844,12 +846,6 @@ void AIPluginManager::RunBatchDetect()
     {
       batch_blocked_.append(image_file);
       spdlog::warn("Skipping (shared label file): {}", image_file.toStdString());
-      continue;
-    }
-    if (labels.HasApprovedLabel(image_path))
-    {
-      ++batch_skipped_;
-      spdlog::info("Skipping (already approved): {}", image_file.toStdString());
       continue;
     }
     image_paths.append(image_path);
@@ -862,18 +858,23 @@ void AIPluginManager::RunBatchDetect()
   hooks.handle_result =
       [this](const QString& image_path, const QJsonArray& detections, QString* error)
   {
+    using Outcome = BatchDetectController::Outcome;
     if (!WriteDetectionsMeta(image_path, detections, error))
     {
-      return false;
+      return Outcome::kFailed;
     }
-    if (Labels().HasMeta(image_path))
-    {
-      ++batch_detected_;
-    }
-    return true;
+    return Labels().HasMeta(image_path) ? Outcome::kDetected : Outcome::kNothingFound;
   };
-  // Approved while the batch runs (the user keeps working): left alone, no .meta file
-  hooks.skip = [this](const QString& image_path) { return Labels().HasApprovedLabel(image_path); };
+  // Approved before or while the batch runs (the user keeps working): left alone, no .meta file
+  hooks.skip = [this](const QString& image_path)
+  {
+    const bool approved = Labels().HasApprovedLabel(image_path);
+    if (approved)
+    {
+      spdlog::info("Skipping (already approved): {}", image_path.toStdString());
+    }
+    return approved;
+  };
   batch_->Start(serve ? serve_session_.get() : one_shot_session_.get(), image_paths,
                 std::move(hooks));
 }
@@ -889,60 +890,17 @@ void AIPluginManager::OnBatchFinished(const BatchDetectSummary& summary)
     OnServeAutoDetectFinished(summary);
     return;
   }
-  const int processed = summary.succeeded + summary.failed;
-  const int skipped = batch_skipped_ + summary.skipped;
-  const int total_images = summary.total + batch_skipped_;
-  QString report;
-  if (summary.cancelled)
-  {
-    emit StatusMessage(
-        QString("Batch detection cancelled (%1 of %2 processed)").arg(processed).arg(total_images),
-        10000);
-  }
-  else if (summary.stop_reason == BatchDetectController::kNotApproved)
-  {
-    emit StatusMessage(QString("Batch stopped: plugin not approved (%1 of %2 processed)")
-                           .arg(processed)
-                           .arg(total_images),
-                       10000);
-  }
-  else
-  {
-    const bool stopped = !summary.stop_reason.isEmpty();
-    report = QString(
-                 "Batch detection %1\n\n"
-                 "Processed: %2 images\n"
-                 "Detections found: %3 images\n"
-                 "Failed: %4 images\n"
-                 "Skipped (approved): %5 images\n\n")
-                 .arg(stopped ? "stopped." : "complete!")
-                 .arg(processed)
-                 .arg(batch_detected_)
-                 .arg(summary.failed)
-                 .arg(skipped);
-    if (!batch_blocked_.isEmpty())
-    {
-      report += QString("Skipped (shared label file): %1 images: %2\n\n")
-                    .arg(batch_blocked_.size())
-                    .arg(batch_blocked_.join(", "));
-    }
-    report += stopped ? summary.stop_reason
-                      : QString("Use Tools -> Next Unreviewed to review detections.");
-    emit StatusMessage(QString("Batch detection %1: %2 detected, %3 failed, %4 skipped")
-                           .arg(stopped ? "stopped" : "complete")
-                           .arg(batch_detected_)
-                           .arg(summary.failed)
-                           .arg(skipped),
-                       10000);
-  }
+  BatchDetectSummary finished = summary;
+  finished.shared_label_images = batch_blocked_;
+  emit StatusMessage(FormatBatchStatus(finished), 10000);
   // Once the plugin's signal handling has returned. The report is shown without blocking and
   // without leaving the image the user is working on.
   QTimer::singleShot(0, this,
-                     [this, summary, report]()
+                     [this, finished]()
                      {
                        if (!IsBatchRunning())
                        {
-                         emit BatchFinished(summary, report);
+                         emit BatchFinished(finished);
                        }
                      });
 }
@@ -1011,50 +969,6 @@ bool AIPluginManager::SessionStart(bool serve, PluginServeStart* start, QString*
   start->working_directory = project_directory_;
   start->startup_timeout_ms = plugin.startup_timeout_s * 1000;
   return true;
-}
-
-void AIPluginManager::BatchDetectOnImage(const QString& image_path)
-{
-  if (LabelsBlocked(image_path))
-    return;
-  PluginRunRequest request;
-  QString error;
-  if (!BuildDetectRequest(image_path, &request, &error))
-  {
-    spdlog::error("{}", error.toStdString());
-    return;
-  }
-
-  // Also checked here so that no caller runs an unapproved plugin.
-  if (!ApprovePlugin())
-  {
-    return;
-  }
-
-  const PluginRunResult result = plugin_runner_->Run(request);
-
-  if (!result.started)
-  {
-    spdlog::error("Failed to start plugin for: {}", image_path.toStdString());
-    return;
-  }
-
-  if (result.timed_out)
-  {
-    spdlog::warn("Plugin timeout for: {}", image_path.toStdString());
-    return;
-  }
-
-  const PluginServeResult parsed = InterpretOneShotRun(result);
-  if (!parsed.success)
-  {
-    spdlog::error("Plugin error for {}: {}", image_path.toStdString(), parsed.error.toStdString());
-    return;
-  }
-  if (!WriteDetectionsMeta(image_path, parsed.detections, &error))
-  {
-    spdlog::error("{}", error.toStdString());
-  }
 }
 
 bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections,
@@ -1179,7 +1093,7 @@ void AIPluginManager::LoadFromMetaFile(const QString& image_path)
     return;
   }
 
-  // .meta files store project class ids (see BatchDetectOnImage), so colors are keyed by id
+  // .meta files store project class ids (see WriteDetectionsMeta), so colors are keyed by id
   canvas_->LoadAnnotations(meta_path, ClassColorTableById(project_config_->GetClasses()));
   spdlog::info("Loaded from meta file: {}", meta_path.toStdString());
 }

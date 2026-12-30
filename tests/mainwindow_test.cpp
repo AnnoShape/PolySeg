@@ -1453,15 +1453,16 @@ TEST_F(MainWindowProjectStateTest, BatchReportStaysInProgressWindow)
 
   BatchDetectSummary summary;
   summary.total = 2;
-  emit manager->BatchFinished(summary, "Batch detection complete!");
+  emit manager->BatchFinished(summary);
   EXPECT_TRUE(progress->isVisible());
-  EXPECT_EQ(progress->labelText(), "Batch detection complete!");
+  EXPECT_TRUE(progress->labelText().startsWith("Batch detection complete!"));
   EXPECT_EQ(QApplication::activeModalWidget(), nullptr);
   EXPECT_EQ(window_->CurrentImagePath(), image);
 
   // Nothing to report (cancelled): the window closes
   emit manager->BatchProgress(0, 2, image);
-  emit manager->BatchFinished(summary, QString());
+  summary.cancelled = true;
+  emit manager->BatchFinished(summary);
   EXPECT_FALSE(progress->isVisible());
 }
 
@@ -1593,7 +1594,7 @@ TEST_F(MainWindowProjectStateTest, ReportCloseLeavesAutoDetectRunning)
   emit manager->BatchProgress(0, 1, window_->CurrentImagePath());
   BatchDetectSummary summary;
   summary.total = 1;
-  emit manager->BatchFinished(summary, "Batch detection complete!");
+  emit manager->BatchFinished(summary);
   auto* progress = window_->findChild<QProgressDialog*>();
   ASSERT_NE(progress, nullptr);
   auto* indicator_cancel = window_->findChild<QPushButton*>("autoDetectCancelButton");

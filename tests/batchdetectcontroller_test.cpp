@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <QJsonObject>
+#include <QSize>
 
 #include <functional>
 
@@ -63,9 +64,10 @@ class BatchDetectControllerTest : public ::testing::Test
       if (!handle_error_.isEmpty())
       {
         *error = handle_error_;
-        return false;
+        return BatchDetectController::Outcome::kFailed;
       }
-      return true;
+      return detections.isEmpty() ? BatchDetectController::Outcome::kNothingFound
+                                  : BatchDetectController::Outcome::kDetected;
     };
     hooks.skip = [this](const QString& image) { return skip_.contains(image); };
     return hooks;
@@ -123,6 +125,39 @@ TEST_F(BatchDetectControllerTest, ProcessesAllImagesWithOneStart)
   EXPECT_TRUE(progress_[2].image.isEmpty());
   // The plugin keeps running for the next batch
   EXPECT_EQ(session_.stop_count, 0);
+}
+
+TEST_F(BatchDetectControllerTest, CountsImagesWithDetections)
+{
+  ASSERT_TRUE(Run({"a.png", "b.png", "c.png"}));
+  session_.EmitResult(OneDetection());
+  session_.EmitResult();
+  handle_error_ = "disk full";
+  session_.EmitResult(OneDetection());
+
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_EQ(summaries_.first().succeeded, 2);
+  EXPECT_EQ(summaries_.first().detected, 1);
+  EXPECT_EQ(summaries_.first().failed, 1);
+}
+
+// The controller reads no image: the size comes from the hook, 0 x 0 without a valid one.
+TEST_F(BatchDetectControllerTest, SendsImageSizeFromHook)
+{
+  BatchDetectController::Hooks hooks = MakeHooks();
+  hooks.image_size = [](const QString& image)
+  { return image == "a.png" ? QSize(320, 240) : QSize(); };
+  ASSERT_TRUE(controller_.Start(&session_, {"a.png", "b.png"}, hooks));
+  session_.EmitResult();
+  session_.EmitResult();
+  ASSERT_TRUE(Run({"c.png"}));  // no hook
+
+  ASSERT_EQ(session_.requests.size(), 3);
+  EXPECT_EQ(session_.requests[0].width, 320);
+  EXPECT_EQ(session_.requests[0].height, 240);
+  EXPECT_EQ(session_.requests[1].width, 0);
+  EXPECT_EQ(session_.requests[1].height, 0);
+  EXPECT_EQ(session_.requests[2].width, 0);
 }
 
 TEST_F(BatchDetectControllerTest, RestartsPluginAfterFailure)
