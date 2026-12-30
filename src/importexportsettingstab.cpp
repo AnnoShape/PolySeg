@@ -2,12 +2,39 @@
 
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QLineEdit>
+#include <QLocale>
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 
 #include "imageextensions.h"
 #include "projectconfig.h"
 #include "ui_importexportsettingstab.h"
+
+namespace
+{
+
+// Shortest text that reads back as the same number, with '.' in every locale.
+QString NumberText(double value)
+{
+  return QString::number(value, 'g', QLocale::FloatingPointShortest);
+}
+
+// The finite number in `field`, with '.' or ',' as the decimal separator; `fallback` when it
+// is empty and std::nullopt when it holds something else.
+std::optional<double> NumberIn(const QLineEdit* field, double fallback)
+{
+  const QString text = field->text().trimmed().replace(',', '.');
+  if (text.isEmpty())
+    return fallback;
+  bool ok = false;
+  const double value = text.toDouble(&ok);
+  return ok && std::isfinite(value) ? std::optional<double>(value) : std::nullopt;
+}
+
+}  // namespace
 
 ImportExportSettingsTab::ImportExportSettingsTab(ProjectConfig& config, QWidget* parent)
     : BaseSettingsTab(parent), ui_(new Ui::ImportExportSettingsTab), config_(config)
@@ -75,6 +102,15 @@ void ImportExportSettingsTab::LoadFromConfig(const ProjectConfig& config)
   ui_->raw_min_spinbox_->setValue(raw.range_min);
   ui_->raw_max_spinbox_->setValue(raw.range_max);
   ui_->raw_range_widget_->setEnabled(!raw.auto_range);
+  // A default is an empty field; the placeholder names it
+  const RawDataConfig defaults;
+  ui_->raw_scale_edit_->setText(raw.scale == defaults.scale ? QString() : NumberText(raw.scale));
+  ui_->raw_offset_edit_->setText(raw.offset == defaults.offset ? QString()
+                                                               : NumberText(raw.offset));
+  ui_->raw_unit_edit_->setText(raw.unit);
+  ui_->raw_nodata_edit_->setText(raw.nodata.has_value() ? NumberText(*raw.nodata) : QString());
+  ui_->raw_isoline_step_edit_->setText(raw.isoline_step > 0.0 ? NumberText(raw.isoline_step)
+                                                              : QString());
 }
 
 QString ImportExportSettingsTab::SaveWarning() const
@@ -92,6 +128,15 @@ QString ImportExportSettingsTab::SaveWarning() const
   if (!ui_->raw_auto_range_checkbox_->isChecked() &&
       ui_->raw_min_spinbox_->value() >= ui_->raw_max_spinbox_->value())
     warnings << "The raw data range is empty, so the default range is used.";
+  const std::optional<double> scale = NumberIn(ui_->raw_scale_edit_, 1.0);
+  if (!scale.has_value() || *scale == 0.0)
+    warnings << "The TIFF scale must be a number other than 0, so it is not changed.";
+  if (!NumberIn(ui_->raw_offset_edit_, 0.0).has_value())
+    warnings << "The TIFF offset is not a number, so it is not changed.";
+  if (!NumberIn(ui_->raw_nodata_edit_, 0.0).has_value())
+    warnings << "The NoData value is not a number, so it is not changed.";
+  if (NumberIn(ui_->raw_isoline_step_edit_, 0.0).value_or(-1.0) < 0.0)
+    warnings << "The isoline step must be a positive number, so it is not changed.";
   return warnings.join("\n");
 }
 
@@ -118,11 +163,21 @@ void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
   // Invalid entries are dropped (see SaveWarning); an empty field restores the defaults.
   config.SetImageExtensions(imageextensions::Parse(ui_->image_extensions_edit_->text()));
 
-  RawDataConfig raw;
+  RawDataConfig raw = config.GetRawDataConfig();  // invalid numbers keep the stored ones
   raw.extensions = imageextensions::ParseList(ui_->raw_extensions_edit_->text());
   raw.auto_range = ui_->raw_auto_range_checkbox_->isChecked();
   raw.range_min = ui_->raw_min_spinbox_->value();
   raw.range_max = ui_->raw_max_spinbox_->value();
+  if (const auto scale = NumberIn(ui_->raw_scale_edit_, 1.0); scale.value_or(0.0) != 0.0)
+    raw.scale = *scale;
+  raw.offset = NumberIn(ui_->raw_offset_edit_, 0.0).value_or(raw.offset);
+  raw.unit = ui_->raw_unit_edit_->text();
+  if (ui_->raw_nodata_edit_->text().trimmed().isEmpty())
+    raw.nodata.reset();
+  else if (const auto nodata = NumberIn(ui_->raw_nodata_edit_, 0.0))
+    raw.nodata = nodata;
+  if (const auto step = NumberIn(ui_->raw_isoline_step_edit_, 0.0); step.value_or(-1.0) >= 0.0)
+    raw.isoline_step = *step;
   config.SetRawDataConfig(raw);
 
   // Save export settings
