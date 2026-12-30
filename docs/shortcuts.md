@@ -6,7 +6,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | Area | Shortcut | Action |
 |------|----------|--------|
 | Project | `Ctrl+N` | New project |
-| | `Ctrl+Shift+O` | Open project |
+| | `Ctrl+O` | Open project |
 | | `F5` | Refresh project from disk |
 | | `Ctrl+Shift+A` | Import images |
 | | `Ctrl+S` | Save |

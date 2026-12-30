@@ -34,8 +34,8 @@ folder of images and text files.
 - **It has no lock-in.** Labels are text files with one polygon per line, settings are JSON. Any
   script, sync tool or git can work with the project folder.
 - **AI is optional and replaceable.** A detector is a separate program that talks JSON over
-  stdin/stdout, in any language and with any framework. Its results are proposals until a person
-  approves them.
+  stdin/stdout, in any language and with any framework. Results of a batch run are proposals until a
+  person approves them.
 
 It is meant for people who build segmentation datasets from thermal cameras, for example in medical
 thermography or industrial inspection, and for anyone who needs a local polygon annotation tool
@@ -134,8 +134,8 @@ includes spdlog and {fmt} (MIT); see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICEN
 [NOTICE](NOTICE). Plugins run as separate programs and keep their own licenses.
 
 The screenshots show a public-domain thermal photo of a cow with foot-and-mouth disease (USDA
-Agricultural Research Service, photo: Craig Packer, via
-[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Infrared_image_of_a_cow_with_with_foot-and-mouth_disease.jpg)).
+Agricultural Research Service, photo: Craig Packer, via [Wikimedia
+Commons](https://commons.wikimedia.org/wiki/File:Infrared_image_of_a_cow_with_with_foot-and-mouth_disease.jpg)).
 Its temperatures were reconstructed from the colours for illustration and are not measurements;
 [tools/screenshots](tools/screenshots/README.md) describes how.
 

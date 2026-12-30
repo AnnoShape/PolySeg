@@ -135,6 +135,14 @@ Annotation and project management:
 
 Pure C++ without Qt dependencies - can be used independently.
 
+### edgefit (Static library)
+Edge tools on a temperature field:
+- `edge_field.h`, `isolines.h` - smoothed field and gradient, isotherms
+- `livewire.h`, `canny.h` - snapping, path tracing and polygon fitting; edge map
+- `temperature_file.h`, `temperature_stats.h` - matrix parser, statistics per polygon
+
+Pure C++ without Qt dependencies; uses the point types of segcore.
+
 ## Testing
 
 ```bash
@@ -158,8 +166,11 @@ request and on release tags `v*`:
 | `build-linux` | Debug build with `-DENABLE_COVERAGE=ON`, all tests, lcov report, coverage ratchet |
 | `build-linux-release` | Release build (`-O2`, `NDEBUG`) with all tests; `cmake --install` into a staging prefix checked by `tools/check_install.sh` |
 | `build-linux-no-tests` | Clone without the googletest submodule: clear configure error with tests on, application builds with `-DPOLYSEG_BUILD_TESTS=OFF` |
+| `test-sanitizers` | Debug build with AddressSanitizer and UndefinedBehaviorSanitizer, all tests (see [Sanitizers](#sanitizers)) |
+| `clang-tidy` | `tools/check_clang_tidy.sh` on the changed files (see [clang-tidy](#clang-tidy)) |
 | `format-check` | `tools/check_format.sh`: clang-format on the C/C++ lines changed since the merge request base (or the merge base with `master`); skipped when no C/C++ file changed |
 | `release-appimage` | Tags `v*` only, after the jobs above: Release build on Ubuntu 22.04, `tools/build_appimage.sh`, `--version` smoke test of the AppImage; the AppImage and its SHA-256 are kept as job artifacts (see [Cutting a Release](#cutting-a-release)) |
+| `release-appimage-trial` | The same packaging, started by hand from a branch or merge request pipeline |
 
 ### Coverage ratchet
 

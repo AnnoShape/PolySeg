@@ -21,7 +21,8 @@ sudo apt-get install build-essential cmake git ca-certificates python3 python3-v
 
 `libgl1-mesa-dev` and `libopengl-dev` provide the OpenGL development libraries (`libGL.so`,
 `libOpenGL.so`) that Qt Gui/Widgets link against; without them the application does not link.
-Optional: `lcov` for the coverage report, `libspdlog-dev` for an offline build (see below).
+Optional: `python3-numpy` and `python3-yaml` for the tests of the example plugins (skipped without
+them), `lcov` for the coverage report, `libspdlog-dev` for an offline build (see below).
 
 Qt 6.8+ is usually newer than the distribution packages. Install it with the
 [Qt Online Installer](https://www.qt.io/download) (Qt 6.8.3 LTS, Desktop gcc 64-bit) or with
@@ -49,7 +50,8 @@ cmake --build build -j$(nproc)
 | `POLYSEG_BUILD_TESTS` | `ON` | Build the unit tests. `OFF` builds only the application and does not need the googletest submodule. |
 | `POLYSEG_USE_SYSTEM_SPDLOG` | `OFF` | `ON`: use an installed spdlog (1.9+, `find_package(spdlog CONFIG)`) when one is found. Otherwise the pinned spdlog v1.15.3 is downloaded with FetchContent. |
 | `ENABLE_COVERAGE` | `OFF` | Instrument the build and add the `coverage` target (needs tests and `lcov`). |
-| `POLYSEG_BUILD_SCREENSHOTS` | `OFF` | Build `PolySeg_screenshots`, which renders the README screenshots ([tools/screenshots/](../tools/screenshots/README.md)). |
+| `POLYSEG_SANITIZE` | empty | Sanitizers to build with, for example `address,undefined` ([DEVELOPMENT.md](../DEVELOPMENT.md#sanitizers)). |
+| `POLYSEG_BUILD_SCREENSHOTS` | `OFF` | Build `PolySeg_screenshots`, which renders the screenshots of this manual ([tools/screenshots/](../tools/screenshots/README.md)). |
 
 ## Offline Build
 
@@ -70,7 +72,7 @@ license files `cmake --install` copies; an installed spdlog is covered by its di
 
 ## Tests
 
-The tests need the googletest submodule (see Build above); configuring with tests on and
+The tests need the googletest submodule (see [Build](#build)); configuring with tests on and
 the submodule missing stops with an error that names the fix.
 
 ```bash
@@ -100,8 +102,9 @@ cmake --install build --prefix ~/.local     # or: sudo cmake --install build (pr
 | `bin/PolySeg` | the application |
 | `share/applications/polyseg.desktop` | desktop entry |
 | `share/icons/hicolor/{scalable,256x256}/apps/` | application icon |
-| `share/doc/PolySeg/` | LICENSE, NOTICE, THIRD-PARTY-LICENSES.md, README.md, `licenses/` (spdlog, {fmt}) |
-| `share/PolySeg/examples/plugins/` | example plugins, `requirements/`, `thermal/` configurations |
+| `share/doc/PolySeg/` | LICENSE, NOTICE, THIRD-PARTY-LICENSES.md, README.md, this manual in `docs/`, `licenses/` (spdlog, {fmt}) |
+| `share/PolySeg/examples/plugins/` | example plugins and their `requirements/` |
+| `share/PolySeg/palettes/` | the built-in [palettes](thermal-data.md#thermal-palettes) as templates |
 
 The installed binary uses the Qt it was built against (it is not bundled); `PolySeg --version`
 prints the version.

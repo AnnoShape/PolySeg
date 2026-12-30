@@ -10,6 +10,10 @@ PolySeg (C++/Qt)  <-- subprocess, JSON over stdin/stdout -->  Plugin (Python or 
 - **No AI dependencies in PolySeg**: it does not link to any AI library.
 - **Flexible deployment**: native Python, virtualenv, conda, Docker, compiled binaries.
 
+The fields are described in [Plugin Configuration](settings.md#plugin-configuration). The **Plugin
+Wizard** (AI Tools) fills them for the [example plugins](example-plugins.md); it can create a
+virtual environment and download packages and model weights, which needs a network connection.
+
 ## Deployment Examples
 
 | Environment | Interpreter | Command | Script Path |
@@ -87,7 +91,7 @@ one-shot mode stays available for plugins without serve mode.
   `{image}`. Empty: the plugin has no serve mode.
 - `startup_timeout_s` (default 120): time from start until the `ready` line.
 - `image_timeout_s` (default 30): time for one image (also the per-image timeout of a one-shot
-  batch).
+  batch; a one-shot detection of the shown image has a fixed limit of 30 s).
 
 Changing the plugin configuration or settings restarts the serve process before the next request.
 `serve_args` is part of the trusted fingerprint.
@@ -145,10 +149,12 @@ placeholders of its serve arguments); requests carry only `id`, `image`, `width`
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `{image}` | Current image path | `/path/to/project/images/photo.png` |
+| `{image}` | Image to detect on (one-shot mode only) | `/path/to/project/images/photo.png` |
 | `{project}` | Project directory | `/path/to/project` |
-| `{splits}` | Splits directory | `/path/to/project/splits` |
-| `{train_count}`, `{val_count}`, `{test_count}` | Images per split | `142` |
+| `{dataset}` | Same as `{project}` (training only) | `/path/to/project` |
+| `{splits}` | Splits directory (training only) | `/path/to/project/splits` |
+| `{data_yaml}` | [Dataset description](training.md#training-dataset-files-datayaml) (training only) | `/path/to/project/data.yaml` |
+| `{train_count}`, `{val_count}`, `{test_count}` | Images per split (training only) | `142` |
 | `{key}` | Any Plugin Setting | value from Plugin Settings |
 
 ## Writing a Plugin

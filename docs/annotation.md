@@ -16,10 +16,10 @@ to that class (which also becomes the class for drawing), or `Shift+C` (**Edit >
 Selected**) to move it to the current class. Plain `1`-`9` and `Tab` only choose the class of the
 next polygon, also while a polygon is selected. The change is one undo step and is auto-saved.
 
-The **Images** panel (View > Images) lists the project's images with a color marker per state
-(gray untouched, orange AI detections to review, blue reviewed with no objects, green annotated)
-and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an image by number
-or file name. A project reopens at the image shown last.
+The **Images** panel (View > Images) lists the project's images with a color marker per state (gray
+untouched, orange AI detections to review, blue reviewed with no objects, green annotated, red
+cannot be read) and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an
+image by number or file name. A project reopens at the image shown last.
 
 ### Editing and View Tools
 
@@ -47,6 +47,7 @@ All keys are listed in [Keyboard Shortcuts](shortcuts.md).
 **Single image:**
 1. Configure a plugin (**AI Tools > Plugin Wizard** or **File > Project Settings > AI / Model**).
 2. Run detection on the current image (`Ctrl+D`).
-3. Review and edit the proposed polygons; they are saved like manual ones.
+3. The detected polygons are added to the image and saved like manual ones, without a separate
+   approval step. Check them, correct them, or remove them with `Ctrl+Z` or `Del`.
 
 **Many images:** see [Batch Detection and Review](review.md).

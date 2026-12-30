@@ -3,9 +3,10 @@
 ## Creating and Opening
 
 - **File > New Project** (`Ctrl+N`) creates a new folder `<name>/` with `<name>.polyseg`,
-  `images/`, `labels/` and `models/`.
-- **File > Open Project** (`Ctrl+Shift+O`) opens a `.polyseg` file. The project file must be named
-  after its folder (`MyProject/MyProject.polyseg`).
+  `images/`, `labels/` and `models/`. Classes and settings (plugin, crop, export, split ratios, Edge
+  Assist) are taken over from the project that is open; images, split assignments and model versions
+  are not.
+- **File > Open Project** (`Ctrl+O`) opens a project folder. Every project has its own window.
 - **File > Import Images** (`Ctrl+Shift+A`) copies images into `images/` (optionally with a crop and
   a filename prefix, see [Import/Export Settings](settings.md#importexport-settings-tab)). You can
   also copy files into `images/` yourself.
@@ -20,18 +21,21 @@ MyProject/
 │   ├── image_001.txt            # Approved labels (used for training and export)
 │   ├── image_002.meta           # Pending AI detections (review required)
 │   └── image_001.stats.csv      # Optional temperature statistics per polygon
-├── thermal/                     # Optional: temperature matrices (<image base name>.txt/.asc), copied by Import Data as Image
+├── thermal/                     # Optional: temperature matrices (<image base name>.txt/.asc)
 ├── guidelines/                  # Example images of class guidelines
-├── splits/                      # train.txt, val.txt, test.txt (when splits are enabled)
+├── splits/                      # train.txt, val.txt, test.txt, written before training
 ├── rendered/                    # PNGs of raw data files made for AI plugins; can be deleted
 ├── data.yaml                    # Written before training
+├── tmp/                         # Logs of the last training runs
+├── .trash/                      # Images removed from the project, with their labels
 └── models/                      # Trained model files
 ```
 
-`thermal/` (or `temperature/`) and `guidelines/` exist only if you use them. Images with the same
-base name (`a.png` and `a.jpg`) share one label file; avoid such names.
+Only `images/`, `labels/` and `models/` are created with the project; the other folders appear when
+they are used. The [example plugins](example-plugins.md) add `plugin/` and `.venv/`. Images with the
+same base name (`a.png` and `a.jpg`) share one label file; avoid such names.
 
-**File > Open Project** takes the project folder; its project file may have any name, so a
+The project file may have any name, so a
 renamed or copied folder (`MyProject_v2/MyProject.polyseg`) still opens. When a folder holds
 several `*.polyseg` files, PolySeg asks which one to open. **File > Open Project File** opens a
 `.polyseg` file directly. If a project cannot be loaded, the message names the file and the reason

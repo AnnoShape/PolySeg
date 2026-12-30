@@ -46,9 +46,10 @@ Rules:
 - Vertices are clamped to the image. Polygons with fewer than 3 vertices are skipped; the Bounding
   Box and COCO formats also skip polygons with zero area or a zero-size box. The number of skipped
   polygons is shown.
-- Labeled images that cannot be exported are listed with a reason: unreadable image size, empty or
-  unreadable label file, unreadable label lines, no exportable polygon, a label file shared with
-  another image, and for COCO with splits a missing or unknown split.
+- Labeled images that cannot be exported are listed with a reason: unreadable image size, empty
+  (reviewed, no objects) or unreadable label file, no exportable polygon, a label file shared with
+  another image, and for COCO with splits a missing or unknown split. Label lines that cannot be
+  read are left out and listed too.
 - Images without a label file are not exported. When nothing can be exported, no file is written.
 - With the default precision (6), the segmentation export of labels written by PolySeg is identical
   to the files in `labels/`.

@@ -1,6 +1,6 @@
 # Edge Assist
 
-Tools that place polygon edges exactly on thermal edges (dense isotherms). All modes are **off by
+Tools that place polygon edges on thermal edges (dense isotherms). All modes are **off by
 default** and are toggled from the **Edge Assist** menu. Existing annotations are never changed
 automatically, and the label format is unchanged: a fitted polygon is still one
 `class_id x1 y1 x2 y2 ...` line, only with more vertices.

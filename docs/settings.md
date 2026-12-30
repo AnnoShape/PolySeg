@@ -106,10 +106,10 @@ These settings do not change the project's own `labels/*.txt`, which always use 
 | Command | Program to execute, optionally with fixed arguments | `python3`, `conda run -n env python` |
 | Script Path | Plugin script | `plugins/model_plugin.py` |
 | Detect Args | Detection arguments | `detect --image {image} --model {model}` |
-| Train Args | Training arguments (optional) | `train --data {project}/data.yaml --epochs {epochs}` |
+| Train Args | Training arguments (optional) | `train --data {data_yaml} --epochs {epochs}` |
 | Serve Args | Serve mode arguments (optional, see [Serve Mode](plugins.md#serve-mode)) | `serve --weights {model}` |
 | Startup Timeout | Serve mode: time until the plugin is ready | `120 s` |
-| Image Timeout | Time for one image (serve mode and batch) | `30 s` |
+| Image Timeout | Time for one image (serve mode and batch; a one-shot Auto Detect always has 30 s) | `30 s` |
 
 How the command is built:
 
@@ -163,7 +163,7 @@ Custom values available as `{key}` in the argument templates:
 
 Each image name is hashed (MD5) with the seed, so the assignment is deterministic, and an
 assignment never changes once made. The tab shows target and actual ratios, for example
-`Target: 70/20/10% | Actual: 71/19/10% (T:142 V:38 Te:20)`. **Reset Splits** moves the old
+`Target: 70/20/10% | Actual: 71/19/10% (T:142 V:38 Te:20)`. **Reset All Splits** moves the old
 `models/` to `models_old_<timestamp>/`, generates a new seed and reassigns all images.
 
 Assignments of images that were deleted or renamed are dropped when the project images are

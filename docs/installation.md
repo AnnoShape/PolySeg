@@ -14,7 +14,7 @@ PolySeg is available as an [AppImage](#appimage-ubuntu-and-other-x86_64-linux) f
 | Disk | About 100 MB for the application, plus your data |
 | Display | 1280x720 or more |
 
-Other platforms may build from source but are not supported or tested.
+Other platforms are not tested or supported.
 
 ### AppImage
 
@@ -45,24 +45,13 @@ installed with a package manager: you download it, make it executable and start 
 
 ### 1. Download
 
-Each release tag `vX.Y.Z` produces `PolySeg-X.Y.Z-x86_64.AppImage` and a checksum file
-`PolySeg-X.Y.Z-x86_64.AppImage.sha256`. They are the artifacts of the `release-appimage` job of the
-tag's pipeline on GitLab:
+Open the [Releases page](https://gitlab.com/lustachowicz/PolySeg/-/releases) and download the two
+files of the newest version `X.Y.Z` into one folder:
 
-1. Open [gitlab.com/lustachowicz/PolySeg](https://gitlab.com/lustachowicz/PolySeg), then
-   **Build > Pipelines**, and filter by the tag (for example `v1.0.0`).
-2. Open the pipeline, then the `release-appimage` job, and click **Download** under *Job
-   artifacts*. The archive `PolySeg-vX.Y.Z-x86_64.zip` holds both files in a `release/` folder.
-3. Unpack it, for example into `~/Downloads`:
+- `PolySeg-X.Y.Z-x86_64.AppImage`, the application;
+- `PolySeg-X.Y.Z-x86_64.AppImage.sha256`, its checksum.
 
-   ```bash
-   cd ~/Downloads
-   unzip PolySeg-vX.Y.Z-x86_64.zip
-   cd release
-   ```
-
-If the project has no release tag yet, there is no AppImage to download: [build from
-source](building.md) instead.
+If the page lists no release yet, [build from source](building.md) instead.
 
 ### 2. Verify and start
 

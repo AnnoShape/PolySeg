@@ -50,8 +50,12 @@ That model returns COCO class ids, which PolySeg reads as project class ids (COC
 becomes project class 0, whatever its name), so for your own classes train or fine-tune on the
 project first and keep `--num-classes {classes}` in Detect Args and Serve Args.
 
-Model configurations include `mask_rcnn_R_50_FPN_3x`, `mask_rcnn_R_101_FPN_3x`,
-`pointrend_rcnn_R_50_FPN_3x_coco` and `cascade_mask_rcnn_R_50_FPN_3x`.
+`config` is a path in the Detectron2 model zoo, for example:
+
+- `COCO-InstanceSegmentation/mask_rcnn_R_50_FPN_3x.yaml`
+- `COCO-InstanceSegmentation/mask_rcnn_R_101_FPN_3x.yaml`
+- `COCO-InstanceSegmentation/mask_rcnn_X_101_32x8d_FPN_3x.yaml`
+- `Misc/cascade_mask_rcnn_R_50_FPN_3x.yaml`
 
 ## SMP (Segmentation Models PyTorch)
 

@@ -6,12 +6,12 @@
 AI detection -> .meta (pending review) -> .txt (approved)
 ```
 
-| File | Status | Used for training and export | Editable |
-|------|--------|------------------------------|----------|
-| `.txt` | Approved | Yes | Yes |
-| `.txt` (empty) | Reviewed, no objects | Yes (negative example) | Yes |
-| `.meta` | Pending | No | Yes, before approval |
-| (none) | Not annotated | No | Yes |
+| File | Status | Training | Export | Editable |
+|------|--------|----------|--------|----------|
+| `.txt` | Approved | Yes | Yes | Yes |
+| `.txt` (empty) | Reviewed, no objects | Yes (negative example) | No | Yes |
+| `.meta` | Pending | No | No | Yes, before approval |
+| (none) | Not annotated | No | No | Yes |
 
 ## Workflow
 
@@ -21,7 +21,8 @@ AI detection -> .meta (pending review) -> .txt (approved)
    Cancel button. Results are written to `.meta` files; an image where the plugin now finds
    nothing loses its old `.meta` (a failed run keeps it). Images are assigned to splits if splits
    are enabled.
-3. **AI Tools > Next Unreviewed** (`Ctrl+U`) opens the next image with pending detections.
+3. **AI Tools > Next Unreviewed** (`Ctrl+U`) opens the next image without an approved
+   label and shows its pending detections, if there are any.
 4. Check and edit the polygons, then decide:
    - **Approve & Save** (`Ctrl+Enter`): writes the `.txt` label (an empty one if no polygon is
      left) and removes the `.meta`.
@@ -29,7 +30,7 @@ AI detection -> .meta (pending review) -> .txt (approved)
      and the `.meta`, then moves on to the next image (this cannot be undone). It is enabled only
      for images with detections under review; other polygons are removed with `Del` and restored
      with `Ctrl+Z`.
-5. Repeat until all images are reviewed. Train only on approved `.txt` files.
+5. Repeat until all images are reviewed. Only images with a `.txt` file are used for training.
 
 Images approved while a batch runs are skipped. Disabling the plugin, or switching between serve
 and one-shot mode, stops the batch before the next image.

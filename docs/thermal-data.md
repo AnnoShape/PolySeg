@@ -1,8 +1,8 @@
 # Thermal Data
 
-Thermal data is the primary input of PolySeg. A radiometric frame holds one temperature per pixel.
+A radiometric frame holds one temperature per pixel.
 PolySeg uses it in two places: as the image you annotate, and as the temperature field behind
-Edge Assist, temperature statistics and the thermal detection plugins.
+Edge Assist and temperature statistics.
 
 ## Supported Temperature Files
 
@@ -13,7 +13,7 @@ PolySeg is used with frames from different cameras and resolutions, for example:
 | TXT matrix | 320x240 | First line `320 240`, then one row of values per line, space separated, decimal comma (`22,7`) |
 | ASC export | 640x480 | Header lines (for example a `[Settings]` block), then tab separated values with decimal comma |
 
-The temperature parser used by Edge Assist, temperature statistics and the thermal plugins
+The temperature parser used by Edge Assist and temperature statistics
 accepts whitespace, tab, `;` or `,` separators, decimal comma or decimal point, free-text header
 lines, an optional `width height` header row and a leading row-index column. It decides per file
 whether `,` is a decimal separator or a value separator.
@@ -25,9 +25,12 @@ There are three ways to work with thermal frames today:
 1. **Camera image plus matrix.** Put the camera image (for example the palette BMP or PNG) into the
    project with **File > Import Images**, and keep the temperature file with the same base name next
    to it. PolySeg looks for `<image base name>.txt` or `.asc` (upper-case variants too) in:
-   1. the folder set in *Edge Assist Settings > Temperature folder* (optional),
-   2. the image folder (`<project>/images/`),
-   3. `<project>/thermal/` and `<project>/temperature/`.
+   1. the image folder (`<project>/images/`),
+   2. `<project>/thermal/` and `<project>/temperature/`,
+   3. the folder set in *Edge Assist Settings > Temperature folder* (optional).
+
+   The first file found is used, so a shared temperature folder never replaces the project's own
+   matrix.
 2. **Render the matrix as an image.** **File > Import Data as Image** converts one or many
    temperature files into grayscale or palette-coloured PNGs
    (`images/metadata_<name>_<W>x<H>.png`) with a configurable value range, out-of-range
@@ -86,10 +89,10 @@ settings count as another file); then the image is skipped (or replaced). When b
 files the import fails for that file, unless Replace is on (the folder path name is replaced). An
 image imported before this naming (no prefix, `metadata_frame_<W>x<H>.png`) is treated as the image
 of that file: it is skipped (or replaced) under its old name and its temperature copy keeps the old
-name too, so importing again never creates a second image. Edge Assist and the thermal plugins find
-the copy there, also after the project folder is moved or synced to another machine. With a data
-crop the copy holds the cropped matrix, so it matches the image (for a file with a text header it is
-written as a `width height` matrix of the parsed values).
+name too, so importing again never creates a second image. Edge Assist finds the copy there, also
+after the project folder is moved or synced to another machine. With a data crop the copy holds the
+cropped matrix, so it matches the image (for a file with a text header it is written as a
+`width height` matrix of the parsed values).
 
 - An image that is already in the project is skipped, unless **Replace images already in the
   project** is on (labels are kept: the name contains the size, so they still fit). A skipped
