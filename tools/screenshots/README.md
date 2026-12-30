@@ -6,7 +6,7 @@ they contain no personal or measured data and can be regenerated after UI change
 | File | Content |
 |------|---------|
 | `make_thermogram.py` | Generates two 640x480 temperature matrices in °C (`hand_and_mug`, `legs`) from smooth analytic shapes with a fixed random seed, the example polygons traced from the shapes and `classes.txt` |
-| `screenshots.cpp` | `PolySeg_screenshots`: creates a project in a temporary folder, imports the matrices with File > Import Data as Image (Iron and Body palettes), adds the labels and saves window grabs |
+| `screenshots.cpp` | `PolySeg_screenshots`: creates a project in a temporary folder, imports the matrices with File > Import Data as Image (Iron and Body palettes), adds the labels and saves window grabs (isotherms every 1 °C) |
 | `make_screenshots.sh` | Runs both and writes 256-colour PNGs to `docs/screenshots/` |
 
 ## Regenerating

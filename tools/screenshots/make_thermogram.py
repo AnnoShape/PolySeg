@@ -134,31 +134,40 @@ def hand_and_mug(rng):
 
 
 def legs(rng):
-    """Front view of two lower legs, one with a warm (inflamed) spot near the knee."""
-    temp = background(rng, 22.5)
+    """Front view of two lower legs, one with a warm (inflamed) spot near the knee.
+
+    The room behind the legs is nearly uniform (24.1..24.4 C: no isotherm
+    level crosses it at steps of 0.5 C or more) and the skin temperature
+    falls off over a few pixels at the silhouette, so the isotherms follow
+    the anatomy instead of sensor noise.
+    """
+    temp = 24.25 + smooth_noise(rng, 160, 0.04)
     objects = []
     leg_union = np.zeros_like(temp)
+    t = YY / HEIGHT
     for side, cx in ((-1, 215.0), (1, 425.0)):
         # Half width along the leg: thigh, knee bulge, calf, ankle.
-        t = YY / HEIGHT
         half = np.interp(t, [0.0, 0.12, 0.28, 0.36, 0.55, 0.80, 1.0],
                          [86.0, 78.0, 60.0, 58.0, 63.0, 46.0, 36.0])
         center = cx + side * (18 * t - 6 * t * t)
         distance = np.abs(XX - center) - half
         distance = np.maximum(distance, YY - 470.0)  # cut above the floor line
-        mask = soft(distance, 1.5)
+        mask = soft(distance, 3.5)
         skin = 32.6 - 1.8 * t
         skin -= 1.4 * np.exp(-((XX - center) ** 2 + (YY - 135) ** 2) / (2 * 26.0 ** 2))  # patella
         # Warmer superficial vessels along the shin.
         skin += 0.6 * np.exp(-((XX - center) ** 2) / (2 * 22.0 ** 2)) * soft(0.35 - t, 0.03)
-        skin -= 1.2 * np.clip(np.abs(XX - center) / np.maximum(half, 1) - 0.6, 0, 1)  # cooler rims
-        skin += smooth_noise(rng, 10, 0.10)
+        # Skin cools towards the silhouette (the surface turns away from the camera).
+        rim = np.clip(np.abs(XX - center) / np.maximum(half, 1) - 0.55, 0, 1) / 0.45
+        skin -= 2.0 * rim ** 2
+        skin += smooth_noise(rng, 40, 0.10)
         temp = temp * (1 - mask) + skin * mask
         leg_union = np.maximum(leg_union, mask)
         objects.append((2, distance))
     hot = ellipse_distance(432, 210, 30, 40, -0.2)
     temp += 2.4 * soft(hot, 9.0) * leg_union
-    temp += rng.normal(0.0, 0.05, temp.shape)
+    # Sensor noise; the Edge Assist field smooths it away before the isotherms.
+    temp += rng.normal(0.0, 0.02, temp.shape)
     objects.append((3, hot + 8.0))  # the annotated spot is the hottest core
     return temp, objects
 

@@ -29,6 +29,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -48,6 +49,7 @@ namespace
 
 constexpr int kWindowWidth = 1280;
 constexpr int kWindowHeight = 800;
+constexpr double kIsothermStep = 1.0;  // degrees C
 
 // Class colours, in the order of classes.txt; chosen to stand out on the
 // iron and body palettes.
@@ -172,6 +174,8 @@ std::unique_ptr<MainWindow> OpenWindow(const QString& project_file)
 {
   QSettings settings("PolySeg", "PolySeg");
   settings.setValue("lastProject", project_file);
+  // Isotherms every 1 C (default 0.5 C): fewer lines along the skin edges.
+  settings.setValue("EdgeAssist/isotherm_step", kIsothermStep);
   settings.sync();
   auto window = std::make_unique<MainWindow>();
   window->resize(kWindowWidth, kWindowHeight);
@@ -283,13 +287,21 @@ int main(int argc, char** argv)
 
   auto window = OpenWindow(project_file);
   auto* canvas = window->findChild<PolygonCanvas*>();
-  bool ok = canvas != nullptr;
+  if (canvas == nullptr)
+  {
+    std::fputs("the canvas was not found\n", stderr);
+    return 1;
+  }
+  bool ok = true;
 
   // 1. Main window: hand and mug, iron palette, the mug selected.
   ShowImage(*window, "hand_and_mug");
   canvas->FitToWindow();
   window->SelectClassByNumber(2);
   canvas->SelectPolygon(QPointF(480, 300));
+  // Without the transient "Zoom" message the status bar shows the polygons
+  // per class and the current class.
+  window->statusBar()->clearMessage();
   Settle(200);
   ok = Save(window->grab(), out + "/main-window.png") && ok;
 
