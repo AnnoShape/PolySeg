@@ -1,7 +1,7 @@
 # Installing PolySeg
 
-PolySeg is available as an [AppImage](#appimage-ubuntu-and-other-x86_64-linux) for Linux, or you can
-[build it from source](building.md).
+PolySeg is available as an [AppImage](#appimage-ubuntu-and-other-x86_64-linux) for Linux and as a
+[zip for Windows](#windows), or you can [build it from source](building.md).
 
 ## Requirements
 
@@ -9,7 +9,7 @@ PolySeg is available as an [AppImage](#appimage-ubuntu-and-other-x86_64-linux) f
 
 | Component | Requirement |
 |-----------|-------------|
-| Operating system | Linux, tested on Ubuntu 24.04 (x86_64) |
+| Operating system | Linux, tested on Ubuntu 24.04 (x86_64), or 64-bit Windows 10 or 11 |
 | RAM | 4 GB minimum, 8 GB recommended |
 | Disk | About 100 MB for the application, plus your data |
 | Display | 1280x720 or more |
@@ -150,6 +150,32 @@ created by the plugin wizard lives in its project (`.venv`).
 Qt is included as shared libraries under the LGPL v3: the license texts and a notice are in
 `usr/share/doc/PolySeg/licenses` inside the AppImage, and the libraries can be replaced after
 `--appimage-extract` (see [THIRD-PARTY-LICENSES.md](../THIRD-PARTY-LICENSES.md)).
+
+## Windows
+
+The Windows package is a zip that runs from any folder. It needs 64-bit Windows 10 (1809 or newer)
+or Windows 11; Python 3 is needed only for [AI plugins](#ai-plugins-optional).
+
+1. Download `PolySeg-X.Y.Z-win64.zip` and its `.sha256` file from the
+   [Releases page](https://gitlab.com/lustachowicz/PolySeg/-/releases).
+2. Compare the checksum in PowerShell with the text of the `.sha256` file:
+
+   ```powershell
+   Get-FileHash PolySeg-X.Y.Z-win64.zip
+   ```
+
+3. Unpack the whole zip to a folder of your choice and start `PolySeg.exe` in it. The program does
+   not start from inside the zip, because it needs the libraries next to it.
+
+The program is not signed, so Windows SmartScreen may show a warning. If the checksum matched,
+choose **More info**, then **Run anyway**.
+
+To update, unpack the new version to a new folder and delete the old one. To uninstall, delete the
+folder; projects and settings are stored elsewhere. The settings are in the registry under
+`HKEY_CURRENT_USER\Software\PolySeg`.
+
+In a project that was created on Linux, change the plugin command `python3` to `python` in the
+project settings: Python for Windows has no program named `python3`.
 
 ## Running as root
 
