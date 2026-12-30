@@ -192,8 +192,12 @@ request and on release tags `v*`:
 | `test-sanitizers` | Debug build with AddressSanitizer and UndefinedBehaviorSanitizer, all tests (see [Sanitizers](#sanitizers)) |
 | `clang-tidy` | `tools/check_clang_tidy.sh` on the changed files (see [clang-tidy](#clang-tidy)) |
 | `format-check` | `tools/check_format.sh`: clang-format on the C/C++ lines changed since the merge request base (or the merge base with `master`); skipped when no C/C++ file changed |
-| `release-appimage` | Tags `v*` only, after the jobs above: Release build on Ubuntu 22.04, `tools/build_appimage.sh`, `--version` smoke test of the AppImage; the AppImage and its SHA-256 are kept as job artifacts (see [Cutting a Release](#cutting-a-release)) |
-| `release-appimage-trial` | The same packaging, started by hand from a branch or merge request pipeline |
+| `release-appimage` | Tags `v*` only, after the jobs above: Release build on Ubuntu 22.04, `tools/build_appimage.sh`, `--version` smoke test of the AppImage |
+| `release-windows` | Tags `v*` only, after the test jobs: cross-compiled Windows package, `tools/build_windows_zip.sh`, `--version` smoke test under Wine ([Windows package](#windows-package)) |
+| `publish-release` | Tags `v*` only, after both packages: GitLab Release with the files and the notes from `CHANGELOG.md` ([Cutting a release](#cutting-a-release)) |
+
+`release-appimage-trial` and `release-windows-trial` build the same packages from a branch or merge
+request pipeline; they start only when you press play and publish nothing.
 
 ### Coverage ratchet
 
@@ -220,14 +224,47 @@ Raising the threshold: the merge request that raises coverage also raises the ma
 baseline comment. A new library gets its own line in the same way. Lowering a value needs a
 justification in the merge request description.
 
-## Cutting a Release
+## Windows package
 
-The version has a single source, `project(PolySeg VERSION X.Y.Z)` in `CMakeLists.txt`; the About
-dialog and `PolySeg --version` read it from the generated `polyseg_version.h` (builds from a git
-checkout append the short commit hash).
+The Windows zip is cross-compiled on Linux with MinGW-w64; no Windows computer or paid CI is
+needed. The compiler must match the one Qt was built with: the Qt package `win64_mingw` 6.8.3 comes
+from MinGW-w64 GCC 13.1 with POSIX threads, SEH exceptions and `msvcrt`, and Ubuntu 24.04 has GCC
+13.2 of the same flavour. Check both again before changing `QT_VERSION` or the Ubuntu release.
 
-1. Bump `VERSION` in `CMakeLists.txt` (semantic versioning) in a merge request and merge it.
-2. Tag the merge commit on `master` with the same version and push the tag:
+On Ubuntu 24.04 (or in an `ubuntu:24.04` container), with a Linux Qt 6.8.3 in `~/Qt`:
+
+```bash
+sudo apt install g++-mingw-w64-x86-64-posix cmake ninja-build zip wine wine64
+aqt install-qt windows desktop 6.8.3 win64_mingw --modules qtimageformats --archives qtbase \
+  --outputdir ~/QtWin
+cmake -G Ninja -S . -B build-windows -DCMAKE_BUILD_TYPE=Release -DPOLYSEG_BUILD_TESTS=OFF \
+  -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/mingw-w64-x86_64.cmake \
+  -DCMAKE_PREFIX_PATH=~/QtWin/6.8.3/mingw_64 -DQT_HOST_PATH=~/Qt/6.8.3/gcc_64
+cmake --build build-windows -j$(nproc)
+tools/build_windows_zip.sh build-windows ~/QtWin/6.8.3/mingw_64 release
+```
+
+`tools/collect_dlls.py` copies the Qt and compiler DLLs by following the import tables and fails
+when a needed DLL is neither in the package nor part of Windows. `tools/smoke_test_windows.sh`
+starts the unpacked program under Wine.
+
+With `-DPOLYSEG_BUILD_TESTS=ON` the unit tests are built too and can run under Wine. Wine ignores
+`QT_*` variables of the host, so set `QT_QPA_PLATFORM=offscreen` and `QT_PLUGIN_PATH` with
+`wine reg add 'HKCU\Environment'`, and add the DLL folders with `WINEPATH`. `POLYSEG_TEST_WINE=1`
+(also in that registry key) lets `mainwindow_tests` use the registry of the Wine prefix; never set
+it on a real Windows account. Tests that need symbolic links or `/bin/sh` are skipped or not built.
+Wine is not Windows: a release needs a check on a real computer.
+
+## Cutting a release
+
+The version has one source, `project(PolySeg VERSION X.Y.Z)` in `CMakeLists.txt`.
+
+1. In a merge request, set the version and write the section `## X.Y.Z` in `CHANGELOG.md`; it
+   becomes the text of the release page (the test `changelog_has_version` checks that it exists).
+   Preview: `tools/publish_gitlab_release.py vX.Y.Z --print-notes`.
+2. Start `release-appimage-trial` and `release-windows-trial` in its pipeline and try both packages,
+   the zip on a real Windows computer.
+3. After the merge, tag the commit on `master` and push the tag:
 
    ```bash
    git checkout master && git pull
@@ -235,9 +272,22 @@ checkout append the short commit hash).
    git push origin vX.Y.Z
    ```
 
-3. The tag pipeline runs all test jobs and then `release-appimage`, which fails when the tag does
-   not match the CMake version. Its artifacts (`PolySeg-X.Y.Z-x86_64.AppImage` and `.sha256`)
-   never expire; link them from the release notes.
+4. The tag pipeline runs the tests, builds the AppImage and the zip (both jobs fail when the tag
+   does not match the CMake version) and then `publish-release`. It uploads the files with their
+   `.sha256` files to the generic package registry of the project, downloads them again without
+   credentials to compare the checksums, and creates the release. The files do not depend on the
+   pipeline or its artifacts. Permanent addresses:
+   `https://gitlab.com/lustachowicz/PolySeg/-/releases/vX.Y.Z/downloads/<file>`.
+5. Copy the release to GitHub (the mirror copies branches and tags, not releases). The GitHub
+   repository must not be archived and must already have the tag:
+
+   ```bash
+   tools/publish_github_release.sh --dry-run vX.Y.Z   # downloads and checks, changes nothing
+   tools/publish_github_release.sh vX.Y.Z
+   ```
+
+If `publish-release` fails before it creates the release, retry the job. An existing release is
+never changed: fix the problem and release a new patch version.
 
 ## Commit Message Format
 

@@ -2,7 +2,13 @@
 # a Release build with unit tests and an install check, a Release build of
 # the application from a tree without submodules, the unit tests with
 # sanitizers, clang-tidy on the changed files and a clang-format check of the
-# changed lines. Tags v* also build the AppImage and the Windows zip.
+# changed lines. Tags v* also build the AppImage and the Windows zip and
+# publish them as a GitLab Release.
+
+stages:
+  - test
+  - deploy
+  - release
 
 workflow:
   rules:
@@ -13,7 +19,7 @@ workflow:
       when: never
     # master, and branch pushes without an MR yet.
     - if: $CI_COMMIT_BRANCH
-    # Release tags (DEVELOPMENT.md, "Cutting a Release").
+    # Release tags (DEVELOPMENT.md, "Cutting a release").
     - if: $CI_COMMIT_TAG =~ /^v/
 
 variables:
@@ -64,7 +70,7 @@ variables:
     - apt-get update
     - >
       apt-get install -y --no-install-recommends
-      build-essential cmake git ca-certificates lcov
+      build-essential cmake git ca-certificates curl lcov
       python3 python3-venv python3-numpy python3-yaml
       libgl1-mesa-dev libopengl-dev libegl1 libxkbcommon-dev
       libfontconfig1 libfreetype6 libglib2.0-0 libdbus-1-3
@@ -356,3 +362,23 @@ release-windows-trial:
   artifacts:
     name: "PolySeg-$CI_COMMIT_SHORT_SHA-win64"
     expire_in: 1 week
+
+# GitLab Release of the tag: both packages with their SHA-256 files, notes
+# from CHANGELOG.md. The files are copied to the generic package registry,
+# because job artifacts disappear with their pipeline and have no address that
+# names the version. Uses only the job token of this pipeline.
+publish-release:
+  image: ubuntu:24.04
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  needs:
+    - release-appimage
+    - release-windows
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates python3
+  script:
+    - python3 -I tools/publish_gitlab_release.py "$CI_COMMIT_TAG" release/PolySeg-*
