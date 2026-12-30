@@ -51,6 +51,14 @@
     <property name="title">
      <string>File</string>
     </property>
+    <widget class="QMenu" name="menuImportLabels">
+     <property name="title">
+      <string>Import Labels</string>
+     </property>
+     <addaction name="actionImportCoco"/>
+     <addaction name="actionImportYolo"/>
+     <addaction name="actionImportLabelMe"/>
+    </widget>
     <addaction name="actionNewProject"/>
     <addaction name="actionOpenProject"/>
     <addaction name="actionOpenProjectFile"/>
@@ -60,6 +68,7 @@
     <addaction name="separator"/>
     <addaction name="actionAddImages"/>
     <addaction name="actionImportDataAsImage"/>
+    <addaction name="menuImportLabels"/>
     <addaction name="actionRemoveImage"/>
     <addaction name="separator"/>
     <addaction name="actionSave"/>
@@ -186,6 +195,30 @@
    </property>
    <property name="toolTip">
     <string>Import numerical data file as grayscale image</string>
+   </property>
+  </action>
+  <action name="actionImportCoco">
+   <property name="text">
+    <string>COCO JSON...</string>
+   </property>
+   <property name="toolTip">
+    <string>Import polygons and masks of a COCO instance file for the images of this project</string>
+   </property>
+  </action>
+  <action name="actionImportYolo">
+   <property name="text">
+    <string>YOLO Segmentation...</string>
+   </property>
+   <property name="toolTip">
+    <string>Import a folder of YOLO segmentation label files for the images of this project</string>
+   </property>
+  </action>
+  <action name="actionImportLabelMe">
+   <property name="text">
+    <string>LabelMe JSON...</string>
+   </property>
+   <property name="toolTip">
+    <string>Import LabelMe files for the images of this project</string>
    </property>
   </action>
   <action name="actionRemoveImage">

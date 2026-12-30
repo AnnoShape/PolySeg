@@ -118,6 +118,7 @@ set(POLYSEG_SOURCES
     src/shortcutssettingstab.cpp
     src/aipluginmanager.cpp
     src/datasetexportrequest.cpp
+    src/labelimportdialog.cpp
     src/classlookup.cpp
     src/imagelistmodel.cpp
     src/imageresume.cpp
@@ -185,6 +186,7 @@ set(POLYSEG_HEADERS
     src/shortcutssettingstab.h
     src/aipluginmanager.h
     src/datasetexportrequest.h
+    src/labelimportdialog.h
     src/classlookup.h
     src/imagelistmodel.h
     src/imageresume.h
@@ -381,6 +383,22 @@ target_link_libraries(datasetexport PUBLIC
     segcore
 )
 
+# Import of COCO, YOLO and LabelMe labels; no widgets, QtGui only for image sizes
+add_library(datasetimport STATIC
+    src/datasetimporter.cpp
+    src/datasetimporter.h
+)
+
+target_include_directories(datasetimport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(datasetimport PUBLIC
+    Qt6::Core
+    Qt6::Gui
+    labelstore
+    segcore
+    edgefit
+)
+
 # Class annotation guidelines (example image paths and copies); QtCore only
 add_library(classguidelines STATIC
     src/classguidelines.cpp
@@ -424,6 +442,7 @@ target_link_libraries(PolySeg_lib PUBLIC
     labelstore
     atomicfile
     datasetexport
+    datasetimport
     classguidelines
     spdlog::spdlog
 )
@@ -506,6 +525,8 @@ target_compile_options(labelstore PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(labelstore PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(datasetexport PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(datasetexport PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
+target_compile_options(datasetimport PRIVATE ${POLYSEG_COMPILE_OPTIONS})
+target_compile_definitions(datasetimport PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(classguidelines PRIVATE ${POLYSEG_COMPILE_OPTIONS})
 target_compile_definitions(classguidelines PRIVATE ${POLYSEG_COMPILE_DEFINITIONS})
 target_compile_options(PolySeg_lib PRIVATE ${POLYSEG_COMPILE_OPTIONS})
@@ -576,6 +597,7 @@ set(POLYSEG_COVERAGE_TARGETS
     atomicfile
     labelstore
     datasetexport
+    datasetimport
     classguidelines
     segcore
     edgefit
@@ -605,7 +627,7 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             DEPENDS PolySeg_tests segcore_tests edgefit_tests polygoncanvas_tests edgeassist_tests
                     ui_smoke_tests atomicfile_tests labelstore_tests datasetexport_tests
-                    classguidelines_tests
+                    classguidelines_tests datasetimport_tests
             COMMENT "Generating code coverage report (src/ and libs/)"
         )
     else()

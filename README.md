@@ -60,6 +60,7 @@ no cloud, account or sync features, and it does not depend on any other product.
   training command of the plugin.
 - **Dataset export**: normalized polygons (YOLO-seg), normalized bounding boxes (YOLO detection)
   or COCO JSON.
+- **Label import**: polygons from COCO JSON, YOLO segmentation and LabelMe datasets.
 
 ### Who It Is For
 
@@ -306,6 +307,8 @@ Unknown keys are errors, so a typo (`"bellow"`) is reported instead of ignored.
 - **Train/val/test splits**: deterministic assignment per image, live statistics, model version
   list.
 - **Dataset export**: YOLO-seg polygons, YOLO bounding boxes or COCO JSON (split-aware).
+- **Label import**: COCO JSON (polygons and RLE masks), YOLO segmentation and LabelMe, with a
+  class mapping dialog (see [Label Import](#label-import)).
 - **Customizable shortcuts**.
 
 ---
@@ -601,7 +604,7 @@ cd build
 ctest --output-on-failure
 ```
 
-The suites (GoogleTest) cover the label store and parser, dataset export, segcore geometry,
+The suites (GoogleTest) cover the label store and parser, dataset export and import, segcore geometry,
 edgefit (temperature files, isotherms, livewire, statistics), the polygon canvas, the plugin
 manager and serve protocol, project configuration, settings tabs and dialogs.
 
@@ -1446,6 +1449,32 @@ Rules:
   `class_<id>`. `category_id` may be 0; remap if your pipeline treats 0 as background.
 - With splits enabled, one file per split (`instances_train.json`, ...); image ids stay unique
   across the files. Images without an assignment get the split the project would assign them.
+
+### Label Import
+
+**File > Import Labels** adds the labels of an existing dataset to images that are already in the
+project (add them first with **File > Import Images**). Images are not copied and splits are not
+imported.
+
+| Source | What to choose | What is read |
+|--------|----------------|--------------|
+| COCO JSON | The annotation file | Polygons; RLE masks (compressed or not) are traced along the pixel edges and simplified (0.75 px) |
+| YOLO Segmentation | The label folder (with subfolders), then `data.yaml` or `classes.txt` | Polygon lines; without a class file the classes are named `class_<id>` |
+| LabelMe | One or more JSON files | Polygons and rectangles |
+
+- **Images** are matched by file name without its folder (upper and lower case are treated as equal
+  when there is no exact match), then by the name without extension. A name that fits several
+  project images is reported as not found.
+- **Classes**: a dialog maps each dataset class to a project class, a new class or "do not import".
+  Classes with the same name are matched automatically. New classes are saved in the project before
+  any label file is written.
+- **Existing labels** are left unchanged unless you choose to replace them; the old file is then
+  copied to `labels/<name>.txt.bak`.
+- **Imported labels count as reviewed.** An image without annotations in the dataset gets an empty
+  label file ("reviewed, no objects"). An image whose annotations could not be imported gets none.
+- An object in several parts becomes one polygon per part, and holes are filled, because a label
+  line holds one outline. Boxes, crowd regions and other LabelMe shapes are left out.
+- The summary counts what was imported and left out; **Show Details** lists the images and reasons.
 
 ---
 

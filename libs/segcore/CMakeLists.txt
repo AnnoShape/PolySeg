@@ -6,6 +6,7 @@ add_library(segcore STATIC
     src/coco_serializer.cpp
     src/display.cpp
     src/annotation_set.cpp
+    src/mask_polygons.cpp
     src/project.cpp
 )
 
