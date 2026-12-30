@@ -68,7 +68,10 @@ that can be scripted.
 - Example plugins for Detectron2 and Segmentation Models PyTorch
 - A plugin command from a shared project runs only after you have approved it
 
-![Isotherms over the legs and hooves of the cow](docs/screenshots/isotherms.png)
+![Recording: isotherms are switched on, a hoof is outlined with livewire and snapping in seven clicks, the status bar shows its temperatures](docs/screenshots/trace-hoof.gif)
+
+Seven clicks around a hoof, with isotherms, livewire and snapping on: the outline follows the
+temperature edge, and the status bar shows the temperatures inside the finished polygon.
 
 ## Quick Start
 

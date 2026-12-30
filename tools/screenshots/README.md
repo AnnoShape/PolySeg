@@ -29,3 +29,7 @@ modal dialogs are drawn centred over the dimmed main window.
 
 The output is deterministic for a given build and font set. Check the images before committing
 them; a missing font shows as empty boxes (the program asks for DejaVu Sans).
+
+`docs/screenshots/trace-hoof.gif` is not made by these tools. It was recorded once from the same
+project, with mouse events sent to the real canvas and the mouse pointer drawn into the frames,
+because an offscreen window has none.
