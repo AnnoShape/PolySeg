@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <functional>
+#include <vector>
 
 namespace
 {
@@ -105,26 +106,27 @@ TEST(EdgeDetectorTest, HorizontalStepEdge)
         EXPECT_LE(std::abs(y - kStep), 3) << x << "," << y;
 }
 
-TEST(EdgeDetectorTest, OverlayMarksEdgePixels)
+TEST(EdgeDetectorTest, OverlayAndMapImageMarkEdgePixels)
 {
   const EdgeDetector::Result r = EdgeDetector::Detect(
       MakeGray(kWidth, kHeight, [](int x, int) { return x < kWidth / 2 ? 0 : 255; }));
   ASSERT_TRUE(r.isValid());
   ASSERT_EQ(r.overlay.size(), QSize(kWidth, kHeight));
+  ASSERT_EQ(r.map_image.size(), QSize(kWidth, kHeight));
   for (int y = 0; y < kHeight; ++y)
     for (int x = 0; x < kWidth; ++x)
     {
       const QRgb px = r.overlay.pixel(x, y);
+      const QRgb map = r.map_image.pixel(x, y);
       if (IsEdge(r, x, y))
       {
-        EXPECT_EQ(qRed(px), 255);
-        EXPECT_EQ(qGreen(px), 255);
-        EXPECT_EQ(qBlue(px), 0);
-        EXPECT_EQ(qAlpha(px), 230);
+        EXPECT_EQ(px, EdgeDetector::OVERLAY_COLOR);
+        EXPECT_EQ(map, qRgb(255, 255, 255));
       }
       else
       {
         EXPECT_EQ(qAlpha(px), 0);
+        EXPECT_EQ(map, qRgb(0, 0, 0));
       }
     }
 }
@@ -247,6 +249,104 @@ TEST(EdgeDetectorSnapTest, DetectedEdgeAttractsClick)
   const QPoint snapped = EdgeDetector::SnapToEdge(QPoint(kStep - 8, kHeight / 2), r);
   EXPECT_LE(std::abs(snapped.x() - kStep), 3);
   EXPECT_EQ(snapped.y(), kHeight / 2);
+}
+
+// --- Detect with parameters (Canny / LoG) -------------------------------------------------------
+
+EdgeDetector::Params CannyParams()
+{
+  return EdgeDetector::Params::FromSettings(EdgeAssistSettings());
+}
+
+TEST(EdgeDetectorParamsTest, FromSettingsCopiesTheEdgeParameters)
+{
+  EdgeAssistSettings s;
+  s.edge_algorithm = EdgeAssistSettings::kEdgeLoG;
+  s.canny_sigma = 2.5;
+  s.canny_auto_thresholds = false;
+  s.canny_low = 0.2;
+  s.canny_high = 0.6;
+  s.edges_on_temperature = false;
+  const auto p = EdgeDetector::Params::FromSettings(s);
+  EXPECT_EQ(p.algorithm, EdgeAssistSettings::kEdgeLoG);
+  EXPECT_FLOAT_EQ(p.canny.sigma, 2.5f);
+  EXPECT_FALSE(p.canny.auto_thresholds);
+  EXPECT_FLOAT_EQ(p.canny.low, 0.2f);
+  EXPECT_FLOAT_EQ(p.canny.high, 0.6f);
+  EXPECT_FALSE(p.use_temperature);
+  EXPECT_NE(p, CannyParams());
+  EXPECT_EQ(p, EdgeDetector::Params::FromSettings(s));
+  // Parameters that do not affect edges leave them equal
+  EdgeAssistSettings other = s;
+  other.snap_radius = 20.0;
+  EXPECT_EQ(p, EdgeDetector::Params::FromSettings(other));
+}
+
+TEST(EdgeDetectorCannyTest, DefaultSettingsUseCannyOnGreyLevels)
+{
+  EXPECT_EQ(EdgeAssistSettings().edge_algorithm, EdgeAssistSettings::kEdgeCanny);
+  const EdgeDetector::Result r = EdgeDetector::Detect(
+      MakeGray(kWidth, kHeight, [](int x, int) { return x < kWidth / 2 ? 30 : 220; }),
+      CannyParams());
+  ASSERT_TRUE(r.isValid());
+  EXPECT_FALSE(r.from_temperature);
+  ASSERT_EQ(r.map_image.size(), QSize(kWidth, kHeight));
+  // One-pixel line at the step in every row
+  for (int y = 0; y < kHeight; ++y)
+  {
+    int in_row = 0;
+    for (int x = 0; x < kWidth; ++x)
+      if (IsEdge(r, x, y))
+      {
+        ++in_row;
+        EXPECT_LE(std::abs(x - (kWidth / 2 - 1)), 1) << x;
+        EXPECT_EQ(r.overlay.pixel(x, y), EdgeDetector::OVERLAY_COLOR);
+      }
+    EXPECT_EQ(in_row, 1) << "row " << y;
+  }
+}
+
+TEST(EdgeDetectorCannyTest, NullImageGivesInvalidResult)
+{
+  EXPECT_FALSE(EdgeDetector::Detect(QImage(), CannyParams()).isValid());
+}
+
+TEST(EdgeDetectorCannyTest, LoGAlgorithmMatchesTheLegacyDetector)
+{
+  const QImage image = MakeGray(kWidth, kHeight, [](int x, int y) { return (x + 2 * y) % 64; });
+  EdgeDetector::Params p = CannyParams();
+  p.algorithm = EdgeAssistSettings::kEdgeLoG;
+  EXPECT_EQ(EdgeDetector::Detect(image, p).edge_map, EdgeDetector::Detect(image).edge_map);
+}
+
+TEST(EdgeDetectorCannyTest, TemperatureMatrixIsUsedWhenEnabled)
+{
+  // Uniform image; the temperatures have a step at x = 20
+  const QImage image = MakeGray(kWidth, kHeight, [](int, int) { return 128; });
+  std::vector<float> temps(static_cast<size_t>(kWidth) * kHeight);
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x)
+      temps[static_cast<size_t>(y) * kWidth + x] = x < 20 ? 25.f : 31.f;
+
+  const EdgeDetector::Result on = EdgeDetector::Detect(image, CannyParams(), &temps);
+  EXPECT_TRUE(on.from_temperature);
+  EXPECT_GT(EdgeCount(on), 0);
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x)
+      if (IsEdge(on, x, y))
+        EXPECT_LE(std::abs(x - 19), 1) << x;
+
+  EdgeDetector::Params grey = CannyParams();
+  grey.use_temperature = false;
+  const EdgeDetector::Result off = EdgeDetector::Detect(image, grey, &temps);
+  EXPECT_FALSE(off.from_temperature);
+  EXPECT_EQ(EdgeCount(off), 0);
+
+  // A matrix of another size is not used
+  const std::vector<float> wrong(10, 1.0f);
+  const EdgeDetector::Result mismatch = EdgeDetector::Detect(image, CannyParams(), &wrong);
+  EXPECT_FALSE(mismatch.from_temperature);
+  EXPECT_EQ(EdgeCount(mismatch), 0);
 }
 
 }  // namespace

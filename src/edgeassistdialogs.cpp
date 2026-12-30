@@ -1,9 +1,12 @@
 #include "edgeassistdialogs.h"
 
+#include <edgefit/livewire.h>
+
 #include <QApplication>
 #include <QCheckBox>
-#include <QDir>
+#include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -26,8 +29,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-
-#include <edgefit/livewire.h>
 
 namespace {
 
@@ -115,7 +116,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   bold_every_ = MakeIntSpin("bold_every");
   bold_every_->setToolTip("Every N-th isotherm is drawn thicker, as a reference level");
   opacity_ = MakeSpin("opacity", 0.05, 2);
-  opacity_->setToolTip("0 = invisible, 1 = fully opaque isotherm lines");
+  opacity_->setToolTip("0 = invisible, 1 = fully opaque isotherm lines and Show Edges overlay");
   iso->addRow("Step:", isotherm_step_);
   iso->addRow("Bold every N-th line:", bold_every_);
   iso->addRow("Opacity:", opacity_);
@@ -182,6 +183,54 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   tools->addRow("Fit: max offset:", fit_offset_);
   layout->addWidget(tools_box);
 
+  auto* edges_box = new QGroupBox("Edges: Show Edges / Snap to Edges / Edge Map Only (project)");
+  auto* edges = new QFormLayout(edges_box);
+  edge_algorithm_ = new QComboBox;
+  edge_algorithm_->addItem("Laplacian of Gaussian (Otsu threshold)", EdgeAssistSettings::kEdgeLoG);
+  edge_algorithm_->addItem("Canny", EdgeAssistSettings::kEdgeCanny);
+  edge_algorithm_->setToolTip("Detector of the edge map that Snap to Edges moves points to");
+  canny_sigma_ = MakeSpin("canny_sigma", 0.1, 2, " px");
+  canny_sigma_->setToolTip(
+      "Gaussian blur before the gradient, in image pixels (not scaled). "
+      "Higher = fewer edges from noise; 0 = no blur");
+  canny_auto_ = new QCheckBox("Automatic thresholds (from the image)");
+  canny_auto_->setToolTip(
+      "High = Otsu threshold of the thinned gradient magnitudes, "
+      "low = 0.4 x high");
+  canny_low_ = MakeSpin("canny_low", 0.01, 2);
+  canny_high_ = MakeSpin("canny_high", 0.01, 2);
+  canny_low_->setToolTip(
+      "Weak edges (fraction of the strongest gradient) are kept only when "
+      "connected to a strong edge; never above the high threshold");
+  canny_high_->setToolTip("Strong edges: fraction of the strongest gradient of the image");
+  edges_on_temperature_ = new QCheckBox("Use the temperature file when there is one");
+  edges_on_temperature_->setToolTip(
+      "Canny on the temperature matrix of a thermal image; "
+      "without a file (or unchecked) on the grey levels");
+  connect(edge_algorithm_, &QComboBox::currentIndexChanged, this,
+          [this]() { UpdateEdgeControls(); });
+  connect(canny_auto_, &QCheckBox::toggled, this, [this]() { UpdateEdgeControls(); });
+  // Low never above high: each box limits the other
+  connect(canny_low_, &QDoubleSpinBox::valueChanged, this,
+          [this](double v)
+          {
+            if (v > canny_high_->value())
+              canny_high_->setValue(v);
+          });
+  connect(canny_high_, &QDoubleSpinBox::valueChanged, this,
+          [this](double v)
+          {
+            if (v < canny_low_->value())
+              canny_low_->setValue(v);
+          });
+  edges->addRow("Algorithm:", edge_algorithm_);
+  edges->addRow("Canny sigma:", canny_sigma_);
+  edges->addRow(canny_auto_);
+  edges->addRow("Canny low threshold:", canny_low_);
+  edges->addRow("Canny high threshold:", canny_high_);
+  edges->addRow(edges_on_temperature_);
+  layout->addWidget(edges_box);
+
   auto* scale_box = new QGroupBox("Resolution (project)");
   auto* scale = new QFormLayout(scale_box);
   scale_with_image_ = new QCheckBox("Scale pixel parameters with image width");
@@ -236,6 +285,12 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   temperature_dir_->setObjectName("temperature_dir");
   folder_warning_->setObjectName("folder_warning");
   effective_->setObjectName("effective");
+  edge_algorithm_->setObjectName("edge_algorithm");
+  canny_sigma_->setObjectName("canny_sigma");
+  canny_auto_->setObjectName("canny_auto");
+  canny_low_->setObjectName("canny_low");
+  canny_high_->setObjectName("canny_high");
+  edges_on_temperature_->setObjectName("edges_on_temperature");
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                                        QDialogButtonBox::Cancel |
@@ -294,6 +349,28 @@ void EdgeAssistSettingsDialog::SetValues(const EdgeAssistSettings& s)
   stats_ring_gap_->setValue(s.stats_ring_gap);
   stats_ring_width_->setValue(s.stats_ring_width);
   export_stats_csv_->setChecked(s.export_stats_csv);
+  edge_algorithm_->setCurrentIndex(edge_algorithm_->findData(s.edge_algorithm));
+  canny_sigma_->setValue(s.canny_sigma);
+  canny_auto_->setChecked(s.canny_auto_thresholds);
+  {
+    // Set the pair without the mutual adjustment: a valid stored pair has low <= high
+    const QSignalBlocker block_low(canny_low_);
+    const QSignalBlocker block_high(canny_high_);
+    canny_high_->setValue(s.canny_high);
+    canny_low_->setValue(std::min(s.canny_low, s.canny_high));
+  }
+  edges_on_temperature_->setChecked(s.edges_on_temperature);
+  UpdateEdgeControls();
+}
+
+void EdgeAssistSettingsDialog::UpdateEdgeControls()
+{
+  const bool canny = edge_algorithm_->currentData().toInt() == EdgeAssistSettings::kEdgeCanny;
+  canny_sigma_->setEnabled(canny);
+  canny_auto_->setEnabled(canny);
+  canny_low_->setEnabled(canny && !canny_auto_->isChecked());
+  canny_high_->setEnabled(canny && !canny_auto_->isChecked());
+  edges_on_temperature_->setEnabled(canny);
 }
 
 void EdgeAssistSettingsDialog::OrderGrayRange()
@@ -353,6 +430,12 @@ EdgeAssistSettings EdgeAssistSettingsDialog::GetSettings() const
   s.stats_ring_gap = stats_ring_gap_->value();
   s.stats_ring_width = stats_ring_width_->value();
   s.export_stats_csv = export_stats_csv_->isChecked();
+  s.edge_algorithm = edge_algorithm_->currentData().toInt();
+  s.canny_sigma = canny_sigma_->value();
+  s.canny_auto_thresholds = canny_auto_->isChecked();
+  s.canny_low = canny_low_->value();
+  s.canny_high = canny_high_->value();
+  s.edges_on_temperature = edges_on_temperature_->isChecked();
   return s;
 }
 

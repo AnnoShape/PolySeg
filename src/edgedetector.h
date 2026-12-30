@@ -1,24 +1,51 @@
 #ifndef EDGEDETECTOR_H
 #define EDGEDETECTOR_H
 
+#include <edgefit/canny.h>
+
 #include <QImage>
 #include <QPoint>
+
 #include <cstdint>
 #include <vector>
 
+#include "edgeassist.h"
+
+// Edge map of an image for Show Edges, Snap to Edges and Edge Map Only: Laplacian of Gaussian
+// with an Otsu threshold, or Canny (edgefit::Canny) on the grey levels or the temperatures.
 class EdgeDetector
 {
  public:
+  struct Params
+  {
+    int algorithm = EdgeAssistSettings::kEdgeCanny;
+    edgefit::CannyParams canny;
+    bool use_temperature = true;  // Canny on the temperatures when they are given
+
+    static Params FromSettings(const EdgeAssistSettings& settings);
+    bool operator==(const Params& other) const;
+    bool operator!=(const Params& other) const { return !(*this == other); }
+  };
+
   struct Result
   {
-    QImage overlay;
+    QImage overlay;    // edge pixels in OVERLAY_COLOR, transparent elsewhere
+    QImage map_image;  // edge pixels white on black (Edge Map Only)
     std::vector<uint8_t> edge_map;
     int width = 0;
     int height = 0;
+    bool from_temperature = false;  // Canny ran on the temperature matrix
     bool isValid() const { return !edge_map.empty(); }
   };
 
+  static constexpr QRgb OVERLAY_COLOR = 0xffff00ff;  // opaque magenta
+
+  // Laplacian of Gaussian (the detector before PS-101).
   static Result Detect(const QImage& image);
+  // temperatures: optional matrix of the image size; Canny uses it with use_temperature,
+  // otherwise (and for a matrix of another size) the grey levels of the image.
+  static Result Detect(const QImage& image, const Params& params,
+                       const std::vector<float>* temperatures = nullptr);
   static QPoint SnapToEdge(const QPoint& img_pos, const Result& edges, int radius = 15);
 };
 

@@ -69,6 +69,17 @@ struct EdgeAssistSettings
   // with real temperatures (not grey levels). The CSV is a snapshot from the
   // last save of that image; labels written by plugins / batch jobs get none.
   bool export_stats_csv = false;
+  // Edge detector of Show Edges, Snap to Edges and Edge Map Only (project: it moves snapped
+  // points). Canny thresholds are fractions of the strongest gradient of the image.
+  static constexpr int kEdgeLoG = 0;    // Laplacian of Gaussian with an Otsu threshold
+  static constexpr int kEdgeCanny = 1;  // Canny (edgefit::Canny)
+  int edge_algorithm = kEdgeCanny;
+  double canny_sigma = 1.4;  // px, Gaussian blur before the gradient (0 = none)
+  bool canny_auto_thresholds = true;
+  double canny_low = 0.1;  // used when not automatic; never above canny_high
+  double canny_high = 0.3;
+  // Canny on the temperature matrix when the image has a temperature file, else on grey levels
+  bool edges_on_temperature = true;
 
   static EdgeAssistSettings Load();
   void Save() const;           // all parameters -> QSettings
@@ -266,6 +277,10 @@ class EdgeAssist
   };
   // Loads the temperature data if needed.
   TemperatureSource Source();
+  // Raw temperature matrix (image size, degrees C) when it comes from a temperature file;
+  // nullptr with the grey-level fallback or without data. Loads the data if needed; use the
+  // pointer at once (a new image, settings change or adopted field replaces the data).
+  const std::vector<float>* FileTemperatures();
   // Why the grey-level fallback is used, or why there is no temperature data
   // (empty with a temperature file or before the temperature data is loaded).
   QString FallbackReason() const { return fallback_reason_; }

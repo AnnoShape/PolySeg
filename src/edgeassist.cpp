@@ -106,16 +106,22 @@ const DoubleField kDoubleFields[] = {
     {"fit_max_offset", &S::fit_max_offset, 1.0, 50.0, Scope::kProject},
     {"stats_ring_gap", &S::stats_ring_gap, 0.0, 50.0, Scope::kProject},
     {"stats_ring_width", &S::stats_ring_width, 0.0, 100.0, Scope::kProject},
+    {"canny_sigma", &S::canny_sigma, 0.0, 10.0, Scope::kProject},
+    {"canny_low", &S::canny_low, 0.0, 1.0, Scope::kProject},
+    {"canny_high", &S::canny_high, 0.01, 1.0, Scope::kProject},
 };
 
 const IntField kIntFields[] = {
     {"bold_every", &S::bold_every, 1, 100, Scope::kUser},
     {"reference_width", &S::reference_width, 16, 10000, Scope::kProject},
+    {"edge_algorithm", &S::edge_algorithm, S::kEdgeLoG, S::kEdgeCanny, Scope::kProject},
 };
 
 const BoolField kBoolFields[] = {
     {"scale_with_image", &S::scale_with_image, Scope::kProject},
     {"export_stats_csv", &S::export_stats_csv, Scope::kProject},
+    {"canny_auto_thresholds", &S::canny_auto_thresholds, Scope::kProject},
+    {"edges_on_temperature", &S::edges_on_temperature, Scope::kProject},
 };
 
 const StringField kStringFields[] = {
@@ -162,6 +168,7 @@ EdgeAssistSettings EdgeAssistSettings::Clamped() const
     s.gray_t_min = defaults.gray_t_min;
     s.gray_t_max = defaults.gray_t_max;
   }
+  s.canny_low = std::min(s.canny_low, s.canny_high);
   return s;
 }
 
@@ -655,6 +662,11 @@ EdgeAssist::TemperatureSource EdgeAssist::Source()
 {
   if (!EnsureTemperature()) return TemperatureSource::kNone;
   return uses_temperature_file_ ? TemperatureSource::kFile : TemperatureSource::kGreyLevels;
+}
+
+const std::vector<float>* EdgeAssist::FileTemperatures()
+{
+  return Source() == TemperatureSource::kFile ? &temperature_ : nullptr;
 }
 
 std::optional<std::vector<edgefit::TemperatureStatsRow>> EdgeAssist::PolygonStats(

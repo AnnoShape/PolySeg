@@ -296,8 +296,9 @@ Unknown keys are errors, so a typo (`"bellow"`) is reported instead of ignored.
   `.txt` labels; an image can be approved as "reviewed, empty" (empty label file).
 - **Edge Assist** for thermal frames: isotherms, snap to thermal edge, livewire, fit polygon to
   edges with preview, temperature statistics with optional CSV next to the labels.
-- **Snap to Edges** for any image: an edge map of the image (Gaussian + Laplacian of Gaussian)
-  that clicks can snap to.
+- **Show Edges / Snap to Edges** for any image: an edge map (Canny, or Laplacian of Gaussian),
+  computed on the temperatures of a thermal frame or on the grey levels, shown as an overlay
+  and used as a snap target.
 - **View tools**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable
   opacity, outlines only, current class only.
 - **Universal AI plugins**: one-shot or persistent serve mode, background batch detection with
@@ -727,6 +728,7 @@ If the project crops imported images, the crop offset is applied to the matrix.
 | Action | Shortcut | Description |
 |---|---|---|
 | Show Isotherms | `Ctrl+I` | Lines of constant temperature every *step* °C (default 0.5), every 4th line bold, computed on the Gaussian-smoothed field (sigma 1 px). Opacity is configurable. With isotherms on, the status bar shows the temperature under the cursor. |
+| Show Edges | `Ctrl+Shift+I` | Overlay of the [image edge map](#image-edges-show-edges-snap-to-edges) as thin magenta lines, with the isotherm opacity. Works on any image. |
 | Snap Vertices to Thermal Edge | `Ctrl+G` (toggle), `Shift` (one click) | When a vertex is added or dragged, it moves to the nearest maximum of the temperature-gradient magnitude within radius R (default 4 px), searched along the contour normal (or in a disk for the first vertex). `Shift` inverts the toggle for that click or drag. A green cross shows where the vertex will land. |
 | Livewire Edges | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (0.5 px). The closing edge is traced on `Enter` or right click. One click is one undo step. |
 | Fit Selected Polygon to Edges... | `Ctrl+Shift+F` | Re-traces every edge of the selected polygon with livewire, limited to a maximum offset (default 6 px) from the original edge. A before/after preview shows vertex count, offset and area change, with an option to snap the original vertices first. Nothing changes until **Apply**, which is one undo step. |
@@ -738,13 +740,32 @@ Edges along the image border (an object cut by the frame) and edges with no ther
 along them are kept straight. Because labels are auto-saved, the fit commands write the label
 file only after you confirm with **Apply**.
 
+### Image Edges (Show Edges, Snap to Edges)
+
+One edge map per image is shared by three toggles: **Edge Assist > Show Edges** (`Ctrl+Shift+I`,
+overlay on the image), **View > Snap to Edges** (`Ctrl+E`, added and dragged vertices move to the
+nearest edge pixel within 15 px) and **View > Edge Map Only** (`Ctrl+Shift+E`, the edges white on
+black instead of the image). Unlike the thermal tools they also work on colour photos.
+
+- **Canny** (default): Gaussian blur (sigma 1.4 px), Sobel gradient, non-maximum suppression
+  and hysteresis between a low and a high threshold, giving one-pixel-wide, connected edges.
+  The thresholds are fractions of the strongest gradient of the image; *automatic* takes the
+  Otsu threshold of the thinned gradient as high and 0.4 of it as low. With a temperature file
+  Canny runs on the temperatures (option, on by default), otherwise on the grey levels.
+- **Laplacian of Gaussian** (the detector before Canny): 5x5 Gaussian and LoG kernels with an
+  Otsu threshold and thinning, on the grey levels.
+
+The map is computed when a toggle first needs it and kept until the image or an edge parameter
+changes, so panning and zooming never recompute it. Snap Vertices to Thermal Edge takes
+precedence: while it is active (toggle or `Shift`), Snap to Edges is not applied.
+
 ### Parameters
 
 | Parameter | Default | Stored in | Notes |
 |---|---|---|---|
 | Isotherm step | 0.5 °C | user | |
 | Bold every N-th line | 4 | user | |
-| Opacity | 0.6 | user | |
+| Opacity | 0.6 | user | isotherms and the Show Edges overlay |
 | Gaussian sigma | 1.0 px | project | smoothing before isotherms and gradient |
 | Grey 0 / 255 maps to | 10 °C / 35 °C | project | fallback without a temperature file |
 | Snap radius R | 4 px | project | |
@@ -755,9 +776,13 @@ file only after you confirm with **Apply**.
 | Statistics ring gap / width | 2 px / 5 px | project | background ring for delta-T |
 | Scale pixel parameters with image width | on, reference 320 px | project | values apply as given to 320x240 frames and are doubled for 640x480 frames; the dialog shows the effective values |
 | Write statistics CSV next to labels | off | project | `labels/<name>.stats.csv` |
+| Edge algorithm | Canny | project | Canny or Laplacian of Gaussian; Show Edges, Snap to Edges, Edge Map Only |
+| Canny sigma | 1.4 px | project | image pixels, not scaled with the image width |
+| Canny thresholds | automatic (manual 0.1 / 0.3) | project | low / high, fractions of the strongest gradient |
+| Canny on the temperature file | on | project | grey levels without a file |
 | Temperature folder | empty | user | machine-specific path |
 
-Parameters that change Fit or statistics results are stored in the project file, so everyone who
+Parameters that change Fit, snap or statistics results are stored in the project file, so everyone who
 opens the project gets the same results. Display options and the temperature folder are stored per
 user. "Also save as my defaults" copies the values to your user settings for new projects.
 
@@ -1335,6 +1360,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Ctrl+Enter` | Approve & save |
 | | `Ctrl+Backspace` | Reject & clear |
 | Edge Assist | `Ctrl+I` | Isotherms |
+| | `Ctrl+Shift+I` | Show edges (overlay of the edge map) |
 | | `Ctrl+G` | Snap to thermal edge (toggle) |
 | | `Shift+Click` / `Shift+Drag` | Snap this vertex (inverts the toggle) |
 | | `Ctrl+W` | Livewire (toggle) |
