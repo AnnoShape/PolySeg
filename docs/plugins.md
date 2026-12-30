@@ -76,7 +76,7 @@ included, is ignored.
   class `Class_<id>`, no id at all the class `Unnamed` (created once).
 
 **Coordinates** are normalized to `[0, 1]` (`x = pixel_x / image_width`) with the pixel-edge
-convention of the [Annotation Format](label-format.md). Values are kept as floats. Values
+convention of the [Label Format](label-format.md). Values are kept as floats. Values
 outside `[0, 1]` are clamped, non-finite points are dropped, and a detection is skipped when a
 coordinate lies beyond `2^20` pixels, when it has no area after clamping or when fewer than 3 valid
 points remain. Output containing `NaN` or `Infinity` is not valid JSON and is rejected as a whole.

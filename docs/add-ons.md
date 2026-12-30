@@ -21,8 +21,9 @@ adds users and roles and central serving of data; validation workflows and audit
 
 AnnoCeller and AnnoVault are not covered by the MIT license of PolySeg.
 
-**Getting the add-ons.** Contact the author through the GitLab project
-[gitlab.com/lustachowicz/PolySeg](https://gitlab.com/lustachowicz/PolySeg): open a
-[new issue](https://gitlab.com/lustachowicz/PolySeg/-/issues/new) and tick **This issue is
-confidential**, so only you and the maintainers can read it. Linux (Ubuntu) is the supported
-platform for both add-ons.
+**Getting the add-ons.** For a license or a demo, contact the author on LinkedIn:
+[linkedin.com/in/lukasz-stachowicz](https://www.linkedin.com/in/lukasz-stachowicz/). Linux (Ubuntu)
+is the supported platform for both add-ons.
+
+Bugs, questions and contributions for PolySeg itself belong in the
+[GitLab issues](https://gitlab.com/lustachowicz/PolySeg/-/issues).

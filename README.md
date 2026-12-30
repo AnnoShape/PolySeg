@@ -29,8 +29,8 @@ folder of images and text files.
 - **It works on the measured values, not only on the picture.** Isotherms, edge snapping and
   statistics are computed from the temperature matrix, so they do not depend on the colour palette
   or on the contrast of the picture.
-- **It is offline.** No server, no account, no telemetry. The network is used only when you ask the
-  plugin wizard to download Python packages or model weights.
+- **It is offline.** No server, no account, no telemetry. PolySeg uses the network only when you ask
+  the plugin wizard to download Python packages or model weights.
 - **It has no lock-in.** Labels are text files with one polygon per line, settings are JSON. Any
   script, sync tool or git can work with the project folder.
 - **AI is optional and replaceable.** A detector is a separate program that talks JSON over
@@ -63,7 +63,7 @@ that can be scripted.
 - Reproducible train/val/test splits
 
 **AI plugins** ([plugin system](docs/plugins.md))
-- Detection on one image or in the background on the whole project, with a review step
+- Detection on one image, or in the background on the whole project with a review step
 - Training started from the editor
 - Example plugins for Detectron2 and Segmentation Models PyTorch
 - A plugin command from a shared project runs only after you have approved it
