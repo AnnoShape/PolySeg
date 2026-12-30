@@ -297,6 +297,14 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
   connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
           [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
+  auto* polygon_temperature_label = new QLabel(this);
+  polygon_temperature_label->setObjectName("polygon_temperature_label");
+  polygon_temperature_label->setToolTip(
+      "Temperatures of the polygon under the cursor, or of the selected polygon.\n"
+      "delta-T: mean of the polygon minus mean of its background ring (Edge Assist Settings).");
+  statusBar()->addPermanentWidget(polygon_temperature_label);
+  connect(ui->label, &PolygonCanvas::PolygonTemperatureChanged, polygon_temperature_label,
+          &QLabel::setText);
   // Cursor temperature goes to a permanent label, so it never overwrites status messages
   cursor_temperature_label_ = new QLabel(this);
   statusBar()->addPermanentWidget(cursor_temperature_label_);

@@ -160,6 +160,9 @@ class PolygonCanvas : public QLabel
   void EdgeAssistMessage(const QString& message);
   // Temperature under the cursor while isotherms are shown; empty when there is none.
   void CursorTemperatureChanged(const QString& text);
+  // Temperature statistics of the polygon under the cursor, else of the selected one; empty
+  // without such a polygon or without a temperature file.
+  void PolygonTemperatureChanged(const QString& text);
   void ZoomChanged(double scale);
 
  protected:
@@ -251,6 +254,12 @@ class PolygonCanvas : public QLabel
   void DrawIsotherms(QPainter& painter);
   void DrawEdgeAssistPreview(QPainter& painter);
   void UpdateCursorTemperature(const QPoint& pixel);
+  // Emits PolygonTemperatureChanged when the text changed. Started by paintEvent through
+  // polygon_stats_timer_: every change of the polygons, selection or cursor repaints.
+  void UpdatePolygonTemperature();
+  QString PolygonTemperatureText();
+  // The topmost visible polygon at `pos` (image coordinates), or kInvalidSegmentId.
+  segcore::SegmentId VisibleSegmentAt(const QPointF& pos) const;
   // Overlay render scale rounded down to half-octave steps, so zooming does not
   // re-render the overlay on every step.
   static float QuantizedOverlayScale(float scale);
@@ -269,6 +278,7 @@ class PolygonCanvas : public QLabel
   static constexpr int MAX_OVERLAY_SIZE = 4096;  // long side of the cached isotherm overlay
   static constexpr int LINE_WIDTH = 1;
   static constexpr int LIVEWIRE_PREVIEW_INTERVAL_MS = 30;
+  static constexpr int POLYGON_STATS_INTERVAL_MS = 50;
 
   segcore::IAnnotationSet* annotation_set_ = nullptr;
   polyseg::Frame<segcore::Rgb24> display_frame_;
@@ -327,6 +337,20 @@ class PolygonCanvas : public QLabel
   // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change
   QPoint readout_pixel_{-1, -1};
   bool readout_shown_ = false;
+  bool cursor_on_canvas_ = false;
+  QTimer polygon_stats_timer_;
+  QString polygon_temperature_text_;  // last PolygonTemperatureChanged
+  // Statistics of all polygons and what they were computed from. All of them are needed: a
+  // background ring leaves out the other polygons.
+  struct PolygonStatsCache
+  {
+    uint64_t temperature_generation = 0;
+    edgefit::RingParams ring;
+    std::vector<std::pair<segcore::SegmentId, std::vector<segcore::Point2D>>> polygons;
+    std::vector<edgefit::TemperatureStatsRow> rows;
+    bool valid = false;
+  };
+  PolygonStatsCache polygon_stats_;
   bool gradient_snap_enabled_ = false;
   bool livewire_enabled_ = false;
   QVector<QPointF> livewire_preview_;

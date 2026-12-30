@@ -741,7 +741,7 @@ If the project crops imported images, the crop offset is applied to the matrix.
 | Livewire Edges | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (0.5 px). The closing edge is traced on `Enter` or right click. One click is one undo step. |
 | Fit Selected Polygon to Edges... | `Ctrl+Shift+F` | Re-traces every edge of the selected polygon with livewire, limited to a maximum offset (default 6 px) from the original edge. A before/after preview shows vertex count, offset and area change, with an option to snap the original vertices first. Nothing changes until **Apply**, which is one undo step. |
 | Fit All Polygons to Edges... | - | The same for all polygons of the current image. |
-| Temperature Statistics... | - | T_min, T_max, T_mean, standard deviation and delta-T against a background ring (gap and width configurable) for every polygon. |
+| Temperature Statistics... | - | T_min, T_max, T_mean, standard deviation and delta-T against a background ring (gap and width configurable) for every polygon. For images with a temperature file the status bar shows the same values for the polygon under the cursor, or for the selected one, and follows every edit. |
 | Edge Assist Settings... | - | All parameters below. |
 
 Edges along the image border (an object cut by the frame) and edges with no thermal gradient

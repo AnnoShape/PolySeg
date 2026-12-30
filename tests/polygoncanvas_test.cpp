@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 
 #include "polygoncanvas.h"
 
@@ -707,6 +708,102 @@ TEST_F(PolygonCanvasIsothermTest, HidingIsothermsClearsReadout)
   canvas_->SetIsothermsVisible(true);
   ASSERT_EQ(readout.count(), 2);
   EXPECT_TRUE(readout.last().at(0).toString().startsWith("(7, 8)"));
+}
+
+// Status bar line for the polygon under the cursor or the selected one (PS-523).
+class PolygonCanvasPolygonTemperatureTest : public testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    ASSERT_TRUE(dir_.isValid());
+    // 40 x 20: 20 degrees, with a warm 10 x 10 square at (5, 5) of 30 degrees
+    QByteArray text = "40 20\n";
+    for (int y = 0; y < 20; ++y)
+      for (int x = 0; x < 40; ++x)
+        text += (x >= 5 && x < 15 && y >= 5 && y < 15) ? "30 " : (x == 39 ? "20\n" : "20 ");
+    QFile file(dir_.filePath("a.txt"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write(text);
+    file.close();
+
+    canvas_.resize(200, 200);
+    canvas_.show();
+    QImage image(40, 20, QImage::Format_Grayscale8);
+    image.fill(100);
+    canvas_.setPixmap(QPixmap::fromImage(image), dir_.filePath("a.png"));
+    warm_ = set_.AddSegment(0, {{5, 5}, {15, 5}, {15, 15}, {5, 15}});
+    cold_ = set_.AddSegment(0, {{25, 5}, {35, 5}, {35, 15}, {25, 15}});
+    set_.DeselectAll();
+    canvas_.SetAnnotationSet(&set_);
+  }
+
+  // The last text after the pending repaint and update.
+  std::string Text()
+  {
+    canvas_.repaint();
+    QTest::qWait(150);
+    return spy_.isEmpty() ? std::string() : spy_.last().at(0).toString().toStdString();
+  }
+
+  QTemporaryDir dir_;
+  segcore::AnnotationSet set_;
+  segcore::SegmentId warm_ = segcore::kInvalidSegmentId;
+  segcore::SegmentId cold_ = segcore::kInvalidSegmentId;
+  PolygonCanvas canvas_;
+  QSignalSpy spy_{&canvas_, &PolygonCanvas::PolygonTemperatureChanged};
+};
+
+TEST_F(PolygonCanvasPolygonTemperatureTest, HoveredPolygonElseTheSelectedOne)
+{
+  EXPECT_EQ(Text(), "");
+  set_.SelectSegment(cold_);
+  // The background ring is scaled away on an image this small, so there is no delta-T
+  EXPECT_EQ(Text(), "Polygon T mean 20.00 C (min 20.00, max 20.00, std 0.00)");
+  EdgeAssistSettings settings;
+  settings.scale_with_image = false;
+  canvas_.SetEdgeAssistSettings(settings);
+  EXPECT_EQ(Text(), "Polygon T mean 20.00 C (min 20.00, max 20.00, std 0.00), delta-T +0.00 C");
+  SendMove(&canvas_, QPointF(10, 10));
+  EXPECT_EQ(Text(), "Polygon T mean 30.00 C (min 30.00, max 30.00, std 0.00), delta-T +10.00 C");
+  SendMove(&canvas_, QPointF(20, 2));  // outside: the selected polygon again
+  EXPECT_TRUE(QString::fromStdString(Text()).startsWith("Polygon T mean 20.00 C")) << Text();
+  set_.DeselectAll();
+  EXPECT_EQ(Text(), "");
+
+  SendMove(&canvas_, QPointF(10, 10));
+  EXPECT_NE(Text(), "");
+  QEvent leave(QEvent::Leave);
+  QApplication::sendEvent(&canvas_, &leave);
+  EXPECT_EQ(Text(), "");
+}
+
+TEST_F(PolygonCanvasPolygonTemperatureTest, FollowsEditsAndEmitsOnlyChanges)
+{
+  set_.SelectSegment(warm_);
+  EXPECT_TRUE(QString::fromStdString(Text()).contains("mean 30.00"));
+  const qsizetype emitted = spy_.count();
+  Text();
+  EXPECT_EQ(spy_.count(), emitted);
+
+  // Twice as wide: half of the pixels are at 20 degrees
+  set_.ReplacePoints({{warm_, {{5, 5}, {25, 5}, {25, 15}, {5, 15}}}});
+  EXPECT_TRUE(
+      QString::fromStdString(Text()).contains("mean 25.00 C (min 20.00, max 30.00, std 5.00)"))
+      << Text();
+  set_.Undo();
+  set_.SelectSegment(warm_);
+  EXPECT_TRUE(QString::fromStdString(Text()).contains("mean 30.00"));
+}
+
+// Grey levels of a photo are not temperatures.
+TEST_F(PolygonCanvasPolygonTemperatureTest, NothingWithoutATemperatureFile)
+{
+  QImage image(40, 20, QImage::Format_Grayscale8);
+  image.fill(100);
+  canvas_.setPixmap(QPixmap::fromImage(image), dir_.filePath("other.png"));
+  set_.SelectSegment(warm_);
+  EXPECT_EQ(Text(), "");
 }
 
 class PolygonCanvasGradientSnapTest : public PolygonCanvasTest
