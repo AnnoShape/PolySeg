@@ -1193,7 +1193,6 @@ nc: 3
 |--------|---------|------|----------|
 | Detectron2 (`examples/plugins/detectron2_plugin.py`) | Apache 2.0 | Mask R-CNN family | Highest accuracy, research |
 | SMP (`examples/plugins/smp_plugin.py`) | MIT | Segmentation Models PyTorch | Flexible experiments, in-app training |
-| Thermal M1/M2 (`examples/plugins/thermal/`) | external | Classical C++ thermogram segmentation | Lower limb on medical thermograms |
 
 The Plugin Wizard has built-in setups for SMP and Detectron2. The manual configurations below
 work independently of the wizard.
@@ -1287,48 +1286,6 @@ validation model to `train_output` and the last epoch next to it as `last.pt`. U
 Architectures: Unet, UnetPlusPlus, MAnet, Linknet, FPN, PSPNet, DeepLabV3, DeepLabV3Plus, PAN.
 Encoders: resnet18/34/50/101, efficientnet-b0 to b7, mobilenet_v2, timm-mobilenetv3_large_100 and
 others supported by SMP.
-
-### Thermal Leg Segmentation (M1, M2)
-
-Classical (non-ML) segmentation of the lower limb on medical thermograms, from the separate thesis
-repository `thermographic_image_processing`. Each method is its own C++ program that PolySeg runs
-like any other plugin; this repository contains only the example configurations in
-`examples/plugins/thermal/`.
-
-Both methods read the temperature matrix of the image, found the same way as for
-[Edge Assist](#how-temperature-data-reaches-a-project) (M1 also looks in `<image folder>/../TXT/`).
-An image without a matrix gets an error result and batch detection continues. Each image gives at
-most one detection, class `leg` (`class_id` 0), confidence 1.
-
-| | M2: adaptive threshold (`thermo_detect`) | M1: fixed threshold (`thermo_detect_m1`) |
-|---|---|---|
-| Method | Otsu threshold of the frame temperatures + 2.2 °C, Laplacian edge band, anatomy analysis, adaptive thigh slope, popliteal fossa and thigh wedge corrections; equals the Polygon export of the Batch Processing application | Blue channel 200-255 of the camera palette image (about 28.6 °C), temperature mask, Laplacian and anatomy analysis with the GUI defaults; equals the ROI masks of the earlier GUI |
-| Source | `thermographic_image_processing` | Same repository, branch `feature/polyseg-plugin-m1` |
-| Input image | Any image of the frame | The original camera palette BMP (320x240, camera A); a rendered matrix does not work |
-| Example config | `m2_thermo_detect.plugin.json` | `m1_thermo_detect.plugin.json` |
-
-**Build** (thesis repository, Qt 6, CMake 3.16+):
-```bash
-cd thermographic_image_processing
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target thermo_detect -j$(nproc)      # or thermo_detect_m1
-./build/apps/PolySegPlugin/thermo_detect detect /path/to/images/frame.bmp
-# prints {"detections": [...], "status": "success"}
-```
-
-**Configure:**
-
-| Field | Value |
-|-------|-------|
-| Command | `/path/to/thermographic_image_processing/build/apps/PolySegPlugin/thermo_detect` (or `thermo_detect_m1`) |
-| Script Path | `/path/to/thermographic_image_processing/apps/PolySegPlugin/m2_config.json` (or `m1_config.json`) |
-| Detect Args | `detect --image {image}` |
-| Serve Args | `serve` |
-
-Script Path is passed as the first argument and read as the method configuration; it is covered
-by the plugin trust fingerprint, so a changed parameter asks for approval again. Serve mode keeps
-one process for a whole batch (about 10 ms per 320x240 frame). Optional arguments:
-`--temperature-dir <dir>` (searched first) and `--class <name>` (default `leg`).
 
 ---
 
@@ -1596,8 +1553,7 @@ checkout append the short commit hash).
 ## AI-Assisted Development
 
 PolySeg is written with the help of AI coding assistants. Different models and tools were used
-over the life of the project; recent work uses Claude Code agents for implementation, review and
-tests.
+over the life of the project.
 
 The author decides what PolySeg does and how it is built: scope, architecture, data formats,
 user workflow and every trade-off. The assistants work from those decisions, task by task. Each

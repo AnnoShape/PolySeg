@@ -22,8 +22,6 @@ This directory is for your personal plugins. Everything here except this file an
 - [`detectron2_plugin.py`](../examples/plugins/detectron2_plugin.py) - Detectron2 Mask R-CNN
 - [`smp_plugin.py`](../examples/plugins/smp_plugin.py) - Segmentation Models PyTorch
 - [`requirements/`](../examples/plugins/requirements/) - pip requirements for both
-- [`thermal/`](../examples/plugins/thermal/) - plugin configurations for the thermal leg
-  segmentation methods (M1, M2)
 
 ## Documentation
 

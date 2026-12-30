@@ -24,8 +24,6 @@ expected=(
   share/PolySeg/examples/plugins/smp_plugin.py
   share/PolySeg/examples/plugins/requirements/detectron2.txt
   share/PolySeg/examples/plugins/requirements/smp.txt
-  share/PolySeg/examples/plugins/thermal/m1_thermo_detect.plugin.json
-  share/PolySeg/examples/plugins/thermal/m2_thermo_detect.plugin.json
   share/PolySeg/palettes/iron.json
   share/PolySeg/palettes/rainbow.json
   share/PolySeg/palettes/body.json
