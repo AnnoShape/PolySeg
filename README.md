@@ -14,7 +14,7 @@ edges. The result is a normalized YOLO-seg label file per image. Ordinary PNG/JP
 PolySeg runs on-premises and fully offline. A project is a plain folder on your disk. PolySeg has
 no cloud, account or sync features, and it does not depend on any other product.
 
-![PolySeg main window with a thermal image of a cow, the cow and its hooves outlined](docs/screenshots/main-window.png)
+![PolySeg main window, thermal image of a cow, hooves outlined](docs/screenshots/main-window.png)
 
 ---
 
@@ -93,13 +93,13 @@ temperatures reconstructed from the colours for illustration.
 **Import Data as Image** with the Iron palette over 14..38 °C: the temperature matrix of the cow
 becomes the image to annotate ([Import Data as Image](#import-data-as-image)).
 
-![Import Data as Image dialog for the cow temperature matrix with the Iron palette](docs/screenshots/import-dialog.png)
+![Import Data as Image dialog, cow matrix, Iron palette](docs/screenshots/import-dialog.png)
 
 **Temperature statistics** of the cow and its two hooves, computed from the matrix, not from the
 colours: the hooves are warmer than the cow on average and stand out most against their background
 ring ([Edge Assist](#edge-assist-thermal-images)).
 
-![Temperature Statistics dialog for the cow and hoof polygons](docs/screenshots/temperature-statistics.png)
+![Temperature Statistics of the cow and hooves](docs/screenshots/temperature-statistics.png)
 
 **Isotherms** every 2 °C over the legs and hooves of the cow (zoom 200%), with the hot hooves
 outlined as their own class.
