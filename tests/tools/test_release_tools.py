@@ -181,8 +181,8 @@ class PublishGitHubReleaseTest(ReleaseTestCase):
         # Answers the queries of the script from the environment, logs "release create".
         gh.write_text("""#!/bin/bash
 case "$1 $2" in
-  "api repos/lstachowicz/PolySeg") echo "$FAKE_ARCHIVED" ;;
-  "api repos/lstachowicz/PolySeg/commits/v1.0.0") [ -n "$FAKE_COMMIT" ] && echo "$FAKE_COMMIT" ;;
+  "api repos/AnnoShape/PolySeg") echo "$FAKE_ARCHIVED" ;;
+  "api repos/AnnoShape/PolySeg/commits/v1.0.0") [ -n "$FAKE_COMMIT" ] && echo "$FAKE_COMMIT" ;;
   "release view") [ -n "$FAKE_RELEASE" ] ;;
   "release create") printf '%s\\n' "$@" >> "$FAKE_LOG" ;;
   *) echo "unexpected: $*" >&2; exit 9 ;;

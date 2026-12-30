@@ -11,7 +11,7 @@ set -euo pipefail
 
 gitlab_api=${POLYSEG_GITLAB_API:-https://gitlab.com/api/v4}
 gitlab_project=lustachowicz%2FPolySeg
-github_repo=lstachowicz/PolySeg
+github_repo=AnnoShape/PolySeg
 
 dry_run=0
 if [ "${1:-}" = "--dry-run" ]; then
