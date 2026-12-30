@@ -11,6 +11,7 @@
 
 #include "edgeassist.h"
 #include "importedimagename.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -278,6 +279,7 @@ TEST_F(DataFileImportTest, LabelStemOfAnotherExtensionIsRefused)
 
 TEST_F(DataFileImportTest, LabelStemCollisionInOneBatchIsRefused)
 {
+  SKIP_ON_WINDOWS("T.png and t.png are one file");
   Options options = ProjectOptions();
   options.refuse_label_stem_collisions = true;
   options.thermal_dir.clear();

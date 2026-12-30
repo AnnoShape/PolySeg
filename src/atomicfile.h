@@ -21,9 +21,9 @@
 namespace atomicfile
 {
 
-// Open mode extras for the target. kText adds QIODevice::Text, which only
-// changes line endings on Windows; use it where the previous QFile code did so
-// that the bytes on disk stay the same.
+// Kind of content. The bytes are written unchanged in both modes: text files
+// (labels, project files, split lists) keep "\n" line endings on Windows too, so
+// a project moved between systems does not change.
 enum class Mode
 {
   kBinary,

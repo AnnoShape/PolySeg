@@ -2058,10 +2058,10 @@ int MainWindow::SkipUnreadable(int index, int step) const
 
 void MainWindow::UpdateLabelStemCollisions()
 {
-  // Only exact stems share a file here; case-only groups are warned about but stay editable
+  // Where file names are case-sensitive, case-only groups are warned about but stay editable
   label_blocked_images_.clear();
   for (const QStringList& group :
-       LabelStore::FindLabelStemCollisions(image_list_, Qt::CaseSensitive))
+       LabelStore::FindLabelStemCollisions(image_list_, LabelStore::kLabelFileCase))
   {
     for (const QString& image : group)
       label_blocked_images_.insert(image);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -441,7 +442,8 @@ TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_wid
 TemperatureMatrix LoadTemperatureFile(const std::string& path, int expected_width,
                                       int expected_height, std::string* error)
 {
-  std::ifstream f(path, std::ios::binary);
+  // u8path: on Windows a narrow file name would be read in the ANSI code page
+  std::ifstream f(std::filesystem::u8path(path), std::ios::binary);
   if (!f)
   {
     if (error)

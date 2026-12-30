@@ -8,6 +8,8 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 
+#include "skiponwindows.h"
+
 namespace
 {
 
@@ -377,6 +379,7 @@ TEST(ProjectCreatorTemplateTest, DropsPluginSettingsInsideOldProject)
 
 TEST(ProjectCreatorTemplateTest, UncleanOldProjectPathStillMatches)
 {
+  SKIP_ON_WINDOWS("uses absolute paths without a drive");
   const QMap<QString, QString> settings =
       projectcreator::TemplateFrom(ProjectWithData("/work/ProjectA"), "/work/./ProjectA/")
           .GetPluginConfig()
@@ -437,6 +440,21 @@ TEST(ProjectCreatorCheckInputTest, NameErrorsBelongToNameField)
     EXPECT_FALSE(check.name_error.isEmpty()) << name.toStdString();
     EXPECT_TRUE(check.location_error.isEmpty()) << name.toStdString();
     EXPECT_EQ(check.error, check.name_error) << name.toStdString();
+  }
+}
+
+TEST(ProjectCreatorCheckInputTest, WindowsFileNameRules)
+{
+  for (const QString& name : {QString("Project B"), QString("a.b"), QString("console"),
+                              QString("COM10"), QString::fromUtf8("\xc5\x81\xc3\xb3")})
+  {
+    EXPECT_TRUE(projectcreator::IsValidWindowsFileName(name)) << name.toStdString();
+  }
+  for (const QString& name :
+       {QString(), QString("a:b"), QString("what?"), QString("a\"b"), QString("a|b"), QString("a*"),
+        QString("<a>"), QString("a."), QString("a "), QString("NUL"), QString("com1.txt")})
+  {
+    EXPECT_FALSE(projectcreator::IsValidWindowsFileName(name)) << name.toStdString();
   }
 }
 
