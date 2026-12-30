@@ -53,8 +53,11 @@ COW_SEED = (300, 260)  # (x, y) on the body
 
 
 def check_source(path):
-    with open(path, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
+    try:
+        with open(path, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+    except OSError as error:
+        sys.exit(f"cannot read the source image: {error}")
     if digest != SOURCE_SHA256:
         sys.exit(f"{path}: SHA-256 {digest} does not match {SOURCE_SHA256}")
 
@@ -208,8 +211,11 @@ def main(argv):
     # Cow: the warm blob under the seed; below LEG_TOP the cooler lower legs
     # (green on the source) are added where they touch it or a hoof. Hooves:
     # the hot blobs at the bottom, largest first, at most four.
-    cow_mask = blob_mask(temp.shape, next(b for b in components(temp > COW_THRESHOLD)
-                                          if (COW_SEED[1], COW_SEED[0]) in set(b)))
+    warm = components(temp > COW_THRESHOLD)
+    cow_blob = next((b for b in warm if (COW_SEED[1], COW_SEED[0]) in set(b)), None)
+    if cow_blob is None:
+        sys.exit(f"COW_SEED {COW_SEED} is not above {COW_THRESHOLD} C")
+    cow_mask = blob_mask(temp.shape, cow_blob)
     hot = temp > HOOF_THRESHOLD
     hot[:HOOF_TOP] = False
     hooves = [blob_mask(temp.shape, b) for b in components(hot)[:4] if len(b) >= 80]

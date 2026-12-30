@@ -298,7 +298,10 @@ int main(int argc, char** argv)
   bool ok = true;
 
   // 1. Main window: the cow, iron palette, the cow outline selected.
-  ShowImage(*window, "cow");
+  if (ShowImage(*window, "cow") < 0)
+  {
+    return 1;
+  }
   canvas->FitToWindow();
   window->SelectClassByNumber(2);
   canvas->SelectPolygon(kCowPoint);
