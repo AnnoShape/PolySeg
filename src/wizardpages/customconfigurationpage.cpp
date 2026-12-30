@@ -207,7 +207,7 @@ void CustomConfigurationPage::OnTestFinished()
   // Each channel under its own heading: stdout carries the reply, stderr the logs
   const auto append_channel = [this](const QString& heading, const QByteArray& bytes)
   {
-    QString text = QString::fromLocal8Bit(bytes);
+    QString text = QString::fromUtf8(bytes);
     if (text.isEmpty())
     {
       return;

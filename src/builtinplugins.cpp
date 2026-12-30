@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "atomicfile.h"
+#include "plugincommand.h"
 
 // PolySeg_lib is a static library: its resources are linked only when registered explicitly.
 static void InitBuiltinPluginResources()
@@ -263,7 +264,7 @@ void Configure(const Spec& spec, const Selection& selection, const QString& proj
                PluginConfig* config)
 {
   config->name = spec.name;
-  config->command = "python3";
+  config->command = plugincommand::PythonCommands().first();
   config->script_path = ProjectScriptPath(spec);
   config->settings["confidence"] = QString::number(selection.confidence, 'f', 2);
   config->settings["classes"] = QString::number(std::max(selection.class_count, 1));

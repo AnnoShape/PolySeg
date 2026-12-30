@@ -139,8 +139,8 @@ TEST_F(PythonEnvironmentManagerTest, FailedVenvKeepsAnExistingDirectory)
 
 TEST_F(PythonEnvironmentManagerTest, VenvWithoutPipIsNotAProjectVenv)
 {
-  ASSERT_TRUE(QDir().mkpath(QDir(Venv()).filePath("bin")));
   QFile python(PythonEnvironmentManager::GetVenvPythonPath(Venv()));
+  ASSERT_TRUE(QDir().mkpath(QFileInfo(python).path()));
   ASSERT_TRUE(python.open(QIODevice::WriteOnly));
   python.close();
   EXPECT_FALSE(PythonEnvironmentManager::HasProjectVenv(project_.path()));
@@ -169,7 +169,8 @@ TEST_F(PythonEnvironmentManagerTest, InstallsRequirementsWithTheVenvPip)
   EXPECT_EQ(install_->installed_packages, QStringList{"fake-package-1.0"});
   EXPECT_TRUE(progress_.join('\n').contains("Collecting from"));
 
-  QFile log(QDir(Venv()).filePath("bin/calls.log"));
+  const QFileInfo python(PythonEnvironmentManager::GetVenvPythonPath(Venv()));
+  QFile log(python.dir().filePath("calls.log"));
   ASSERT_TRUE(log.open(QIODevice::ReadOnly));
   const QString call = QString::fromUtf8(log.readAll());
   EXPECT_TRUE(call.startsWith("install ")) << call.toStdString();

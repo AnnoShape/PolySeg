@@ -1,7 +1,10 @@
 #include "welcomepage.h"
 
+#include <QDir>
 #include <QProcess>
+#include <QStandardPaths>
 
+#include "../plugincommand.h"
 #include "../pluginwizard.h"
 #include "ui_welcomepage.h"
 
@@ -35,14 +38,25 @@ void WelcomePage::DetectPythonEnvironment()
   info.has_cuda = false;
   info.has_mps = false;
 
-  // Detect Python path and version
-  QProcess process;
-  process.start("python3", {"--version"});
-  process.waitForFinished(5000);
-
-  if (process.exitCode() == 0)
+  // Detect Python path and version. On Windows `python` may be missing or only
+  // the Microsoft Store placeholder, which exits with an error.
+  QString python;
+  QString output;
+  for (const QString& command : plugincommand::PythonCommands())
   {
-    QString output = process.readAllStandardOutput().trimmed();
+    QProcess process;
+    process.start(command, {"--version"});
+    process.waitForFinished(5000);
+    output = process.readAllStandardOutput().trimmed();
+    if (process.exitCode() == 0 && output.startsWith("Python "))
+    {
+      python = command;
+      break;
+    }
+  }
+
+  if (!python.isEmpty())
+  {
     // Output is like "Python 3.11.2"
     QStringList parts = output.split(' ');
     if (parts.size() >= 2)
@@ -51,29 +65,23 @@ void WelcomePage::DetectPythonEnvironment()
     }
 
     // Get Python path
-    QProcess which_process;
-    which_process.start("which", {"python3"});
-    which_process.waitForFinished(5000);
-    if (which_process.exitCode() == 0)
-    {
-      info.path = which_process.readAllStandardOutput().trimmed();
-    }
+    info.path = QDir::toNativeSeparators(QStandardPaths::findExecutable(python));
 
     // Check for venv module
     QProcess venv_process;
-    venv_process.start("python3", {"-c", "import venv; print('OK')"});
+    venv_process.start(python, {"-c", "import venv; print('OK')"});
     venv_process.waitForFinished(5000);
     info.has_venv = (venv_process.exitCode() == 0);
 
     // Check for pip
     QProcess pip_process;
-    pip_process.start("python3", {"-m", "pip", "--version"});
+    pip_process.start(python, {"-m", "pip", "--version"});
     pip_process.waitForFinished(5000);
     info.has_pip = (pip_process.exitCode() == 0);
 
     // Check for CUDA via PyTorch
     QProcess cuda_process;
-    cuda_process.start("python3",
+    cuda_process.start(python,
                        {"-c",
                         "import torch; print('CUDA' if torch.cuda.is_available() else 'NO'); "
                         "print(torch.cuda.get_device_name(0) if torch.cuda.is_available() "
@@ -96,10 +104,9 @@ void WelcomePage::DetectPythonEnvironment()
 
     // Check for Apple Silicon MPS via PyTorch
     QProcess mps_process;
-    mps_process.start("python3",
-                      {"-c",
-                       "import torch; print('MPS' if (hasattr(torch.backends, 'mps') and "
-                       "torch.backends.mps.is_available()) else 'NO')"});
+    mps_process.start(python, {"-c",
+                               "import torch; print('MPS' if (hasattr(torch.backends, 'mps') and "
+                               "torch.backends.mps.is_available()) else 'NO')"});
     mps_process.waitForFinished(10000);
 
     if (mps_process.exitCode() == 0)

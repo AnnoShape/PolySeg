@@ -1,21 +1,25 @@
+#include "projectconfig.h"
+
 #include <gtest/gtest.h>
+
+#include <QColor>
 #include <QCoreApplication>
-#include <QDir>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QColor>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QTemporaryDir>
-#include <QString>
 #include <QPoint>
+#include <QString>
+#include <QTemporaryDir>
 #include <QVector>
+
 #include <algorithm>
 #include <cmath>
 
-#include "projectconfig.h"
+#include "skiponwindows.h"
 
 class ProjectConfigTest : public ::testing::Test {
 protected:
@@ -2043,6 +2047,7 @@ TEST(ProjectPathsTest, CopiedProjectFolderDoesNotPointIntoOriginal)
 
 TEST(ImportPathConfigTest, FilePrefixUsesFoldersBelowTheBasePath)
 {
+  SKIP_ON_WINDOWS("uses absolute paths without a drive");
   ImportPathConfig config;
   config.base_path = "/data/Projects";
   config.skip_folders = QStringList{"BMP", "RawData"};
@@ -2052,10 +2057,22 @@ TEST(ImportPathConfigTest, FilePrefixUsesFoldersBelowTheBasePath)
   EXPECT_EQ(config.FilePrefix("/other/cam1/photo.jpg"), "other_cam1_");
 }
 
+#ifdef Q_OS_WIN
+// The prefix becomes part of a file name, which must not contain the colon of the drive.
+TEST(ImportPathConfigTest, WindowsPathsGiveValidPrefixes)
+{
+  ImportPathConfig config;
+  EXPECT_EQ(config.FolderPathPrefix("C:/data/cam1/frame.png"), "C_data_cam1_");
+  config.base_path = "c:\\Data";
+  EXPECT_EQ(config.FilePrefix("C:/data/cam1/frame.png"), "cam1_");
+}
+#endif
+
 // Without a base path (the default) no prefix is used; the folder path prefix that Add
 // Images used then is still available to recognise images added that way.
 TEST(ImportPathConfigTest, DefaultConfigHasNoFilePrefix)
 {
+  SKIP_ON_WINDOWS("uses absolute paths without a drive");
   const ImportPathConfig config;
   ASSERT_TRUE(config.base_path.isEmpty());
   EXPECT_EQ(config.FilePrefix("/home/user/data/cam1/frame.png"), "");

@@ -79,6 +79,15 @@ QStringList SplitCommand(const QString& command, const QString& project_dir)
 
 }  // namespace
 
+QStringList PythonCommands()
+{
+#ifdef Q_OS_WIN
+  return {QStringLiteral("python"), QStringLiteral("py")};
+#else
+  return {QStringLiteral("python3")};
+#endif
+}
+
 QString ResolveProjectPath(const QString& path, const QString& project_dir)
 {
   if (path.isEmpty() || project_dir.isEmpty() || !QDir::isRelativePath(path))

@@ -21,6 +21,12 @@
 namespace
 {
 
+#ifdef Q_OS_WIN
+constexpr Qt::CaseSensitivity kPathCase = Qt::CaseInsensitive;
+#else
+constexpr Qt::CaseSensitivity kPathCase = Qt::CaseSensitive;
+#endif
+
 QJsonObject ExportOptionsToJson(const DatasetExportOptions& options)
 {
   QJsonObject obj;
@@ -123,7 +129,7 @@ PluginConfig::PluginConfig()
       name("AI Plugin"),
       interpreter(""),
       env_setup(""),
-      command("python3"),
+      command(plugincommand::PythonCommands().first()),
       script_path(""),
       detect_args(""),
       train_args(""),
@@ -312,10 +318,13 @@ QString ImportPathConfig::FolderPathPrefix(const QString& source_path) const
 {
   const QString dir_path = QFileInfo(source_path).absolutePath();
   QString remaining_path = dir_path;
-  if (!base_path.isEmpty() && dir_path.startsWith(base_path))
+  if (!base_path.isEmpty() && dir_path.startsWith(QDir::fromNativeSeparators(base_path), kPathCase))
   {
     remaining_path = dir_path.mid(base_path.length());
   }
+#ifdef Q_OS_WIN
+  remaining_path.remove(':');  // of the drive; the prefix becomes part of a file name
+#endif
   QStringList parts;
   for (const QString& part : remaining_path.split("/", Qt::SkipEmptyParts))
   {
@@ -1179,12 +1188,6 @@ int ProjectConfig::GetTestCount() const
 
 namespace
 {
-
-#ifdef Q_OS_WIN
-constexpr Qt::CaseSensitivity kPathCase = Qt::CaseInsensitive;
-#else
-constexpr Qt::CaseSensitivity kPathCase = Qt::CaseSensitive;
-#endif
 
 // `path` relative to `root` when it is `root` or below it (both absolute and
 // clean); empty otherwise.

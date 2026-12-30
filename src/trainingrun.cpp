@@ -34,9 +34,9 @@ QFile* OpenLog(const QString& path, QObject* parent)
   return file;
 }
 
-// Kills the process and, on Unix, its process group (Start() makes it the
-// leader): a wrapper (shell script, conda run) would otherwise leave the
-// actual training running.
+// Kills the process and the processes it started (on Unix its process group,
+// Start() makes it the leader; on Windows its process tree): a wrapper (shell script, conda run)
+// would otherwise leave the actual training running.
 void KillProcessGroup(QProcess* process)
 {
 #ifdef Q_OS_UNIX
@@ -44,6 +44,13 @@ void KillProcessGroup(QProcess* process)
   if (pid > 0)
   {
     ::kill(-static_cast<pid_t>(pid), SIGKILL);
+  }
+#elif defined(Q_OS_WIN)
+  const qint64 pid = process->processId();
+  if (pid > 0)
+  {
+    QProcess::execute(QStringLiteral("taskkill"), {QStringLiteral("/F"), QStringLiteral("/T"),
+                                                   QStringLiteral("/PID"), QString::number(pid)});
   }
 #endif
   process->kill();
