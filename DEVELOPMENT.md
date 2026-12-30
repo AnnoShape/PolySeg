@@ -31,8 +31,8 @@ tools/check_clang_tidy.sh build-tidy --all
 ```
 
 A small set of checks for likely memory errors and undefined behaviour (`BLOCKING_CHECKS` in the
-script) runs on the whole changed files and fails the CI job `clang-tidy`. All checks of
-`.clang-tidy` are reported for the changed lines only and never fail.
+script) runs on the whole changed files of `src/` and `libs/` and fails the CI job `clang-tidy`.
+All checks of `.clang-tidy` are reported for the changed lines only and never fail.
 
 Configuration: `.clang-tidy`. CI uses clang-tidy 18 from Ubuntu 24.04. After editing the file run
 `clang-tidy --verify-config`: one unknown key makes clang-tidy ignore the whole file.

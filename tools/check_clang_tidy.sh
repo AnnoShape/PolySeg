@@ -6,6 +6,8 @@
 # 2. Every check of .clang-tidy on the changed lines only: printed, never fails,
 #    because the existing code predates the configuration.
 # A changed header is checked through the .cpp file of the same name.
+# Tests are left out: the analyzer needs over ten minutes for a large gtest file,
+# and the test-sanitizers job runs them with AddressSanitizer and UBSan.
 #
 # Usage: tools/check_clang_tidy.sh BUILD_DIR [BASE]
 #        tools/check_clang_tidy.sh BUILD_DIR --all   (step 1 on every source)
@@ -45,12 +47,12 @@ fi
 
 base=""
 if [ "${2:-}" = "--all" ]; then
-  sources="$(git ls-files 'src/*.cpp' 'libs/*.cpp' 'tests/*.cpp')"
+  sources="$(git ls-files 'src/*.cpp' 'libs/*.cpp')"
 else
   base="$(tools/diff_base.sh "${2:-}")"
   echo "Checking C/C++ files changed since $(git rev-parse --short "$base")"
   sources="$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- \
-      'src/*.cpp' 'src/*.h' 'libs/*.cpp' 'libs/*.h' 'tests/*.cpp' \
+      'src/*.cpp' 'src/*.h' 'libs/*.cpp' 'libs/*.h' \
     | while read -r file; do
         case "$file" in
           *.h) git ls-files "${file%.h}.cpp" "*/$(basename "$file" .h).cpp" ;;
