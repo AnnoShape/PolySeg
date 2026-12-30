@@ -78,6 +78,7 @@ target_include_directories(segcore_tests PRIVATE
 add_test(NAME segcore_unit_tests COMMAND segcore_tests)
 
 add_executable(edgefit_tests
+    edgefit/canny_test.cpp
     edgefit/edge_field_test.cpp
     edgefit/isolines_test.cpp
     edgefit/livewire_test.cpp
