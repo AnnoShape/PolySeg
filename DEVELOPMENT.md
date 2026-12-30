@@ -1,5 +1,26 @@
 # Development Guide
 
+How to build, test and change PolySeg. The user manual is in [docs/](docs/README.md).
+
+## Coding Conventions
+
+- **Language:** code, comments, documentation and commit messages are in English, without emoji or
+  decorative symbols.
+- **Style:** C++17 and the [Google C++ Style
+  Guide](https://google.github.io/styleguide/cppguide.html) as configured in `.clang-format`:
+  opening braces on their own line (Allman), 2 spaces, 100 columns, `int* ptr`.
+- **Names:** classes and functions `PascalCase` (`PolygonCanvas`, `FinishCurrentPolygon`), variables
+  `snake_case`, member variables with a trailing underscore (`polygons_`). Constants are
+  `kMaxHistory` in most files and `POINT_SELECT_TOLERANCE` in older classes; follow the file.
+- **Qt:** Qt types and containers, signals and slots in the application (`src/`); standard C++
+  without Qt in `libs/`. File access and other slow work must not block the user interface.
+- **Structure:** logic that needs no widget goes into `libs/` or into a class that can be tested
+  without `MainWindow`.
+- **Label format:** `class_id x1 y1 x2 y2 ...` with values from 0 to 1
+  ([Label Format](docs/label-format.md)) is a contract. Existing projects must open and save
+  unchanged; other formats are optional exports.
+- **Tests:** new logic comes with unit tests, a new load or save path with a round-trip test.
+
 ## Code Style & Analysis Tools
 
 ### clang-format
@@ -39,7 +60,8 @@ Configuration: `.clang-tidy`. CI uses clang-tidy 18 from Ubuntu 24.04. After edi
 
 ### Sanitizers
 `POLYSEG_SANITIZE` builds everything (application, libraries, tests, spdlog, googletest) with
-AddressSanitizer and UndefinedBehaviorSanitizer (GCC or Clang), as the CI job `test-sanitizers` does:
+AddressSanitizer and UndefinedBehaviorSanitizer (GCC or Clang), as the CI job `test-sanitizers`
+does:
 
 ```bash
 cmake -S . -B build-sanitizers -DCMAKE_BUILD_TYPE=Debug -DPOLYSEG_SANITIZE=address,undefined
@@ -107,11 +129,12 @@ cmake --build build -j$(nproc)
 cd build && ctest --output-on-failure
 ```
 
-CMake options: `POLYSEG_BUILD_TESTS` (default `ON`; `OFF` builds only the application, no
-googletest needed), `POLYSEG_USE_SYSTEM_SPDLOG` (default `OFF`: the pinned v1.15.3 is fetched;
-`ON` uses an installed spdlog if found), `ENABLE_COVERAGE` (default `OFF`, requires tests).
-Offline: install `libspdlog-dev` with `-DPOLYSEG_USE_SYSTEM_SPDLOG=ON`, or pass `-DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local spdlog checkout>`.
-Configuring with tests on and the submodule missing stops with an error that names the fix.
+CMake options: `POLYSEG_BUILD_TESTS` (default `ON`; `OFF` builds only the application, no googletest
+needed), `POLYSEG_USE_SYSTEM_SPDLOG` (default `OFF`: the pinned v1.15.3 is fetched; `ON` uses an
+installed spdlog if found), `ENABLE_COVERAGE` (default `OFF`, requires tests). Offline: install
+`libspdlog-dev` with `-DPOLYSEG_USE_SYSTEM_SPDLOG=ON`, or pass
+`-DFETCHCONTENT_SOURCE_DIR_SPDLOG=<local spdlog checkout>`. Configuring with tests on and the
+submodule missing stops with an error that names the fix.
 
 ## Library Modules
 
@@ -175,11 +198,13 @@ request and on release tags `v*`:
 ### Coverage ratchet
 
 `ENABLE_COVERAGE=ON` instruments every first-party library listed in `POLYSEG_COVERAGE_TARGETS`
-(CMakeLists.txt); a new library target is added to that list. CI (`build-linux`) builds with `-DENABLE_COVERAGE=ON`, runs the `coverage` target and then
-`tools/check_coverage.py`, which reads `build/coverage_project.info` and fails the job when line
-coverage is below a minimum in `tools/coverage-thresholds.txt`. The file holds one
-`<scope> <percent>` pair per line: `total` for all of `src/` and `libs/`, or a path prefix such
-as `libs/segcore/` or `src/labelstore.` (the library's `.cpp` and `.h`). The failure message lists the actual and the required value of each scope.
+(CMakeLists.txt); a new library target is added to that list. CI (`build-linux`) builds with
+`-DENABLE_COVERAGE=ON`, runs the `coverage` target and then `tools/check_coverage.py`, which reads
+`build/coverage_project.info` and fails the job when line coverage is below a minimum in
+`tools/coverage-thresholds.txt`. The file holds one `<scope> <percent>` pair per line: `total` for
+all of `src/` and `libs/`, or a path prefix such as `libs/segcore/` or `src/labelstore.` (the
+library's `.cpp` and `.h`). The failure message lists the actual and the required value of each
+scope.
 
 Check locally (requires lcov):
 
@@ -221,17 +246,28 @@ Follow Conventional Commits:
 ```
 type(scope): subject
 
-body explaining why
+body explaining what changed and why
 
 footer with references
 ```
 
-Types: feat, fix, refactor, docs, test, chore, style
+- Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `style`, `ci`
+- Scope: optional, for example `canvas`, `mainwindow`, `plugins`, `ui`
+- Subject: at most 50 characters, imperative mood, no period at the end
+- Body: wrapped at 72 characters; what changed and why, not how. When code is removed, say what
+  and why.
 
 Example:
 ```
-refactor(libs): extract image processing to imgproc module
+refactor(libs): extract imgproc module
 
 Separate image manipulation code into header-only imgproc library
 to enable reuse without Qt dependencies.
 ```
+
+## Merge Requests
+
+Branch from `master` as `<type>/<short-name>` and open a merge request on
+[GitLab](https://gitlab.com/lustachowicz/PolySeg/-/merge_requests). Before that, run
+`tools/check_format.sh` and the tests. CI must pass, and line coverage must not drop
+([Coverage ratchet](#coverage-ratchet)).
