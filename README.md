@@ -41,6 +41,7 @@ no cloud, account or sync features, and it does not depend on any other product.
 19. [Extensions: AnnoCeller and AnnoVault (commercial)](#extensions-annoceller-and-annovault-commercial)
 20. [License](#license)
 21. [Contributing and Support](#contributing-and-support)
+22. [AI-Assisted Development](#ai-assisted-development)
 
 ---
 
@@ -1589,5 +1590,22 @@ checkout append the short commit hash).
 3. The tag pipeline runs all test jobs and then `release-appimage`, which fails when the tag does
    not match the CMake version. Its artifacts (`PolySeg-X.Y.Z-x86_64.AppImage` and `.sha256`)
    never expire; link them from the release notes.
+
+---
+
+## AI-Assisted Development
+
+PolySeg is written with the help of AI coding assistants. Different models and tools were used
+over the life of the project; recent work uses Claude Code agents for implementation, review and
+tests.
+
+The author decides what PolySeg does and how it is built: scope, architecture, data formats,
+user workflow and every trade-off. The assistants work from those decisions, task by task. Each
+change is reviewed before it is merged, by the author or by a separate review pass, and must pass
+the unit and offscreen UI tests, the formatting check, the coverage thresholds and the CI
+pipeline. Known gaps are listed in [Status and Known Limitations](#status-and-known-limitations)
+rather than hidden.
+
+---
 
 **Author:** Lukasz Stachowicz
