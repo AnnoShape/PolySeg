@@ -30,6 +30,7 @@
 #include "plugintrust.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
+#include "skiponwindows.h"
 
 // AIPluginManager with a fake plugin runner: command lines handed to the
 // runner, handling of process failures and parsing of the plugin output. No
@@ -387,6 +388,7 @@ TEST_F(AIPluginManagerRunnerTest, InterpreterPathWithSpacesIsOneProgram)
 
 TEST_F(AIPluginManagerRunnerTest, BatchDetectPassesSettingsAndQuotedWords)
 {
+  SKIP_ON_WINDOWS("runs /bin/sh");
   UpdatePlugin(
       [](PluginConfig& plugin)
       {
@@ -426,6 +428,7 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectWithoutPluginOrImageRunsNothing)
 
 TEST_F(AIPluginManagerRunnerTest, NullRunnerFallsBackToProcessRunner)
 {
+  SKIP_ON_WINDOWS("runs /bin/sh");
   WriteFile("plugin.sh", QByteArray("echo '") + kOneDetection + "'\n");
   UpdatePlugin(
       [](PluginConfig& plugin)
@@ -808,6 +811,7 @@ TEST_F(AIPluginManagerRunnerTest, AutoDetectWithoutCanvasImageAddsNothing)
 
 TEST_F(AIPluginManagerRunnerTest, BatchDetectFailuresKeepPreviousMeta)
 {
+  SKIP_ON_WINDOWS("runs /bin/sh");
   const QByteArray previous = "1 0.5 0.5 0.6 0.6 0.7 0.5\n";
   WriteFile("labels/img.meta", previous);
   UpdatePlugin([](PluginConfig& plugin) { plugin.image_timeout_s = 1; });
@@ -1033,6 +1037,7 @@ TEST_F(AIPluginManagerRunnerTest, RunBatchDetectSkipsAndReportsSharedLabelFiles)
 // The one-shot session builds the same command as single image batch detection.
 TEST_F(AIPluginManagerRunnerTest, DefaultOneShotSessionRunsDetectCommand)
 {
+  SKIP_ON_WINDOWS("runs /bin/sh");
   WriteFile("plugin.sh", QByteArray("echo '") + kOneDetection + "'\n");
   UpdatePlugin(
       [](PluginConfig& plugin)

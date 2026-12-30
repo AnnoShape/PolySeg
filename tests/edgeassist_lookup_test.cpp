@@ -10,6 +10,7 @@
 
 #include "edgeassist.h"
 #include "importedimagename.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -51,6 +52,7 @@ TEST(ImportedImageNameTest, RejectsOtherNames)
 
 TEST(EdgeAssistLookupTest, ProjectDirectoriesComeBeforeExtraDir)
 {
+  SKIP_ON_WINDOWS("uses absolute paths without a drive");
   const QStringList c =
       EdgeAssist::TemperatureFileCandidates("/p/images/metadata_cam_4x3.png", "/shared");
   ASSERT_FALSE(c.isEmpty());

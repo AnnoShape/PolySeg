@@ -248,8 +248,11 @@ set_tests_properties(edgeassist_unit_tests PROPERTIES
 add_executable(aipluginmanager_tests
     aipluginmanager_test.cpp
     aipluginmanager_runner_test.cpp
-    pluginrunner_test.cpp
 )
+# QProcessPluginRunner tests run /bin/sh scripts.
+if(UNIX)
+    target_sources(aipluginmanager_tests PRIVATE pluginrunner_test.cpp)
+endif()
 
 target_link_libraries(aipluginmanager_tests PRIVATE
     gtest
@@ -288,13 +291,15 @@ add_executable(pluginservesession_tests
     qt_test_main.cpp
     pluginservesession_test.cpp
     batchdetectcontroller_test.cpp
-    oneshotpluginsession_test.cpp
     pythonenvironmentmanager_test.cpp
     modeldownloadmanager_test.cpp
 )
-# TrainingRun tests drive /bin/sh and POSIX signals (kill, pid_t).
+# These tests drive /bin/sh and POSIX signals (kill, pid_t).
 if(UNIX)
-    target_sources(pluginservesession_tests PRIVATE trainingrun_test.cpp)
+    target_sources(pluginservesession_tests PRIVATE
+        oneshotpluginsession_test.cpp
+        trainingrun_test.cpp
+    )
 endif()
 
 target_link_libraries(pluginservesession_tests PRIVATE

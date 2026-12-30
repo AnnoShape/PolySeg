@@ -1,16 +1,15 @@
 #include "pluginservesession.h"
 
 #include <gtest/gtest.h>
-#include <signal.h>
-#include <sys/wait.h>
 
 #include <QFile>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTest>
 
-#include <cerrno>
 #include <memory>
+
+#include "processgone.h"
 
 // QProcessPluginServeSession against the fake serve plugin built with the
 // tests (tests/plugins/fake_serve_plugin.cpp). Waits have generous upper
@@ -95,25 +94,25 @@ class PluginServeSessionTest : public ::testing::Test
   QStringList StateLines() const
   {
     QFile file(state_file_);
-    if (!file.open(QIODevice::ReadOnly))
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
       return {};
     return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
   }
 
-  pid_t FakePid() const
+  qint64 FakePid() const
   {
     const QStringList lines = StateLines();
-    return lines.isEmpty() ? 0 : static_cast<pid_t>(lines.first().mid(4).toLongLong());
+    return lines.isEmpty() ? 0 : lines.first().mid(4).toLongLong();
   }
 
   // True once the process is gone and reaped.
-  static bool WaitForProcessGone(pid_t pid)
+  static bool WaitForProcessGone(qint64 pid)
   {
     return QTest::qWaitFor(
         [pid]()
         {
           errno = 0;
-          return kill(pid, 0) == -1 && errno == ESRCH;
+          return ProcessGone(pid);
         },
         kWaitLimitMs);
   }
@@ -235,7 +234,7 @@ TEST_F(PluginServeSessionTest, FailsAndKillsPluginNotReadyInTime)
       << probe_->failures[0].toStdString();
   EXPECT_TRUE(probe_->failures[0].contains("fake plugin: mode slow_start"));
   EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
-  const pid_t pid = FakePid();
+  const qint64 pid = FakePid();
   ASSERT_GT(pid, 0);
   EXPECT_TRUE(WaitForProcessGone(pid));
 }
@@ -413,7 +412,7 @@ TEST_F(PluginServeSessionTest, StartsAgainAfterFailure)
 TEST_F(PluginServeSessionTest, StartReplacesRunningPlugin)
 {
   ASSERT_TRUE(StartAndWaitReady("ok"));
-  const pid_t first = FakePid();
+  const qint64 first = FakePid();
   ASSERT_TRUE(StartAndWaitReady("ok"));
 
   EXPECT_TRUE(WaitForProcessGone(first));
@@ -436,8 +435,7 @@ TEST_F(PluginServeSessionTest, PluginExitingAfterResultIsNotChargedToNextRequest
   QFile go(state_file_ + ".go");
   ASSERT_TRUE(go.open(QIODevice::WriteOnly));
   go.close();
-  siginfo_t info{};
-  ASSERT_EQ(waitid(P_PID, static_cast<id_t>(FakePid()), &info, WEXITED | WNOWAIT), 0);
+  ASSERT_TRUE(WaitForChildExit(FakePid()));
   ASSERT_TRUE(WaitForResults(1));
 
   EXPECT_TRUE(probe_->results[0].success);
@@ -463,12 +461,12 @@ TEST_F(PluginServeSessionTest, StopClosesPluginStdin)
 TEST_F(PluginServeSessionTest, DestroyingSessionShutsPluginDown)
 {
   ASSERT_TRUE(StartAndWaitReady("ok"));
-  const pid_t pid = FakePid();
+  const qint64 pid = FakePid();
   session_.reset();
 
   EXPECT_TRUE(StateLines().contains("shutdown"));
   errno = 0;
-  EXPECT_TRUE(kill(pid, 0) == -1 && errno == ESRCH);
+  EXPECT_TRUE(ProcessGone(pid));
 }
 
 // Also a plugin still in its grace period after Stop() is waited for, and killed when it ignores
@@ -478,12 +476,12 @@ TEST_F(PluginServeSessionTest, DestroyingSessionKillsStoppedPluginThatIgnoresShu
   ASSERT_TRUE(StartAndWaitReady("hang_on_image"));
   session_->Detect("a.png", 1, 1, kWaitLimitMs);
   ASSERT_TRUE(QTest::qWaitFor([this]() { return StateLines().size() >= 2; }, kWaitLimitMs));
-  const pid_t pid = FakePid();
+  const qint64 pid = FakePid();
   session_->Stop();
   session_.reset();
 
   errno = 0;
-  EXPECT_TRUE(kill(pid, 0) == -1 && errno == ESRCH);
+  EXPECT_TRUE(ProcessGone(pid));
   EXPECT_FALSE(StateLines().contains("shutdown"));
 }
 
