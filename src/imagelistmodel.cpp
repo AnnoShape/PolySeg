@@ -31,6 +31,8 @@ QString ImageStateName(ImageState state)
       return QStringLiteral("Reviewed, no objects");
     case ImageState::kAnnotated:
       return QStringLiteral("Annotated");
+    case ImageState::kUnreadable:
+      return QStringLiteral("Cannot be read");
   }
   return {};
 }
@@ -50,6 +52,8 @@ QColor StateColor(ImageState state)
       return QColor(70, 140, 220);
     case ImageState::kAnnotated:
       return QColor(50, 170, 70);
+    case ImageState::kUnreadable:
+      return QColor(210, 40, 40);
   }
   return {};
 }

@@ -18,7 +18,8 @@ enum class ImageState
   kUntouched,      // no label file, no AI detections
   kPendingReview,  // no label file, AI detections waiting in a .meta file
   kReviewedEmpty,  // empty label file: reviewed, no objects
-  kAnnotated       // label file with polygons
+  kAnnotated,      // label file with polygons
+  kUnreadable      // the image file cannot be read (raw data, PS-981); its labels are kept
 };
 
 // State of `image` from its files: the label state (LabelStore::GetLabelState) decides once a

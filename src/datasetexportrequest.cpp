@@ -1,6 +1,7 @@
 #include "datasetexportrequest.h"
 
 #include "projectconfig.h"
+#include "rawdata.h"
 
 DatasetExportRequest BuildDatasetExportRequest(const ProjectConfig& config,
                                                const QString& project_directory,
@@ -13,6 +14,8 @@ DatasetExportRequest BuildDatasetExportRequest(const ProjectConfig& config,
   request.images = images;
   request.description = config.GetProjectName();
   request.options = config.GetExportOptions();
+  request.image_size = [raw = config.GetRawDataConfig()](const QString& path)
+  { return rawdata::ImageSize(path, raw); };
   for (const ProjectClass& pc : config.GetClasses())
   {
     request.classes.append({pc.id, pc.name});

@@ -132,7 +132,7 @@ whether `,` is a decimal separator or a value separator.
 
 ### How Temperature Data Reaches a Project
 
-There are two ways to work with thermal frames today:
+There are three ways to work with thermal frames today:
 
 1. **Camera image plus matrix.** Put the camera image (for example the palette BMP or PNG) into
    the project with **File > Import Images**, and keep the temperature file with the same base
@@ -147,6 +147,10 @@ There are two ways to work with thermal frames today:
    `<project>/thermal/` (see [Import Data as Image](#import-data-as-image)). For such images the
    original `<name>` is looked up in the folders above, so the matrix stays the source of the
    temperatures.
+3. **Annotate the matrix directly.** Put the TXT files into `images/` (**File > Import Images** or
+   by hand). Each one is listed as an image, rendered in memory in grey levels when it is shown, and
+   is its own temperature source; no PNG is added to `images/` and the labels go to
+   `labels/<name>.txt` (see [Raw Data Files](#raw-data-files)).
 
 If no matrix is found, or its size does not match the image, Edge Assist maps the grey level back
 to a temperature linearly (grey 0..255 -> 10..35 °C by default, configurable). The status bar
@@ -636,7 +640,7 @@ CI containers that can only run as root may set `POLYSEG_ALLOW_ROOT=1`.
 ```
 MyProject/
 ├── MyProject.polyseg            # Project configuration (JSON)
-├── images/                      # Images (jpg, jpeg, png, bmp by default)
+├── images/                      # Images (jpg, jpeg, png, bmp by default) and raw thermal TXT files
 ├── labels/
 │   ├── image_001.txt            # Approved labels (used for training and export)
 │   ├── image_002.meta           # Pending AI detections (review required)
@@ -644,6 +648,7 @@ MyProject/
 ├── thermal/                     # Optional: temperature matrices (<image base name>.txt/.asc), copied by Import Data as Image
 ├── guidelines/                  # Example images of class guidelines
 ├── splits/                      # train.txt, val.txt, test.txt (when splits are enabled)
+├── rendered/                    # PNGs of raw data files made for AI plugins; can be deleted
 ├── data.yaml                    # Written before training
 └── models/                      # Trained model files
 ```
@@ -849,6 +854,29 @@ is ignored), and **Import Images** offers only these files. Separate entries wit
 `.` or `*.` is removed, invalid entries are dropped and an empty field restores the defaults.
 Changing the list rescans the project. Add an extension only for formats Qt can read on your system,
 for example `tif, tiff` or `webp` with the Qt Image Formats plugins.
+
+#### Raw Data Files
+
+Data files in `images/` (first line `width height`, then the values, or an ASC export) that are
+annotated in place, without a PNG copy.
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| Extensions | `txt` | Data files listed as images; an empty field turns this off |
+| Automatic grey range | on | Black and white at the 1st and 99th percentile of each file |
+| Black at / White at | 10 / 40 | The same range for all files, when the automatic range is off |
+
+- A data file is not listed when it belongs to an image: `a.txt` next to `a.png` or
+  `metadata_a_640x480.png` stays the temperature source of that image.
+- Files that cannot be read are marked red in the image list ("Cannot be read") and passed over by
+  Next, Previous and the searches. Select one in the list to see the reason. A wrong first line is
+  found when the project is scanned, wrong values when the file is opened.
+- The project crop is not applied to raw data files.
+- AI plugins get a PNG from `rendered/images/`, made when needed and again after the file or the
+  range changed. Training lists use the same PNGs; `rendered/labels` links to `labels/`.
+- In a COCO export `file_name` is the name of the data file.
+- Raw files are not listed when `images/` and `labels/` are the same folder, because a label file
+  would replace its data file.
 
 #### Export Settings
 

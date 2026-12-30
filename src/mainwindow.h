@@ -248,6 +248,9 @@ class MainWindow : public QMainWindow
   void FlushTemperatureStatsCsv();
   void UpdateWindowTitle();
   void ScanProjectImages();
+  // `index`, or the next index in direction `step` (cyclic) whose image can be read, so that
+  // navigation never stops at a broken file; `index` itself when there is none.
+  int SkipUnreadable(int index, int step = 1) const;
   // Recomputes label_blocked_images_ from image_list_ (also for the AI manager and the canvas);
   // a warning box lists the groups whenever they differ from the last warning (also on open).
   void UpdateLabelStemCollisions();
@@ -356,6 +359,9 @@ class MainWindow : public QMainWindow
   // read-only in the canvas, labels never saved. Filled by ScanProjectImages, which warns when the
   // (case-insensitive) groups change.
   QSet<QString> label_blocked_images_;
+  // Images (file names) that cannot be read: raw data files with an invalid header, found by
+  // ScanProjectImages, and files that failed to load. Marked in the image list.
+  QSet<QString> unreadable_images_;
   QList<QStringList> warned_label_stem_collisions_;
   int current_image_index_;
   ProjectConfig project_config_;

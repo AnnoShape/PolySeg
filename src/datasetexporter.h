@@ -2,9 +2,12 @@
 #define DATASETEXPORTER_H
 
 #include <QMap>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QVector>
+
+#include <functional>
 
 #include "datasetexportoptions.h"
 
@@ -32,6 +35,9 @@ struct DatasetExportRequest
   QMap<QString, QString> splits;
   QString description;  // COCO info.description, usually the project name
   DatasetExportOptions options;
+  // Size of an image file (absolute path); unset: read by QImageReader. Set for projects with
+  // raw data files, which Qt cannot read.
+  std::function<QSize(const QString& path)> image_size;
   // When the output directory holds files of a previous export
   // (FindPreviousExportFiles()), delete exactly those files before writing.
   // When false, such files make the export fail without touching anything.

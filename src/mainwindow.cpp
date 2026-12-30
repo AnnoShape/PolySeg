@@ -76,6 +76,7 @@
 #include "pluginwizard.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
+#include "rawdata.h"
 #include "settingsdialog.h"
 #include "shortcuthelp.h"
 #include "shortcutssettingstab.h"
@@ -607,7 +608,8 @@ void MainWindow::AddImagesToProject()
 
   QStringList files = QFileDialog::getOpenFileNames(
       this, "Select Images to Add", QDir::homePath(),
-      imageextensions::FileDialogFilter(project_config_.GetImageExtensions()));
+      imageextensions::FileDialogFilter(project_config_.GetImageExtensions() +
+                                        project_config_.GetRawDataConfig().extensions));
 
   if (files.isEmpty())
   {
@@ -1385,12 +1387,19 @@ void MainWindow::LoadImageAtIndex(int index)
   // Read before anything changes: a failed load keeps the previous image, its index and any
   // annotations that still wait for a save.
   QString imagePath = project_directory_ + "/images/" + image_list_[index];
-  QImage qimg(imagePath);
+  const RawDataConfig& raw_data = project_config_.GetRawDataConfig();
+  QString load_error;
+  const QImage qimg = rawdata::LoadImage(imagePath, raw_data, &load_error);
   if (qimg.isNull())
   {
-    QMessageBox::critical(this, "Error", "Failed to load image:\n" + imagePath);
+    unreadable_images_.insert(image_list_[index]);
+    image_list_model_->RefreshImage(imagePath);
+    QMessageBox::critical(this, "Error",
+                          "Failed to load image:\n" + imagePath + "\n\n" + load_error);
     return;
   }
+  if (unreadable_images_.remove(image_list_[index]))
+    image_list_model_->RefreshImage(imagePath);
 
   // The previous image and its annotations are removed below
   if (!ConfirmCurrentImageSaved())
@@ -1418,8 +1427,8 @@ void MainWindow::LoadImageAtIndex(int index)
   current_image_path_ = imagePath;
 
   // Temperature matrices are not cropped on import; tell edge assist where the
-  // (possibly cropped) image sits inside them.
-  if (project_config_.IsCropEnabled())
+  // (possibly cropped) image sits inside them. A raw data file is shown whole.
+  if (project_config_.IsCropEnabled() && !rawdata::IsRawFile(imagePath, raw_data))
   {
     const CropConfig& crop = project_config_.GetCropConfig();
     ui->label->SetTemperatureCropOffset(QPoint(crop.x, crop.y));
@@ -1511,13 +1520,14 @@ bool MainWindow::BeginImageNavigation()
 void MainWindow::NextImage()
 {
   if (!BeginImageNavigation()) return;
-  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Next());
+  LoadImageAtIndex(SkipUnreadable(ImageNavigator(image_list_, current_image_index_).Next()));
 }
 
 void MainWindow::PreviousImage()
 {
   if (!BeginImageNavigation()) return;
-  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Previous());
+  LoadImageAtIndex(
+      SkipUnreadable(ImageNavigator(image_list_, current_image_index_).Previous(), -1));
 }
 
 void MainWindow::NextUnlabeledImage()
@@ -1535,7 +1545,9 @@ void MainWindow::GoToUnlabeledImage(int step)
   if (!BeginImageNavigation()) return;
 
   const LabelStore labels = Labels();
-  const auto is_labeled = [&labels](const QString& image) { return labels.HasLabel(image); };
+  // An image that cannot be read cannot be labeled either
+  const auto is_labeled = [this, &labels](const QString& image)
+  { return unreadable_images_.contains(image) || labels.HasLabel(image); };
   const ImageNavigator navigator(image_list_, current_image_index_);
   const int idx =
       step > 0 ? navigator.NextUnlabeled(is_labeled) : navigator.PreviousUnlabeled(is_labeled);
@@ -1554,13 +1566,13 @@ void MainWindow::GoToUnlabeledImage(int step)
 void MainWindow::FirstImage()
 {
   if (!BeginImageNavigation()) return;
-  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).First());
+  LoadImageAtIndex(SkipUnreadable(ImageNavigator(image_list_, current_image_index_).First()));
 }
 
 void MainWindow::LastImage()
 {
   if (!BeginImageNavigation()) return;
-  LoadImageAtIndex(ImageNavigator(image_list_, current_image_index_).Last());
+  LoadImageAtIndex(SkipUnreadable(ImageNavigator(image_list_, current_image_index_).Last(), -1));
 }
 
 void MainWindow::NavigateToImage(int index)
@@ -1604,7 +1616,12 @@ void MainWindow::SetupImageListDock()
 {
   // States come from the label files of the open project; the model caches them
   image_list_model_ = new ImageListModel(
-      [this](const QString& image) { return ImageStateFromLabels(Labels(), image); }, this);
+      [this](const QString& image)
+      {
+        return unreadable_images_.contains(image) ? ImageState::kUnreadable
+                                                  : ImageStateFromLabels(Labels(), image);
+      },
+      this);
   image_list_dock_ = new ImageListDock(image_list_model_, this);
   addDockWidget(Qt::LeftDockWidgetArea, image_list_dock_);
   connect(image_list_dock_, &ImageListDock::ImageActivated, this, &MainWindow::NavigateToImage);
@@ -1717,7 +1734,7 @@ void MainWindow::CreateNewProject()
   newWindow->ScanProjectImages();
   if (!newWindow->image_list_.isEmpty())
   {
-    newWindow->LoadImageAtIndex(0);
+    newWindow->LoadImageAtIndex(newWindow->SkipUnreadable(0));
   }
   newWindow->UpdateWindowTitle();
   newWindow->show();
@@ -1913,7 +1930,7 @@ void MainWindow::RefreshProject()
   else if (!current_image_path_.isEmpty())
     ReplaceImageMissingFromList();
   else if (!image_list_.isEmpty())
-    LoadImageAtIndex(0);
+    LoadImageAtIndex(SkipUnreadable(0));
 
   // As after a settings edit: keep the current class if it still exists.
   const auto& classes = project_config_.GetClasses();
@@ -1960,8 +1977,17 @@ void MainWindow::ScanProjectImages()
     return;
   }
 
-  image_list_ = imageextensions::ListImageFiles(project_directory_ + "/images",
-                                                project_config_.GetImageExtensions());
+  image_list_ = rawdata::ListImages(project_directory_, project_config_);
+  unreadable_images_.clear();
+  for (const QString& image : image_list_)
+  {
+    const QString problem = rawdata::HeaderProblem(project_directory_ + "/images/" + image,
+                                                   project_config_.GetRawDataConfig());
+    if (problem.isEmpty())
+      continue;
+    unreadable_images_.insert(image);
+    spdlog::warn("{} cannot be read: {}", image.toStdString(), problem.toStdString());
+  }
   // The list is sorted by name, so images added before the shown one shift its index;
   // navigation and the "Image i/n" status start from current_image_index_.
   if (current_image_index_ >= 0)
@@ -1999,6 +2025,18 @@ void MainWindow::ScanProjectImages()
 
   image_list_model_->SetImages(image_list_);
   image_list_dock_->SetCurrentImage(current_image_index_);
+}
+
+int MainWindow::SkipUnreadable(int index, int step) const
+{
+  const int count = static_cast<int>(image_list_.size());
+  for (int i = 0; i < count && index >= 0 && index < count; ++i)
+  {
+    const int candidate = ((index + i * step) % count + count) % count;
+    if (!unreadable_images_.contains(image_list_[candidate]))
+      return candidate;
+  }
+  return index;
 }
 
 void MainWindow::UpdateLabelStemCollisions()
@@ -2066,16 +2104,16 @@ bool MainWindow::ReplaceImageMissingFromList(QString* kept_reason)
   }
   else
   {
-    LoadImageAtIndex(0);
-    replaced = current_image_index_ == 0;
+    const int first = SkipUnreadable(0);
+    LoadImageAtIndex(first);
+    replaced = current_image_index_ == first;
   }
   if (!replaced && kept_reason != nullptr)
   {
     // LoadImageAtIndex reads the image before it asks about unsaved annotations
-    const bool unreadable = !image_list_.isEmpty() &&
-                            QImage(project_directory_ + "/images/" + image_list_.first()).isNull();
-    *kept_reason =
-        unreadable ? image_list_.first() + " could not be read" : QString("annotations not saved");
+    const QString first = image_list_.value(SkipUnreadable(0));
+    *kept_reason = unreadable_images_.contains(first) ? first + " could not be read"
+                                                      : QString("annotations not saved");
   }
   return replaced;
 }
@@ -2169,7 +2207,7 @@ void MainWindow::RemoveCurrentImageFromProject()
   ScanProjectImages();
   const int next_index = imageremoval::IndexAfterRemoval(removed_index, image_list_.size());
   if (next_index >= 0)
-    LoadImageAtIndex(next_index);
+    LoadImageAtIndex(SkipUnreadable(next_index));
   // No image left, or the next one failed to load: nothing of the removed
   // image may stay on screen, where an edit would write its label again.
   if (current_image_path_ == removed_path)
@@ -2455,7 +2493,13 @@ void MainWindow::NextUnreviewedImage()
   }
 
   const LabelStore labels = Labels();
-  const int idx = labels.FindNextUnreviewed(image_list_, current_image_index_);
+  int idx = labels.FindNextUnreviewed(image_list_, current_image_index_);
+  // Images that cannot be read are passed over, at most one round
+  for (int i = 0;
+       i < image_list_.size() && idx >= 0 && unreadable_images_.contains(image_list_[idx]); ++i)
+    idx = labels.FindNextUnreviewed(image_list_, idx);
+  if (idx >= 0 && unreadable_images_.contains(image_list_[idx]))
+    idx = -1;
   if (idx >= 0)
   {
     const QString image_path = labels.ImagePath(image_list_[idx]);
@@ -2560,8 +2604,9 @@ bool MainWindow::ApplySettingsDialogEdits(const ProjectConfig& config,
 
 bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
 {
+  const bool raw_data_changed = config.GetRawDataConfig() != project_config_.GetRawDataConfig();
   const bool extensions_changed =
-      config.GetImageExtensions() != project_config_.GetImageExtensions();
+      raw_data_changed || config.GetImageExtensions() != project_config_.GetImageExtensions();
   project_config_ = config;
   ai_plugin_manager_->OnPluginConfigChanged();
   // The image list depends on the extensions; the rescan also updates the statistics saved below.
@@ -2579,6 +2624,10 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
     {
       statusBar()->showMessage("Image kept: " + kept_reason, kSaveErrorTimeoutMs);
     }
+    // A raw data file on screen gets the new grey range
+    if (raw_data_changed && current_image_index_ >= 0 &&
+        rawdata::IsRawFile(current_image_path_, project_config_.GetRawDataConfig()))
+      LoadImageAtIndex(current_image_index_);
   }
   const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
 
@@ -3572,8 +3621,8 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   // Resume at the image shown last in this project (the first one if it is gone)
   if (!image_list_.isEmpty())
   {
-    LoadImageAtIndex(
-        imageresume::Restore(QSettings("PolySeg", "PolySeg"), project_file, image_list_));
+    LoadImageAtIndex(SkipUnreadable(
+        imageresume::Restore(QSettings("PolySeg", "PolySeg"), project_file, image_list_)));
   }
 }
 

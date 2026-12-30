@@ -32,8 +32,9 @@ ImageListDock::ImageListDock(ImageListModel* model, QWidget* parent)
   state_filter_ = new QComboBox(content);
   state_filter_->setObjectName(QStringLiteral("imageStateFilter"));
   state_filter_->addItem(QStringLiteral("All states"));
-  for (ImageState state : {ImageState::kUntouched, ImageState::kPendingReview,
-                           ImageState::kReviewedEmpty, ImageState::kAnnotated})
+  for (ImageState state :
+       {ImageState::kUntouched, ImageState::kPendingReview, ImageState::kReviewedEmpty,
+        ImageState::kAnnotated, ImageState::kUnreadable})
   {
     state_filter_->addItem(ImageStateName(state), static_cast<int>(state));
   }

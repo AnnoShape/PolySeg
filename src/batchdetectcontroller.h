@@ -69,6 +69,9 @@ class BatchDetectController : public QObject
     std::function<bool(PluginServeStart* start, QString* error)> start_spec;
     // Milliseconds one image may take; read before each request.
     std::function<int()> image_timeout_ms;
+    // Optional: the file the plugin reads for an image (raw data is rendered first); empty
+    // with `error` marks the image failed. Everything else keeps using the image's own path.
+    std::function<QString(const QString& image_path, QString* error)> plugin_image;
     // Handles one successful result; kFailed marks the image failed with `error`.
     std::function<Outcome(const QString& image_path, const QJsonArray& detections, QString* error)>
         handle_result;

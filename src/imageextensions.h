@@ -23,6 +23,9 @@ QStringList DefaultExtensions();
 // trimmed) when it is given. An empty result yields DefaultExtensions().
 QStringList Parse(const QString& text, QStringList* rejected = nullptr);
 
+// Parse() without the fallback: empty when no entry is valid.
+QStringList ParseList(const QString& text, QStringList* rejected = nullptr);
+
 // Warning for the settings dialog about the entries of `text` that Parse()
 // drops as invalid, listed as typed; also says when the defaults are used
 // because no valid entry remains. Empty when every entry is valid.

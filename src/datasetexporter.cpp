@@ -143,7 +143,9 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
       }
     }
 
-    const QSize size = QImageReader(store.ImagePath(image)).size();
+    const QString image_path = store.ImagePath(image);
+    const QSize size =
+        request.image_size ? request.image_size(image_path) : QImageReader(image_path).size();
     if (!size.isValid() || size.isEmpty())
     {
       skip("image size could not be read");
