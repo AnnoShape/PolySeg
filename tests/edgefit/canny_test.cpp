@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <vector>
 
 #include "synthetic.h"
@@ -267,6 +268,38 @@ TEST(CannyTest, TemperatureDiscGivesAClosedContour)
   // About the circumference (2 pi 12 = 75), 8-connected thin line
   EXPECT_GT(n, 50);
   EXPECT_LT(n, 110);
+}
+
+TEST(CannyTest, MissingSamplesAreNotEdges)
+{
+  constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
+  // A step at x = 40 and a hole in columns 10..19 of the flat part
+  const auto step = [](int x, int /*y*/) { return x < 40 ? 300.0f : 310.0f; };
+  const auto hole = [](int x, int y) { return x >= 10 && x < 20 && y >= 10 && y < 30; };
+  const auto data = Make(kW, kH, [&](int x, int y) { return hole(x, y) ? kMissing : step(x, y); });
+  const auto r = edgefit::Canny(data, kW, kH, {});
+  EXPECT_EQ(r.edges, edgefit::Canny(Make(kW, kH, step), kW, kH, {}).edges);
+
+  const auto nothing = Make(kW, kH, [](int, int) { return kMissing; });
+  const auto empty = edgefit::Canny(nothing, kW, kH, {});
+  EXPECT_EQ(Count(empty), 0);
+
+  // The hole cuts the step: the edge goes on above and below it, and does not run around it
+  const auto cut = Make(kW, kH, [&](int x, int y)
+                        { return x >= 35 && x < 45 && y >= 20 && y < 25 ? kMissing : step(x, y); });
+  const auto c = edgefit::Canny(cut, kW, kH, {});
+  for (int y = 0; y < kH; ++y)
+  {
+    for (int x = 0; x < kW; ++x)
+    {
+      if (At(c, x, y))
+      {
+        EXPECT_TRUE(x == 39 || x == 40) << x << "," << y;
+      }
+    }
+  }
+  EXPECT_TRUE(At(c, 39, 5) || At(c, 40, 5));
+  EXPECT_TRUE(At(c, 39, 40) || At(c, 40, 40));
 }
 
 }  // namespace

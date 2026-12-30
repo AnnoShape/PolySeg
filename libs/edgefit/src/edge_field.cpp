@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace edgefit
 {
@@ -100,6 +101,44 @@ std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int h
   return out;
 }
 
+std::vector<float> SmoothValid(const std::vector<float>& data, int width, int height, float sigma)
+{
+  const auto finite = [](float v) { return std::isfinite(v); };
+  if (std::all_of(data.begin(), data.end(), finite))
+    return GaussianBlur(data, width, height, sigma);
+
+  // Normalised convolution: blur the data with zeros in the gaps and divide by the blurred mask.
+  // The mean is taken out first, so a large offset (kelvin, raw counts) costs no precision.
+  double sum = 0.0;
+  size_t count = 0;
+  for (const float v : data)
+  {
+    if (!finite(v))
+      continue;
+    sum += static_cast<double>(v);
+    ++count;
+  }
+  const auto mean = static_cast<float>(count > 0 ? sum / static_cast<double>(count) : 0.0);
+  std::vector<float> filled(data.size(), 0.0f);
+  std::vector<float> weight(data.size(), 0.0f);
+  for (size_t i = 0; i < data.size(); ++i)
+  {
+    if (!finite(data[i]))
+      continue;
+    filled[i] = data[i] - mean;
+    weight[i] = 1.0f;
+  }
+  filled = GaussianBlur(filled, width, height, sigma);
+  weight = GaussianBlur(weight, width, height, sigma);
+  for (size_t i = 0; i < data.size(); ++i)
+  {
+    // The own weight of a valid sample is part of the sum, so it is never 0
+    filled[i] =
+        finite(data[i]) ? filled[i] / weight[i] + mean : std::numeric_limits<float>::quiet_NaN();
+  }
+  return filled;
+}
+
 EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, float sigma)
 {
   EdgeField f;
@@ -107,7 +146,7 @@ EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, 
 
   f.width = width;
   f.height = height;
-  f.value = GaussianBlur(data, width, height, sigma);
+  f.value = SmoothValid(data, width, height, sigma);
   const size_t n = f.value.size();
   f.gx.assign(n, 0.0f);
   f.gy.assign(n, 0.0f);
@@ -119,10 +158,21 @@ EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, 
   {
     for (int x = 0; x < width; ++x)
     {
-      const int xl = std::max(x - 1, 0);
-      const int xr = std::min(x + 1, width - 1);
-      const int yu = std::max(y - 1, 0);
-      const int yd = std::min(y + 1, height - 1);
+      if (!std::isfinite(v(x, y)))
+        continue;
+      int xl = std::max(x - 1, 0);
+      int xr = std::min(x + 1, width - 1);
+      int yu = std::max(y - 1, 0);
+      int yd = std::min(y + 1, height - 1);
+      // A missing neighbour is replaced by the sample itself, like the image border
+      if (!std::isfinite(v(xl, y)))
+        xl = x;
+      if (!std::isfinite(v(xr, y)))
+        xr = x;
+      if (!std::isfinite(v(x, yu)))
+        yu = y;
+      if (!std::isfinite(v(x, yd)))
+        yd = y;
       const float dx = (xr > xl) ? (v(xr, y) - v(xl, y)) / static_cast<float>(xr - xl) : 0.0f;
       const float dy = (yd > yu) ? (v(x, yd) - v(x, yu)) / static_cast<float>(yd - yu) : 0.0f;
       const size_t i = static_cast<size_t>(y) * width + x;
@@ -136,9 +186,11 @@ EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, 
   // magnitudes are excluded: NaN breaks the strict weak ordering nth_element needs.
   std::vector<float> sorted;
   sorted.reserve(n);
-  for (float m : f.mag)
+  for (size_t i = 0; i < n; ++i)
   {
-    if (std::isfinite(m)) sorted.push_back(m);
+    // The zeros of missing samples would lower the percentile
+    if (std::isfinite(f.mag[i]) && std::isfinite(f.value[i]))
+      sorted.push_back(f.mag[i]);
   }
   float ref = 0.0f;
   if (!sorted.empty())

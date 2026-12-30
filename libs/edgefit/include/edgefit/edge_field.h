@@ -14,7 +14,7 @@ struct EdgeField
 {
   int width = 0;
   int height = 0;
-  std::vector<float> value;  // smoothed field
+  std::vector<float> value;  // smoothed field; NaN = missing
   std::vector<float> gx;     // d(value)/dx, units per pixel
   std::vector<float> gy;     // d(value)/dy, units per pixel
   std::vector<float> mag;    // |grad(value)|
@@ -35,7 +35,14 @@ struct EdgeField
 std::vector<float> GaussianBlur(const std::vector<float>& data, int width, int height,
                                 float sigma);
 
-// Builds the edge field: Gaussian smoothing followed by central-difference gradient.
+// GaussianBlur() for data with missing (non-finite) samples: each valid sample is the weighted
+// mean of the valid samples around it, a missing one becomes NaN. The same as GaussianBlur()
+// when nothing is missing.
+std::vector<float> SmoothValid(const std::vector<float>& data, int width, int height, float sigma);
+
+// Builds the edge field: Gaussian smoothing (SmoothValid) followed by a central-difference
+// gradient. Missing samples have the value NaN and no gradient, and the border of a missing
+// area is not an edge: next to it the difference uses the valid side only.
 EdgeField BuildEdgeField(const std::vector<float>& data, int width, int height, float sigma);
 
 }  // namespace edgefit
