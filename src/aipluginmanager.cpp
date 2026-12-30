@@ -8,7 +8,6 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMessageBox>
@@ -21,7 +20,6 @@
 #include "batchreport.h"
 #include "builtinplugins.h"
 #include "classlookup.h"
-#include "imageextensions.h"
 #include "logger.h"
 #include "modelregistrationdialog.h"
 #include "oneshotpluginsession.h"
@@ -30,6 +28,7 @@
 #include "plugintrustdialog.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
+#include "rawdata.h"
 #include "trainingdataset.h"
 
 namespace
@@ -489,7 +488,15 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
 
   // Build variable substitutions
   QMap<QString, QString> vars;
-  vars["image"] = current_image_path;
+  QString error;
+  const QString plugin_image = rawdata::PluginImagePath(
+      project_directory_, current_image_path, project_config_->GetRawDataConfig(), &error);
+  if (plugin_image.isEmpty())
+  {
+    QMessageBox::warning(nullptr, "Auto-Detect", "The image cannot be prepared:\n" + error);
+    return;
+  }
+  vars["image"] = plugin_image;
   vars["project"] = project_directory_;
 
   // Add all plugin settings as variables
@@ -507,10 +514,16 @@ BatchDetectController::Hooks AIPluginManager::SessionHooks(bool serve)
   hooks.approve = [this]() { return ApprovePlugin(); };
   hooks.start_spec = [this, serve](PluginServeStart* start, QString* error)
   { return SessionStart(serve, start, error); };
+  hooks.plugin_image = [this](const QString& image_path, QString* error)
+  {
+    return rawdata::PluginImagePath(project_directory_, image_path,
+                                    project_config_->GetRawDataConfig(), error);
+  };
   hooks.image_timeout_ms = [this]()
   { return project_config_->GetPluginConfig().image_timeout_s * 1000; };
   // Reads the image header only; an invalid size for an unreadable file
-  hooks.image_size = [](const QString& image_path) { return QImageReader(image_path).size(); };
+  hooks.image_size = [this](const QString& image_path)
+  { return rawdata::ImageSize(image_path, project_config_->GetRawDataConfig()); };
   return hooks;
 }
 
@@ -635,8 +648,8 @@ void AIPluginManager::RunTrainModel()
   // The split files list the labeled images as they are on disk now, also those
   // labeled or deleted since the last scan.
   const QString images_dir = project_directory_ + "/images";
-  const QStringList labeled_images = Labels().LabeledImages(
-      imageextensions::ListImageFiles(images_dir, project_config_->GetImageExtensions()));
+  const QStringList labeled_images =
+      Labels().LabeledImages(rawdata::ListImages(project_directory_, *project_config_));
   project_config_->PruneImageSplits(images_dir);
   project_config_->UpdateImageSplits(labeled_images);
   ProjectConfig::SplitCounts split_counts;
@@ -1012,14 +1025,14 @@ bool AIPluginManager::WriteDetectionsMeta(const QString& image_path, const QJson
   // an error half way never leaves a truncated or empty .meta behind.
   // The image size places the normalized plugin points on the image (same rules
   // as interactive detection: clamped, non-finite or degenerate polygons dropped)
-  QPixmap pixmap(image_path);
-  if (pixmap.isNull())
+  const QSize size = rawdata::ImageSize(image_path, project_config_->GetRawDataConfig());
+  if (size.isEmpty())
   {
     *error = "Failed to load image: " + image_path;
     return false;
   }
-  const int width = pixmap.width();
-  const int height = pixmap.height();
+  const int width = size.width();
+  const int height = size.height();
 
   std::vector<segcore::Segment> segments;
   for (const QJsonValue& det_val : detections)

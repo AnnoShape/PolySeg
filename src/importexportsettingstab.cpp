@@ -32,6 +32,8 @@ ImportExportSettingsTab::ImportExportSettingsTab(ProjectConfig& config, QWidget*
   ui_->export_format_combo_->setItemData(2, static_cast<int>(DatasetExportFormat::kCocoJson));
   connect(ui_->export_format_combo_, &QComboBox::currentIndexChanged, this,
           &ImportExportSettingsTab::UpdateExportControls);
+  connect(ui_->raw_auto_range_checkbox_, &QCheckBox::toggled, ui_->raw_range_widget_,
+          &QWidget::setDisabled);
 }
 
 ImportExportSettingsTab::~ImportExportSettingsTab()
@@ -66,11 +68,31 @@ void ImportExportSettingsTab::LoadFromConfig(const ProjectConfig& config)
   }
 
   ui_->image_extensions_edit_->setText(imageextensions::Format(config.GetImageExtensions()));
+
+  const RawDataConfig& raw = config.GetRawDataConfig();
+  ui_->raw_extensions_edit_->setText(imageextensions::Format(raw.extensions));
+  ui_->raw_auto_range_checkbox_->setChecked(raw.auto_range);
+  ui_->raw_min_spinbox_->setValue(raw.range_min);
+  ui_->raw_max_spinbox_->setValue(raw.range_max);
+  ui_->raw_range_widget_->setEnabled(!raw.auto_range);
 }
 
 QString ImportExportSettingsTab::SaveWarning() const
 {
-  return imageextensions::RejectedEntriesWarning(ui_->image_extensions_edit_->text());
+  QStringList warnings;
+  const QString images =
+      imageextensions::RejectedEntriesWarning(ui_->image_extensions_edit_->text());
+  if (!images.isEmpty())
+    warnings << images;
+  QStringList rejected;
+  imageextensions::ParseList(ui_->raw_extensions_edit_->text(), &rejected);
+  if (!rejected.isEmpty())
+    warnings << "These raw data extensions were ignored (only letters and digits are allowed): " +
+                    rejected.join(", ") + ".";
+  if (!ui_->raw_auto_range_checkbox_->isChecked() &&
+      ui_->raw_min_spinbox_->value() >= ui_->raw_max_spinbox_->value())
+    warnings << "The raw data range is empty, so the default range is used.";
+  return warnings.join("\n");
 }
 
 void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
@@ -95,6 +117,13 @@ void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
   config.SetImportPathConfig(import_path_cfg);
   // Invalid entries are dropped (see SaveWarning); an empty field restores the defaults.
   config.SetImageExtensions(imageextensions::Parse(ui_->image_extensions_edit_->text()));
+
+  RawDataConfig raw;
+  raw.extensions = imageextensions::ParseList(ui_->raw_extensions_edit_->text());
+  raw.auto_range = ui_->raw_auto_range_checkbox_->isChecked();
+  raw.range_min = ui_->raw_min_spinbox_->value();
+  raw.range_max = ui_->raw_max_spinbox_->value();
+  config.SetRawDataConfig(raw);
 
   // Save export settings
   DatasetExportOptions export_options;

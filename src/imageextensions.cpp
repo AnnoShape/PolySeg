@@ -12,11 +12,7 @@ QStringList DefaultExtensions()
   return {"jpg", "jpeg", "png", "bmp"};
 }
 
-namespace
-{
-
-// Parse() without the fallback to the defaults: empty when no entry is valid.
-QStringList ParseEntries(const QString& text, QStringList* rejected)
+QStringList ParseList(const QString& text, QStringList* rejected)
 {
   static const QRegularExpression kSeparators("[,;\\s]+");
   static const QRegularExpression kValid("^[a-z0-9]+$");
@@ -38,18 +34,16 @@ QStringList ParseEntries(const QString& text, QStringList* rejected)
   return extensions;
 }
 
-}  // namespace
-
 QStringList Parse(const QString& text, QStringList* rejected)
 {
-  const QStringList extensions = ParseEntries(text, rejected);
+  const QStringList extensions = ParseList(text, rejected);
   return extensions.isEmpty() ? DefaultExtensions() : extensions;
 }
 
 QString RejectedEntriesWarning(const QString& text)
 {
   QStringList rejected;
-  const QStringList extensions = ParseEntries(text, &rejected);
+  const QStringList extensions = ParseList(text, &rejected);
   if (rejected.isEmpty()) return {};
 
   QString warning =

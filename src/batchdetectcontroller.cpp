@@ -114,10 +114,21 @@ void BatchDetectController::SendRequest()
     Finish(kNotApproved);
     return;
   }
+  QString error;
+  const QString file = hooks_.plugin_image ? hooks_.plugin_image(image, &error) : image;
+  if (file.isEmpty())
+  {
+    if (MarkFailed(error))
+    {
+      ++next_;
+      ProcessNext();
+    }
+    return;
+  }
   // Informative only: an unknown size is sent as 0 x 0
   const QSize size =
       hooks_.image_size ? hooks_.image_size(image).expandedTo(QSize(0, 0)) : QSize(0, 0);
-  pending_id_ = session_->Detect(image, size.width(), size.height(), hooks_.image_timeout_ms());
+  pending_id_ = session_->Detect(file, size.width(), size.height(), hooks_.image_timeout_ms());
   if (pending_id_.isEmpty() && MarkFailed("Plugin is not ready for requests"))
   {
     ++next_;

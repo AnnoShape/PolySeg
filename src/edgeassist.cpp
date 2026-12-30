@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonValue>
 #include <QLineF>
 #include <QPainter>
@@ -357,6 +358,9 @@ QStringList EdgeAssist::TemperatureFileCandidates(const QString& image_path,
                    info.absolutePath() + "/../temperature"};
   if (!extra_dir.isEmpty()) dirs.append(extra_dir);
 
+  // A raw data file shown as an image (PS-981) is its own temperature source
+  if (!QImageReader::supportedImageFormats().contains(info.suffix().toLower().toLatin1()))
+    out << QDir::cleanPath(info.absoluteFilePath());
   const QStringList exts{"txt", "TXT", "asc", "ASC"};
   for (const auto& dir : dirs)
     for (const auto& base : bases)

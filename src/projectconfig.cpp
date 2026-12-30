@@ -15,6 +15,7 @@
 #include "imageextensions.h"
 #include "logger.h"
 #include "plugincommand.h"
+#include "rawdata.h"
 
 namespace
 {
@@ -67,7 +68,8 @@ int NormalizeTimeoutS(const QJsonValue& value, int default_s)
 const QStringList kProjectKeys = {
     "version",        "name",         "annotation_type", "modified",           "classes",
     "plugin",         "statistics",   "crop_config",     "import_path_config", "image_extensions",
-    "export_options", "split_config", "image_splits",    "model_versions",     "edge_assist"};
+    "export_options", "split_config", "image_splits",    "model_versions",     "edge_assist",
+    "raw_data"};
 const QStringList kClassKeys = {"id", "index", "name", "color", "description", "example_images"};
 const QStringList kModelVersionKeys = {"name", "path", "timestamp", "training_images_count",
                                        "notes"};
@@ -80,6 +82,7 @@ const QMap<QString, QStringList> kSectionKeys = {
     {"statistics", {"total_images", "labeled_images", "total_polygons"}},
     {"crop_config", {"enabled", "x", "y", "width", "height"}},
     {"import_path_config", {"base_path", "skip_folders"}},
+    {"raw_data", {"extensions", "auto_range", "range_min", "range_max"}},
     {"export_options", {"format", "precision"}},
     {"split_config",
      {"enabled", "target_train_ratio", "target_val_ratio", "target_test_ratio", "hash_salt"}},
@@ -455,6 +458,40 @@ void ProjectConfig::SetImageExtensions(const QStringList& extensions)
   image_extensions_ = imageextensions::Parse(extensions.join(','));
 }
 
+void ProjectConfig::SetRawDataConfig(const RawDataConfig& config)
+{
+  raw_data_config_ = config;
+  raw_data_config_.extensions = imageextensions::ParseList(config.extensions.join(','));
+  if (!(config.range_min < config.range_max))  // also NaN
+  {
+    raw_data_config_.range_min = RawDataConfig().range_min;
+    raw_data_config_.range_max = RawDataConfig().range_max;
+  }
+}
+
+QJsonObject RawDataConfig::ToJson() const
+{
+  return {{"extensions", QJsonArray::fromStringList(extensions)},
+          {"auto_range", auto_range},
+          {"range_min", range_min},
+          {"range_max", range_max}};
+}
+
+RawDataConfig RawDataConfig::FromJson(const QJsonObject& json)
+{
+  RawDataConfig config;
+  if (json["extensions"].isArray())
+  {
+    config.extensions.clear();
+    for (const QJsonValue& value : json["extensions"].toArray())
+      config.extensions.append(value.toString());
+  }
+  config.auto_range = json["auto_range"].toBool(config.auto_range);
+  config.range_min = json["range_min"].toDouble(config.range_min);
+  config.range_max = json["range_max"].toDouble(config.range_max);
+  return config;
+}
+
 QStringList ProjectConfig::FindProjectFiles(const QString& path)
 {
   const QFileInfo info(path);
@@ -729,6 +766,10 @@ QJsonObject ProjectConfig::ToJson() const
   {
     obj["image_extensions"] = QJsonArray::fromStringList(image_extensions_);
   }
+  if (raw_data_config_ != RawDataConfig())
+  {
+    obj["raw_data"] = raw_data_config_.ToJson();
+  }
 
   // Dataset Export Options
   obj["export_options"] = ExportOptionsToJson(export_options_);
@@ -824,6 +865,7 @@ void ProjectConfig::FromJson(const QJsonObject& json)
     if (value.isString()) extensions.append(value.toString());
   }
   SetImageExtensions(extensions);
+  SetRawDataConfig(RawDataConfig::FromJson(json["raw_data"].toObject()));
   // Projects saved before the dataset export options existed use the defaults
   SetExportOptions(ExportOptionsFromJson(json["export_options"].toObject()));
   split_config_ = SplitConfig::FromJson(json["split_config"].toObject());
@@ -1002,8 +1044,20 @@ bool ProjectConfig::GenerateSplitFiles(const QString& project_dir,
       if (split.isEmpty()) split = DeterministicSplitForImage(filename);
     }
 
-    // Use absolute path for plugin compatibility
-    QString full_path = project_dir + "/images/" + filename;
+    // Use absolute path for plugin compatibility; raw data files as their rendered PNG
+    const QString image_path = project_dir + "/images/" + filename;
+    QString reason;
+    const QString full_path =
+        rawdata::PluginImagePath(project_dir, image_path, raw_data_config_, &reason);
+    if (full_path.isEmpty() ||
+        (full_path != image_path && !rawdata::LinkRenderedLabels(project_dir, &reason)))
+    {
+      spdlog::error("Cannot prepare {} for training: {}", filename.toStdString(),
+                    reason.toStdString());
+      if (error != nullptr)
+        *error = filename + ": " + reason;
+      return false;
+    }
 
     if (split == "train")
     {

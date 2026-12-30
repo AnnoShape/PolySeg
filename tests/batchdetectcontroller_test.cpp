@@ -141,6 +141,26 @@ TEST_F(BatchDetectControllerTest, CountsImagesWithDetections)
   EXPECT_EQ(summaries_.first().failed, 1);
 }
 
+// Raw data files reach the plugin as a rendered PNG; reports keep the project image.
+TEST_F(BatchDetectControllerTest, SendsPluginImageFromHook)
+{
+  BatchDetectController::Hooks hooks = MakeHooks();
+  hooks.plugin_image = [](const QString& image, QString* error)
+  {
+    *error = "cannot render";
+    return image == "a.txt" ? QString("rendered/a.png") : QString();
+  };
+  ASSERT_TRUE(controller_.Start(&session_, {"bad.txt", "a.txt"}, hooks));
+  ASSERT_EQ(session_.requests.size(), 1);
+  EXPECT_EQ(session_.requests[0].image_path, "rendered/a.png");
+  session_.EmitResult();
+
+  EXPECT_EQ(failed_, QStringList{"bad.txt: cannot render"});
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_EQ(summaries_[0].succeeded, 1);
+  EXPECT_EQ(summaries_[0].failed, 1);
+}
+
 // The controller reads no image: the size comes from the hook, 0 x 0 without a valid one.
 TEST_F(BatchDetectControllerTest, SendsImageSizeFromHook)
 {

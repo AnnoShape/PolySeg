@@ -5,6 +5,7 @@ set(POLYSEG_TEST_SOURCES
     projectcreator_test.cpp
     metadataimporter_test.cpp
     datafileimport_test.cpp
+    rawdata_test.cpp
     thermalpalette_test.cpp
     edgeassist_lookup_test.cpp
     unlabeledsearch_test.cpp
@@ -366,6 +367,7 @@ add_executable(mainwindow_tests
     mainwindow_removeimage_test.cpp
     mainwindow_unsaved_test.cpp
     mainwindow_labelimport_test.cpp
+    mainwindow_rawdata_test.cpp
 )
 
 target_link_libraries(mainwindow_tests PRIVATE

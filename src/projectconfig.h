@@ -80,6 +80,27 @@ struct CropConfig
   static CropConfig FromJson(const QJsonObject& json);
 };
 
+// Data files (thermal TXT) of images/ that are annotated in place, see rawdata.h
+struct RawDataConfig
+{
+  // Lower-case, without a dot; empty = raw files are not listed.
+  QStringList extensions{"txt"};
+  // Grey levels: from the 1st to the 99th percentile of each file, or range_min (black) to
+  // range_max (white) for all files.
+  bool auto_range = true;
+  double range_min = 10.0;
+  double range_max = 40.0;
+
+  bool operator==(const RawDataConfig& other) const
+  {
+    return extensions == other.extensions && auto_range == other.auto_range &&
+           range_min == other.range_min && range_max == other.range_max;
+  }
+  bool operator!=(const RawDataConfig& other) const { return !(*this == other); }
+  QJsonObject ToJson() const;
+  static RawDataConfig FromJson(const QJsonObject& json);
+};
+
 // Import path configuration for generating file prefixes
 struct ImportPathConfig
 {
@@ -242,6 +263,11 @@ class ProjectConfig
   // Normalized with imageextensions::Parse(); an empty list means the defaults.
   void SetImageExtensions(const QStringList& extensions);
 
+  // Raw data files listed as images; saved as "raw_data" only when it differs from the
+  // defaults. Extensions are normalized; a range without extent keeps the defaults.
+  const RawDataConfig& GetRawDataConfig() const { return raw_data_config_; }
+  void SetRawDataConfig(const RawDataConfig& config);
+
   // Dataset export options (Import/Export Settings). The precision is clamped
   // by segcore::ClampNormalizedPrecision(). They only affect
   // File > Export Dataset; the project's labels/*.txt always use six decimals.
@@ -346,6 +372,7 @@ class ProjectConfig
   CropConfig crop_config_;
 
   QStringList image_extensions_;
+  RawDataConfig raw_data_config_;
 
   // Import Path Configuration
   ImportPathConfig import_path_config_;
