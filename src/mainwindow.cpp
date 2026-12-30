@@ -3345,7 +3345,7 @@ with universal AI plugin support.</p>
 <li>Interactive polygon drawing with multi-class support</li>
 <li>Universal AI plugin system (SMP, Detectron2, custom models)</li>
 <li>Train/Val/Test split management</li>
-<li>Model version tracking and comparison</li>
+<li>Model version tracking</li>
 <li>Batch detection with quality control</li>
 <li>Undo/Redo system</li>
 <li>Copy/Paste polygons across images</li>
