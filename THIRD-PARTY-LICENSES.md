@@ -138,6 +138,14 @@ The following tools are used during development but are not distributed with the
 
 ---
 
+## Repository Assets (Not Distributed)
+
+`tools/screenshots/data/cow_infrared.jpg`, the source of the README screenshots, is a public-domain
+thermal photo by the USDA Agricultural Research Service (photo: Craig Packer), taken from Wikimedia
+Commons; see `tools/screenshots/data/SOURCE.md`. It is not installed and not part of the AppImage.
+
+---
+
 ## License Compatibility
 
 PolySeg's MIT License is fully compatible with Qt's LGPL v3 license through dynamic linking. This combination allows:
@@ -173,4 +181,4 @@ Plugins are separate processes (subprocess communication) and do not affect Poly
 
 ---
 
-**Last Updated:** December 29, 2026
+**Last Updated:** December 30, 2026

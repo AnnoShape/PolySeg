@@ -1,12 +1,14 @@
 # README Screenshots
 
-The images in `docs/screenshots/` are rendered by the real application from synthetic data, so
-they contain no personal or measured data and can be regenerated after UI changes.
+The images in `docs/screenshots/` are rendered by the real application from a public-domain
+thermal photo of a cow (see [data/SOURCE.md](data/SOURCE.md)), so they contain no personal data
+and can be regenerated after UI changes.
 
 | File | Content |
 |------|---------|
-| `make_thermogram.py` | Generates two 640x480 temperature matrices in °C (`hand_and_mug`, `legs`) from smooth analytic shapes with a fixed random seed, the example polygons traced from the shapes and `classes.txt` |
-| `screenshots.cpp` | `PolySeg_screenshots`: creates a project in a temporary folder, imports the matrices with File > Import Data as Image (Iron and Body palettes), adds the labels and saves window grabs (isotherms every 1 °C) |
+| `data/cow_infrared.jpg` | The source photo (464x640, false colours, public domain); credit and licence in [data/SOURCE.md](data/SOURCE.md) |
+| `thermogram_from_image.py` | Checks the photo's SHA-256 and converts its colours back to an approximate 464x640 temperature matrix in °C (`cow.txt`); traces the example polygons (`cow`, two `hoof`) from temperature thresholds and writes `classes.txt` |
+| `screenshots.cpp` | `PolySeg_screenshots`: creates a project in a temporary folder, imports the matrix with File > Import Data as Image (Iron palette, 14..38 °C), adds the labels and saves window grabs (isotherms every 2 °C) |
 | `make_screenshots.sh` | Runs both and writes 256-colour PNGs to `docs/screenshots/` |
 
 ## Regenerating

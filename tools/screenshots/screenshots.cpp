@@ -1,10 +1,10 @@
-// Renders the README screenshots (docs/screenshots/) from synthetic data.
+// Renders the README screenshots (docs/screenshots/) from the cow thermogram.
 //
 //   PolySeg_screenshots <data dir> <output dir>
 //
-// <data dir> is the output of make_thermogram.py: temperature matrices
-// (<scene>.txt), example labels (<scene>.labels.txt) and classes.txt. The
-// program creates a project in a temporary folder, imports the matrices with
+// <data dir> is the output of thermogram_from_image.py: the temperature
+// matrix (cow.txt), example labels (cow.labels.txt) and classes.txt. The
+// program creates a project in a temporary folder, imports the matrix with
 // File > Import Data as Image, adds the labels and saves window grabs as PNG.
 // Settings go to a temporary folder as well, so the user's PolySeg settings
 // and palettes are neither read nor changed. Runs on the offscreen platform
@@ -49,12 +49,19 @@ namespace
 
 constexpr int kWindowWidth = 1280;
 constexpr int kWindowHeight = 800;
-constexpr double kIsothermStep = 1.0;  // degrees C
+constexpr double kIsothermStep = 2.0;  // degrees C
 
 // Class colours, in the order of classes.txt; chosen to stand out on the
-// iron and body palettes.
-const QColor kClassColors[] = {QColor("#00C8FF"), QColor("#7CFC00"), QColor("#3DA5FF"),
-                               QColor("#FF3DF5")};
+// iron palette.
+const QColor kClassColors[] = {QColor("#00C8FF"), QColor("#FFFFFF")};
+// Image points (pixels of the 464x640 thermogram) used to pick polygons and
+// the isotherm view.
+const QPointF kCowPoint(300, 260);   // on the body
+const QPointF kHoofPoint(170, 572);  // the left hoof
+const QPointF kIsothermCentre(232, 470);
+constexpr double kIsothermZoom = 2.0;
+
+constexpr int kClassColorCount = sizeof(kClassColors) / sizeof(kClassColors[0]);
 
 struct ImportChoice
 {
@@ -174,7 +181,7 @@ std::unique_ptr<MainWindow> OpenWindow(const QString& project_file)
 {
   QSettings settings("PolySeg", "PolySeg");
   settings.setValue("lastProject", project_file);
-  // Isotherms every 1 C (default 0.5 C): fewer lines along the skin edges.
+  // Isotherms every 2 C (default 0.5 C): fewer lines along the edges.
   settings.setValue("EdgeAssist/isotherm_step", kIsothermStep);
   settings.sync();
   auto window = std::make_unique<MainWindow>();
@@ -256,7 +263,8 @@ int main(int argc, char** argv)
   {
     if (!line.trimmed().isEmpty())
     {
-      config.AddClass(QString::fromUtf8(line.trimmed()), kClassColors[class_index++ % 4]);
+      config.AddClass(QString::fromUtf8(line.trimmed()),
+                      kClassColors[class_index++ % kClassColorCount]);
     }
   }
   const QString project_file = project_dir + "/ThermalDemo.polyseg";
@@ -266,23 +274,18 @@ int main(int argc, char** argv)
     return 1;
   }
 
-  // Import both scenes, the first with the import dialog captured.
+  // Import the thermogram with the import dialog captured, then add the labels
+  // under the name the import gave the image.
   {
     auto window = OpenWindow(project_file);
-    ImportFile(*window, data.filePath("hand_and_mug.txt"),
-               {"Iron", 20.0, 56.0, out + "/import-dialog.png"});
-    ImportFile(*window, data.filePath("legs.txt"), {"Body", 28.0, 38.0, QString()});
+    ImportFile(*window, data.filePath("cow.txt"), {"Iron", 14.0, 38.0, out + "/import-dialog.png"});
   }
-  // The example labels, under the names the import gave the images.
-  for (const QString& scene : {QStringLiteral("hand_and_mug"), QStringLiteral("legs")})
+  const QString label = project_dir + "/labels/metadata_cow_464x640.txt";
+  QFile::remove(label);
+  if (!QFile::copy(data.filePath("cow.labels.txt"), label))
   {
-    const QString label = project_dir + QString("/labels/metadata_%1_640x480.txt").arg(scene);
-    QFile::remove(label);
-    if (!QFile::copy(data.filePath(scene + ".labels.txt"), label))
-    {
-      std::fprintf(stderr, "cannot copy the labels of %s\n", qPrintable(scene));
-      return 1;
-    }
+    std::fputs("cannot copy the labels\n", stderr);
+    return 1;
   }
 
   auto window = OpenWindow(project_file);
@@ -294,18 +297,21 @@ int main(int argc, char** argv)
   }
   bool ok = true;
 
-  // 1. Main window: hand and mug, iron palette, the mug selected.
-  ShowImage(*window, "hand_and_mug");
+  // 1. Main window: the cow, iron palette, the cow outline selected.
+  if (ShowImage(*window, "cow") < 0)
+  {
+    return 1;
+  }
   canvas->FitToWindow();
   window->SelectClassByNumber(2);
-  canvas->SelectPolygon(QPointF(480, 300));
+  canvas->SelectPolygon(kCowPoint);
   // Without the transient "Zoom" message the status bar shows the polygons
   // per class and the current class.
   window->statusBar()->clearMessage();
   Settle(200);
   ok = Save(window->grab(), out + "/main-window.png") && ok;
 
-  // 2. Temperature statistics of the hand and the mug.
+  // 2. Temperature statistics of the cow and the hooves.
   WithDialogs(
       [&]()
       {
@@ -334,10 +340,9 @@ int main(int argc, char** argv)
         return false;
       });
 
-  // 3. Edge Assist: legs, body palette, isotherms, zoomed to the warm knee.
-  ShowImage(*window, "legs");
-  canvas->SetZoom(2.0);
-  canvas->SelectPolygon(QPointF(432, 210));
+  // 3. Edge Assist: isotherms, zoomed to the legs and hooves, a hoof selected.
+  canvas->SetZoom(kIsothermZoom);
+  canvas->SelectPolygon(kHoofPoint);
   if (QAction* isotherms = Action(*window, "actionShowIsotherms"))
   {
     isotherms->setChecked(true);
@@ -345,7 +350,7 @@ int main(int argc, char** argv)
   Settle(200);
   if (auto* scroll = window->findChild<QScrollArea*>("scrollArea"))
   {
-    const QPointF centre = canvas->GetViewTransform().ImageToView(QPointF(432, 230));
+    const QPointF centre = canvas->GetViewTransform().ImageToView(kIsothermCentre);
     scroll->ensureVisible(qRound(centre.x()), qRound(centre.y()), scroll->viewport()->width() / 2,
                           scroll->viewport()->height() / 2);
   }
