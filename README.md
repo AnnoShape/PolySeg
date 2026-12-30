@@ -93,7 +93,7 @@ annotate ([Import Data as Image](#import-data-as-image)).
 
 ![Temperature Statistics dialog](docs/screenshots/temperature-statistics.png)
 
-**Isotherms** at 0.5 °C over two legs (Body palette, zoom 200%), with the warm spot under the knee
+**Isotherms** every 1 °C over two legs (Body palette, zoom 200%), with the warm spot under the knee
 outlined as its own class.
 
 ![Isotherms over a thermal frame of two legs](docs/screenshots/isotherms.png)
@@ -350,7 +350,7 @@ built or installed. The computer needs:
 | Component | Requirement |
 |-----------|-------------|
 | Processor | 64-bit x86 (`x86_64`, also called amd64); ARM computers are not supported |
-| Distribution | Ubuntu 22.04 LTS or 24.04 LTS (tested). The AppImage is built on Ubuntu 22.04, so other distributions with glibc 2.35 or newer (`ldd --version` prints it) usually work but are not tested |
+| Distribution | Ubuntu 22.04 LTS or 24.04 LTS (supported). The AppImage is built on Ubuntu 22.04, so other distributions with glibc 2.35 or newer (`ldd --version` prints it) usually work but are not tested |
 | Desktop | An X11 or Wayland session. Graphics driver (OpenGL/EGL), fontconfig and the core X11 libraries come from the system, as for every AppImage; a desktop installation has them |
 | FUSE | `fusermount3` or `fusermount`, used to mount the AppImage; Ubuntu desktops have it. `libfuse2` is not needed. Without FUSE (containers, some minimal systems) start it with `--appimage-extract-and-run` |
 | User | A normal user account: PolySeg refuses to run as root (see [Running as root](#running-as-root)) |
@@ -422,11 +422,12 @@ application, give it a fixed place and a desktop entry:
 mkdir -p ~/Applications ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
 mv PolySeg-X.Y.Z-x86_64.AppImage ~/Applications/PolySeg.AppImage
 
-# The icon, from inside the AppImage
-cd /tmp && ~/Applications/PolySeg.AppImage --appimage-extract 'usr/share/icons/*' > /dev/null
-cp squashfs-root/usr/share/icons/hicolor/256x256/apps/polyseg.png \
+# The icon, from inside the AppImage (unpacked into a temporary folder)
+tmp=$(mktemp -d)
+(cd "$tmp" && ~/Applications/PolySeg.AppImage --appimage-extract 'usr/share/icons/*' > /dev/null)
+cp "$tmp/squashfs-root/usr/share/icons/hicolor/256x256/apps/polyseg.png" \
   ~/.local/share/icons/hicolor/256x256/apps/
-rm -rf squashfs-root
+rm -rf "$tmp"
 
 cat > ~/.local/share/applications/polyseg.desktop <<DESKTOP
 [Desktop Entry]
@@ -434,7 +435,7 @@ Type=Application
 Name=PolySeg
 Comment=Offline polygon annotation for instance segmentation datasets
 Exec=$HOME/Applications/PolySeg.AppImage
-Icon=polyseg
+Icon=$HOME/.local/share/icons/hicolor/256x256/apps/polyseg.png
 Terminal=false
 Categories=Graphics;2DGraphics;ImageProcessing;
 StartupWMClass=PolySeg
@@ -465,8 +466,8 @@ Projects and settings are not stored in the AppImage, so they stay as they are.
 
 ```bash
 rm -f ~/Applications/PolySeg.AppImage ~/.local/bin/polyseg
-rm ~/.local/share/applications/polyseg.desktop
-rm ~/.local/share/icons/hicolor/256x256/apps/polyseg.png
+rm -f ~/.local/share/applications/polyseg.desktop
+rm -f ~/.local/share/icons/hicolor/256x256/apps/polyseg.png
 ```
 
 Your settings (recent projects, shortcuts, view and Edge Assist display options, trusted plugin
