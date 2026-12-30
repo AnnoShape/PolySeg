@@ -50,6 +50,7 @@
 #include <memory>
 
 #include "aipluginmanager.h"
+#include "batchreport.h"
 #include "classguidelinewindow.h"
 #include "classlookup.h"
 #include "datafileimport.h"
@@ -2129,12 +2130,13 @@ void MainWindow::ShowBatchProgress(int done, int total, const QString& image_pat
   batch_progress_->show();
 }
 
-void MainWindow::ShowBatchReport(const BatchDetectSummary& summary, const QString& report)
+void MainWindow::ShowBatchReport(const BatchDetectSummary& summary)
 {
   if (batch_progress_ == nullptr)
   {
     return;
   }
+  const QString report = FormatBatchReport(summary);
   if (report.isEmpty())
   {
     batch_progress_->hide();

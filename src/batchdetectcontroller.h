@@ -3,6 +3,7 @@
 
 #include <QJsonArray>
 #include <QObject>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 
@@ -14,11 +15,15 @@ struct BatchDetectSummary
 {
   int total = 0;
   int succeeded = 0;  // Result handled (with or without detections).
+  int detected = 0;   // Of the succeeded ones, those with detections (Outcome::kDetected).
   int failed = 0;
-  int skipped = 0;  // Left out by Hooks::skip while the batch ran.
+  int skipped = 0;  // Left out by Hooks::skip, before or while the batch ran.
   bool cancelled = false;
   // Non-empty: stopped before the end (not approved, invalid start, start failed, failures).
   QString stop_reason;
+  // File names of images the caller never passed to Start() because they share
+  // their label file (PS-905); filled in by the caller, not counted in `total`.
+  QStringList shared_label_images;
 };
 
 // Runs a plugin over a list of images in the background through an
@@ -47,6 +52,14 @@ class BatchDetectController : public QObject
   // BatchDetectSummary::stop_reason after a trust denial.
   static constexpr char kNotApproved[] = "Plugin not approved";
 
+  // What Hooks::handle_result did with a result.
+  enum class Outcome
+  {
+    kFailed,        // The image counts as failed.
+    kNothingFound,  // Handled, no usable detections.
+    kDetected,      // Handled, with detections.
+  };
+
   struct Hooks
   {
     // Trust gate (plugintrust.h), asked before every plugin start and request.
@@ -56,9 +69,11 @@ class BatchDetectController : public QObject
     std::function<bool(PluginServeStart* start, QString* error)> start_spec;
     // Milliseconds one image may take; read before each request.
     std::function<int()> image_timeout_ms;
-    // Handles one successful result; false marks the image failed with `error`.
-    std::function<bool(const QString& image_path, const QJsonArray& detections, QString* error)>
+    // Handles one successful result; kFailed marks the image failed with `error`.
+    std::function<Outcome(const QString& image_path, const QJsonArray& detections, QString* error)>
         handle_result;
+    // Optional: pixel size sent with the request; 0 x 0 (also when unset) means unknown.
+    std::function<QSize(const QString& image_path)> image_size;
     // Optional: true leaves the image out (e.g. approved by the user meanwhile).
     std::function<bool(const QString& image_path)> skip;
   };

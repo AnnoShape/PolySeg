@@ -24,6 +24,7 @@ set(POLYSEG_TEST_SOURCES
     imageextensions_test.cpp
     trainingdataset_test.cpp
     builtinplugins_test.cpp
+    batchreport_test.cpp
 )
 
 add_executable(PolySeg_tests ${POLYSEG_TEST_SOURCES})

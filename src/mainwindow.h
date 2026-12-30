@@ -142,7 +142,7 @@ class MainWindow : public QMainWindow
   // Non-modal batch progress with Cancel; the UI stays usable meanwhile.
   void ShowBatchProgress(int done, int total, const QString& image_path);
   // The end of the batch: its report in the progress window, or hides it.
-  void ShowBatchReport(const BatchDetectSummary& summary, const QString& report);
+  void ShowBatchReport(const BatchDetectSummary& summary);
   void RunTrainModel();
   // Asks, then stops the training that runs in the background.
   void StopTraining();

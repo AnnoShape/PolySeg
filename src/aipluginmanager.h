@@ -95,9 +95,6 @@ class AIPluginManager : public QObject
   // A running batch checks the settings before each image itself and stops;
   // the change is applied once it has finished.
   void OnPluginConfigChanged();
-  // Runs the plugin on one image and writes its .meta file. Runs nothing
-  // unless the plugin is approved (see plugintrust.h).
-  void BatchDetectOnImage(const QString& image_path);
 
   // Training. Rescans images/ and the label files, updates the split
   // assignments (ProjectConfig::PruneImageSplits(), UpdateImageSplits()) and
@@ -132,9 +129,8 @@ class AIPluginManager : public QObject
   void StatusMessage(const QString& message, int timeout = 0);
   void ClassesUpdated();
   void BatchProgress(int done, int total, const QString& image_path);
-  // Emitted from the event loop after the batch ended. `report` is the
-  // summary for the user; empty when it was cancelled or not approved.
-  void BatchFinished(const BatchDetectSummary& summary, const QString& report);
+  // Emitted from the event loop after the batch ended (texts: batchreport.h).
+  void BatchFinished(const BatchDetectSummary& summary);
   // A serve auto-detect started (true) or ended (false), for a lasting indicator.
   void AutoDetectRunning(bool running);
   // A training started (true) or ended (false), for a lasting indicator.
@@ -169,7 +165,7 @@ class AIPluginManager : public QObject
   // removed instead. False with the reason in `error` when the .meta cannot be
   // written or the stale one cannot be removed.
   bool WriteDetectionsMeta(const QString& image_path, const QJsonArray& detections, QString* error);
-  // Approve, start and timeout hooks shared by batch and serve auto-detect.
+  // Approve, start, timeout and image size hooks shared by batch and serve auto-detect.
   BatchDetectController::Hooks SessionHooks(bool serve);
   // Auto-detect through the serve session, in the background.
   void RunServeAutoDetect(const QString& image_path);
@@ -197,9 +193,7 @@ class AIPluginManager : public QObject
   std::unique_ptr<IPluginServeSession> one_shot_session_;
   BatchDetectController* batch_;
   QSet<QString> label_blocked_images_;
-  int batch_skipped_ = 0;     // Approved images left out of the running batch.
   QStringList batch_blocked_;  // Images of SetLabelBlockedImages() left out of the batch.
-  int batch_detected_ = 0;    // Images of the running batch with a .meta file.
   bool auto_detect_ = false;  // The controller runs a serve auto-detect, not a batch.
   QJsonArray auto_detect_detections_;
   QString auto_detect_image_;  // Image the running auto-detect belongs to.

@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "aipluginmanager.h"
+#include "batchreport.h"
 #include "fakeservesession.h"
 #include "plugincommand.h"
 #include "pluginrunner.h"
@@ -56,7 +57,7 @@ class FakePluginRunner : public IPluginRunner
   PluginRunResult result;
 };
 
-QJsonArray Detections(const char* output)
+QJsonArray Detections(const QByteArray& output)
 {
   return QJsonDocument::fromJson(output).object().value("detections").toArray();
 }
@@ -196,12 +197,12 @@ class AIPluginManagerRunnerTest : public ::testing::Test
     return f.readAll();
   }
 
-  // The `report` of the first BatchFinished (emitted from the event loop); "(none)" if none came.
+  // The report for the first BatchFinished (emitted from the event loop); "(none)" if none came.
   QString WaitForBatchReport()
   {
     if (!QTest::qWaitFor([this]() { return batch_finished_->count() > 0; }, 60000))
       return "(none)";
-    return batch_finished_->first().at(1).toString();
+    return FormatBatchReport(batch_finished_->first().first().value<BatchDetectSummary>());
   }
 
   // Changes the plugin configuration and trusts the result.
@@ -254,6 +255,38 @@ class AIPluginManagerRunnerTest : public ::testing::Test
     return nullptr;
   }
 
+  // Runs a batch over the one image of the project with `detections` as the plugin's answer.
+  void BatchDetect(const QJsonArray& detections)
+  {
+    batch_images_ = QStringList{"img.png"};
+    manager_.SetImageList(&batch_images_);
+    modals_.Expect({QMessageBox::Yes});
+    manager_.RunBatchDetect();
+    ASSERT_TRUE(manager_.IsBatchRunning());
+    one_shot_->EmitResult(detections);
+    ASSERT_FALSE(manager_.IsBatchRunning());
+  }
+
+  // Runs a batch over the one image with a shell script as the plugin and the real one-shot
+  // session, and waits for its end.
+  void BatchDetectWithScript(const QByteArray& script)
+  {
+    WriteFile("plugin.sh", script);
+    UpdatePlugin(
+        [](PluginConfig& plugin)
+        {
+          plugin.command = "/bin/sh";
+          plugin.script_path = "plugin.sh";
+        });
+    manager_.SetOneShotSession(nullptr);
+    batch_images_ = QStringList{"img.png"};
+    manager_.SetImageList(&batch_images_);
+    batch_finished_->clear();
+    modals_.Expect({QMessageBox::Yes});
+    manager_.RunBatchDetect();
+    ASSERT_TRUE(QTest::qWaitFor([this]() { return batch_finished_->count() > 0; }, 60000));
+  }
+
   // Runs single image detection with `output` as the plugin's answer.
   void AutoDetect(const QByteArray& output)
   {
@@ -276,6 +309,7 @@ class AIPluginManagerRunnerTest : public ::testing::Test
   QString image_path_;
   QString shown_image_;  // What the current image source reports.
   ProjectConfig config_;
+  QStringList batch_images_;
   segcore::AnnotationSet annotations_;
   PolygonCanvas canvas_{nullptr};
   AIPluginManager manager_;
@@ -327,7 +361,9 @@ TEST_F(AIPluginManagerRunnerTest, VenvInterpreterReplacesCommandProgram)
         plugin.interpreter = ".venv/bin/python";
       });
 
-  manager_.BatchDetectOnImage(image_path_);
+  AttachCanvas();
+  modals_.Expect();
+  AutoDetect(kNoDetections);
 
   ASSERT_EQ(runner_->requests.size(), 1);
   EXPECT_EQ(runner_->requests.first().program, project_ + "/.venv/bin/python");
@@ -339,7 +375,9 @@ TEST_F(AIPluginManagerRunnerTest, InterpreterPathWithSpacesIsOneProgram)
 {
   UpdatePlugin([](PluginConfig& plugin) { plugin.interpreter = "/opt/my env/bin/python"; });
 
-  manager_.BatchDetectOnImage(image_path_);
+  AttachCanvas();
+  modals_.Expect();
+  AutoDetect(kNoDetections);
 
   ASSERT_EQ(runner_->requests.size(), 1);
   EXPECT_EQ(runner_->requests.first().program, "/opt/my env/bin/python");
@@ -356,13 +394,12 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectPassesSettingsAndQuotedWords)
         plugin.settings["model"] = "models/my best.pt";
       });
 
-  manager_.BatchDetectOnImage(image_path_);
+  // Records its arguments in the working directory, which is the project
+  BatchDetectWithScript(QByteArray("printf '%s\\n' \"$@\" > args.log\necho '") + kNoDetections +
+                        "'\n");
 
-  ASSERT_EQ(runner_->requests.size(), 1);
-  EXPECT_EQ(runner_->requests.first().arguments,
-            QStringList({project_ + "/plugin.py", "--model", "models/my best.pt", "--label", "a b",
-                         image_path_}));
-  EXPECT_EQ(runner_->requests.first().working_directory, project_);
+  EXPECT_EQ(QString::fromUtf8(ReadFile("args.log")).split('\n', Qt::SkipEmptyParts),
+            QStringList({"--model", "models/my best.pt", "--label", "a b", image_path_}));
 }
 
 TEST_F(AIPluginManagerRunnerTest, AutoDetectWithUnbalancedQuoteShowsErrorAndRunsNothing)
@@ -397,10 +434,12 @@ TEST_F(AIPluginManagerRunnerTest, NullRunnerFallsBackToProcessRunner)
         plugin.script_path = "plugin.sh";
       });
   manager_.SetPluginRunner(nullptr);
+  AttachCanvas();
 
-  manager_.BatchDetectOnImage(image_path_);
+  modals_.Expect();
+  manager_.RunAutoDetect(image_path_);
 
-  EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n"));
+  EXPECT_EQ(annotations_.GetSegments().size(), 1u);
 }
 
 TEST_F(AIPluginManagerRunnerTest, UntrustedPluginIsNotRun)
@@ -414,10 +453,10 @@ TEST_F(AIPluginManagerRunnerTest, UntrustedPluginIsNotRun)
   modals_.Expect();  // the trust dialog is rejected: denied
   manager_.RunAutoDetect(image_path_);
   manager_.RunBatchDetect();
-  manager_.BatchDetectOnImage(image_path_);
 
   EXPECT_TRUE(runner_->requests.isEmpty());
-  EXPECT_EQ(modals_.titles, QStringList({"Run Plugin?", "Run Plugin?", "Run Plugin?"}));
+  EXPECT_TRUE(one_shot_->requests.isEmpty());
+  EXPECT_EQ(modals_.titles, QStringList({"Run Plugin?", "Run Plugin?"}));
   EXPECT_TRUE(annotations_.GetSegments().empty());
   EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
 }
@@ -688,9 +727,8 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectResolvesClassesLikeAutoDetect)
   config_.AddClass("car", Qt::red);
   config_.AddClass("person", Qt::blue);
   QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
-  runner_->result = Finished(MixedClassOutput());
 
-  manager_.BatchDetectOnImage(image_path_);
+  BatchDetect(Detections(MixedClassOutput()));
 
   EXPECT_EQ(classes_updated.count(), 3);
   QStringList names;
@@ -772,39 +810,32 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectFailuresKeepPreviousMeta)
 {
   const QByteArray previous = "1 0.5 0.5 0.6 0.6 0.7 0.5\n";
   WriteFile("labels/img.meta", previous);
+  UpdatePlugin([](PluginConfig& plugin) { plugin.image_timeout_s = 1; });
 
-  // Valid detections in the output: only the started/timed-out guard keeps
-  // the previous .meta.
-  PluginRunResult not_started = Finished(kOneDetection);
-  not_started.started = false;
-  not_started.error = "No such file or directory";
-  PluginRunResult timed_out = Finished(kOneDetection);
-  timed_out.timed_out = true;
+  const auto print = [](const QByteArray& output) { return "echo '" + output + "'\n"; };
   const struct
   {
     const char* name;
-    PluginRunResult result;
+    QByteArray script;
   } cases[] = {
-      {"not started", not_started},
-      {"timed out", timed_out},
-      {"non-zero exit", Finished(kOneDetection, 1)},
-      {"crash", Finished(kOneDetection, 0, QProcess::CrashExit)},
-      {"empty output", Finished("")},
-      {"malformed", Finished(R"(log {"detections": [)")},
-      {"plugin error", Finished(R"({"success": false, "error": "CUDA out of memory"})")},
-      {"plugin error without message", Finished(R"({"success": false})")},
-      {"no detections array", Finished(R"({"success": true})")},
-      {"empty result with non-zero exit", Finished(kNoDetections, 2)},
-      {"empty result after crash", Finished(kNoDetections, 0, QProcess::CrashExit)},
+      {"timed out", print(kOneDetection) + "exec sleep 30\n"},
+      {"non-zero exit", print(kOneDetection) + "exit 1\n"},
+      {"crash", print(kOneDetection) + "kill -9 $$\n"},
+      {"empty output", ""},
+      {"malformed", print(R"(log {"detections": [)")},
+      {"plugin error", print(R"({"success": false, "error": "CUDA out of memory"})")},
+      {"plugin error without message", print(R"({"success": false})")},
+      {"no detections array", print(R"({"success": true})")},
+      {"empty result with non-zero exit", print(kNoDetections) + "exit 2\n"},
+      {"empty result after crash", print(kNoDetections) + "kill -9 $$\n"},
   };
   for (const auto& c : cases)
   {
     SCOPED_TRACE(c.name);
-    runner_->result = c.result;
-    manager_.BatchDetectOnImage(image_path_);
+    BatchDetectWithScript(c.script);
     EXPECT_EQ(ReadFile("labels/img.meta"), previous);
+    EXPECT_TRUE(WaitForBatchReport().contains("Failed: 1 images"));
   }
-  EXPECT_EQ(runner_->requests.size(), static_cast<int>(std::size(cases)));
   EXPECT_TRUE(config_.GetClasses().isEmpty());
 }
 
@@ -824,8 +855,7 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultRemovesPreviousMeta)
   {
     SCOPED_TRACE(c.name);
     WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
-    runner_->result = Finished(c.output);
-    manager_.BatchDetectOnImage(image_path_);
+    BatchDetect(Detections(c.output));
     EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
   }
   EXPECT_TRUE(config_.GetClasses().isEmpty());
@@ -857,42 +887,33 @@ TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultFailsWhenMetaCannotBeRem
   EXPECT_TRUE(report.contains("Detections found: 0 images")) << report.toStdString();
 }
 
-// The empty result touches neither a missing .meta nor the approved label.
 TEST_F(AIPluginManagerRunnerTest, BatchDetectEmptyResultWithoutMetaIsFine)
 {
-  const QByteArray label = "0 0.1 0.1 0.5 0.1 0.5 0.5\n";
-  WriteFile("labels/img.txt", label);
-  runner_->result = Finished(kNoDetections);
+  BatchDetect(QJsonArray());
 
-  manager_.BatchDetectOnImage(image_path_);
-
-  EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
-  EXPECT_EQ(ReadFile("labels/img.txt"), label);
+  EXPECT_TRUE(QDir(project_ + "/labels").isEmpty());
+  EXPECT_TRUE(WaitForBatchReport().contains("Failed: 0 images"));
 }
 
 TEST_F(AIPluginManagerRunnerTest, BatchDetectResultReplacesPreviousMeta)
 {
   WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
-  runner_->result = Finished(kOneDetection);
 
-  manager_.BatchDetectOnImage(image_path_);
+  BatchDetect(Detections(kOneDetection));
 
   EXPECT_EQ(ReadFile("labels/img.meta"),
             QByteArray("0 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n"));
 }
 
-TEST_F(AIPluginManagerRunnerTest, BatchDetectWritesFlatAndPairDetectionsAfterLogLines)
+TEST_F(AIPluginManagerRunnerTest, BatchDetectWritesFlatAndPairDetections)
 {
   config_.AddClass("car", Qt::red);
   QSignalSpy classes_updated(&manager_, &AIPluginManager::ClassesUpdated);
-  runner_->result = Finished(
-      "Loading model...\n"
-      R"({"detections": [)"
-      R"({"class": "leg", "points": [0.1, 0.2, 0.5, 0.2, 0.5, 0.6, 0.7]},)"
-      R"({"class": "car", "points": [[0.1, 0.2], [0.3], [0.5, 0.2], [0.5, 0.6]]},)"
-      R"({"class": "leg", "points": []}]})");
-
-  manager_.BatchDetectOnImage(image_path_);
+  BatchDetect(
+      Detections(R"({"detections": [)"
+                 R"({"class": "leg", "points": [0.1, 0.2, 0.5, 0.2, 0.5, 0.6, 0.7]},)"
+                 R"({"class": "car", "points": [[0.1, 0.2], [0.3], [0.5, 0.2], [0.5, 0.6]]},)"
+                 R"({"class": "leg", "points": []}]})"));
 
   const QByteArray expected = QByteArray::number(ClassId("leg")) +
                               " 0.100000 0.200000 0.500000 0.200000 0.500000 0.600000\n" +

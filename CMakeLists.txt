@@ -113,6 +113,7 @@ set(POLYSEG_SOURCES
     src/pluginserveprotocol.cpp
     src/pluginservesession.cpp
     src/batchdetectcontroller.cpp
+    src/batchreport.cpp
     src/oneshotpluginsession.cpp
     src/plugintrust.cpp
     src/plugintrustdialog.cpp
@@ -179,6 +180,7 @@ set(POLYSEG_HEADERS
     src/pluginserveprotocol.h
     src/pluginservesession.h
     src/batchdetectcontroller.h
+    src/batchreport.h
     src/oneshotpluginsession.h
     src/plugintrust.h
     src/plugintrustdialog.h

@@ -32,6 +32,58 @@ constexpr char kPluginJson[] =
     R"({"success": true, "detections": [{"class": "leg", )"
     R"("points": [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]}]})";
 
+// Answers modal dialogs: clicks the button labelled `trust_answer` in the
+// trust dialog (recording its text), "Yes" in questions and OK elsewhere.
+class ModalAnswerer
+{
+ public:
+  explicit ModalAnswerer(const QString& trust_answer)
+  {
+    QObject::connect(&timer_, &QTimer::timeout, [this, trust_answer]() { Answer(trust_answer); });
+    timer_.start(10);
+  }
+
+  const QString& TrustText() const { return trust_text_; }
+  int TrustPrompts() const { return trust_prompts_; }
+  int OtherBoxes() const { return other_boxes_; }
+
+ private:
+  void Answer(const QString& trust_answer)
+  {
+    QWidget* modal = QApplication::activeModalWidget();
+    if (auto* box = qobject_cast<QMessageBox*>(modal))
+    {
+      ++other_boxes_;
+      QAbstractButton* yes = box->button(QMessageBox::Yes);
+      yes != nullptr ? yes->click() : box->done(QMessageBox::Ok);
+      return;
+    }
+    if (modal == nullptr)
+      return;
+    for (QPushButton* button : modal->findChildren<QPushButton*>())
+    {
+      if (button->text() == trust_answer)
+      {
+        ++trust_prompts_;
+        trust_text_.clear();
+        for (QLabel* label : modal->findChildren<QLabel*>())
+          trust_text_ += label->text() + "\n";
+        for (QPlainTextEdit* edit : modal->findChildren<QPlainTextEdit*>())
+        {
+          trust_text_ += edit->toPlainText();
+        }
+        button->click();
+        return;
+      }
+    }
+  }
+
+  QTimer timer_;
+  QString trust_text_;
+  int trust_prompts_ = 0;
+  int other_boxes_ = 0;
+};
+
 class AIPluginManagerTest : public ::testing::Test
 {
  protected:
@@ -118,6 +170,27 @@ class AIPluginManagerTest : public ::testing::Test
     return plugintrust::SettingsTrustStore(&settings).Get(plugintrust::ProjectKey(project_));
   }
 
+  // Runs a batch over `images` in the background (OneShotPluginSession) and waits for its end.
+  // The start question is answered with Yes, a trust dialog with `trust_answer`.
+  void RunBatch(const QStringList& images = {"img.png"}, const QString& trust_answer = "Deny")
+  {
+    batch_images_ = images;
+    manager_.SetImageList(&batch_images_);
+    ModalAnswerer answerer(trust_answer);
+    manager_.RunBatchDetect();
+    // The upper bound is never reached by a passing test
+    ASSERT_TRUE(QTest::qWaitFor([this]() { return !manager_.IsBatchRunning(); }, 60000));
+  }
+
+  // How many recorded status messages contain `text`.
+  static int CountContaining(const QSignalSpy& status, const QString& text)
+  {
+    int count = 0;
+    for (const QList<QVariant>& args : status)
+      count += args.first().toString().contains(text) ? 1 : 0;
+    return count;
+  }
+
   QStringList LabelsDirectoryEntries() const
   {
     return QDir(project_ + "/labels").entryList(QDir::Files | QDir::Hidden | QDir::System);
@@ -127,6 +200,7 @@ class AIPluginManagerTest : public ::testing::Test
   QString project_;
   QString image_path_;
   ProjectConfig config_;
+  QStringList batch_images_;
   AIPluginManager manager_;
 };
 
@@ -134,7 +208,7 @@ class AIPluginManagerTest : public ::testing::Test
 
 TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
 {
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
 
   // Same format as a saved label file: class id, then normalized
   // coordinates with 6 decimals.
@@ -145,20 +219,19 @@ TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
   EXPECT_EQ(config_.GetClasses().first().name, "leg");
 }
 
-TEST_F(AIPluginManagerTest, BatchDetectOnImageDoesNotRepeatEnvSetupNotice)
+TEST_F(AIPluginManagerTest, BatchAnnouncesIgnoredEnvSetupOnce)
 {
-  // RunBatchDetect announces an ignored env_setup once per batch; the
-  // per-image step must stay silent.
+  QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
   PluginConfig plugin = config_.GetPluginConfig();
   plugin.env_setup = "conda activate thermal";
   config_.SetPluginConfig(plugin);
-  QSignalSpy status_spy(&manager_, &AIPluginManager::StatusMessage);
+  TrustPlugin();
+  QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
 
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch({"img.png", "img2.png"});
 
-  EXPECT_EQ(status_spy.count(), 0);
-  EXPECT_EQ(ReadFile("labels/img.meta"),
-            QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
+  EXPECT_EQ(CountContaining(status, "env_setup"), 1);
+  EXPECT_EQ(LabelsDirectoryEntries(), QStringList({"img.meta", "img2.meta"}));
 }
 
 TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
@@ -170,7 +243,7 @@ TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
             "\nEOF\n");
   TrustPlugin();
 
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
 
   EXPECT_EQ(ReadFile("labels/img.meta"),
             QByteArray("0 1.000000 0.200000 0.500000 0.250000 0.500000 0.500000\n"));
@@ -187,7 +260,7 @@ TEST_F(AIPluginManagerTest, BatchDetectDropsDetectionOutsideImage)
             "\nEOF\n");
   TrustPlugin();
 
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
 
   EXPECT_EQ(ReadFile("labels/img.meta"),
             QByteArray("0 0.100000 0.200000 0.300000 0.400000 0.500000 0.600000\n"));
@@ -202,21 +275,10 @@ TEST_F(AIPluginManagerTest, BatchDetectWithOnlyInvalidDetectionsWritesNothing)
             "\nEOF\n");
   TrustPlugin();
 
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
 
   EXPECT_FALSE(QFile::exists(project_ + "/labels/img.meta"));
   EXPECT_TRUE(config_.GetClasses().isEmpty());
-}
-
-TEST_F(AIPluginManagerTest, BatchDetectWithUnbalancedQuoteRunsNothing)
-{
-  PluginConfig plugin = config_.GetPluginConfig();
-  plugin.detect_args = "\"{image}";
-  config_.SetPluginConfig(plugin);
-
-  manager_.BatchDetectOnImage(image_path_);
-
-  EXPECT_TRUE(LabelsDirectoryEntries().isEmpty());
 }
 
 TEST_F(AIPluginManagerTest, BatchDetectKeepsPreviousMetaWhenImageCannotBeLoaded)
@@ -225,7 +287,7 @@ TEST_F(AIPluginManagerTest, BatchDetectKeepsPreviousMetaWhenImageCannotBeLoaded)
   WriteFile("labels/img.meta", "1 0.5 0.5 0.6 0.6 0.7 0.5\n");
   WriteFile("images/img.png", "not an image");
 
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
 
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
 }
@@ -236,12 +298,11 @@ TEST_F(AIPluginManagerTest, BatchDetectWriteFailureKeepsPreviousMetaAndReportsIt
   if (!MakeLabelsDirectoryReadOnly()) GTEST_SKIP() << "directory permissions not enforced";
 
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
   RestoreLabelsDirectory();
 
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
-  ASSERT_EQ(status.count(), 1);
-  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+  EXPECT_EQ(CountContaining(status, "img.meta"), 1);
 }
 
 // An empty result must not leave a stale .meta it could not remove behind silently.
@@ -254,12 +315,11 @@ TEST_F(AIPluginManagerTest, BatchDetectEmptyResultReportsMetaRemovalFailure)
     GTEST_SKIP() << "directory permissions not enforced";
 
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
   RestoreLabelsDirectory();
 
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("1 0.5 0.5 0.6 0.6 0.7 0.5\n"));
-  ASSERT_EQ(status.count(), 1);
-  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+  EXPECT_EQ(CountContaining(status, "img.meta"), 1);
 }
 
 // Runs as root too: QSaveFile cannot replace a directory with the .meta file.
@@ -268,11 +328,10 @@ TEST_F(AIPluginManagerTest, BatchDetectMetaOverDirectoryReportsIt)
   ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
 
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
-  manager_.BatchDetectOnImage(image_path_);
+  RunBatch();
 
   EXPECT_TRUE(QFileInfo(project_ + "/labels/img.meta").isDir());
-  ASSERT_EQ(status.count(), 1);
-  EXPECT_TRUE(status.first().first().toString().contains("img.meta"));
+  EXPECT_EQ(CountContaining(status, "img.meta"), 1);
 }
 
 TEST_F(AIPluginManagerTest, WriteDataYamlListsClasses)
@@ -363,9 +422,8 @@ TEST_F(AIPluginManagerTest, BlockedImageMetaFilesAreNotTouched)
   EXPECT_FALSE(manager_.PromoteMetaToApproved(image_path_));
   EXPECT_FALSE(manager_.SaveToMetaFile(image_path_));
   manager_.DeleteMetaFile(image_path_);
-  manager_.BatchDetectOnImage(image_path_);
 
-  EXPECT_EQ(status.count(), 4);
+  EXPECT_EQ(status.count(), 3);
   EXPECT_TRUE(status.first().first().toString().contains("img.png shares its label file"));
   EXPECT_EQ(ReadFile("labels/img.txt"), QByteArray("old\n"));
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
@@ -577,56 +635,6 @@ TEST_F(AIPluginManagerTest, AutoDetectWithOnlyInvalidDetectionsCreatesNoClass)
   EXPECT_EQ(classes_updated.count(), 0);
 }
 
-// Answers modal dialogs: clicks the button labelled `trust_answer` in the
-// trust dialog (recording its text), "Yes" in questions and OK elsewhere.
-class ModalAnswerer
-{
- public:
-  explicit ModalAnswerer(const QString& trust_answer)
-  {
-    QObject::connect(&timer_, &QTimer::timeout, [this, trust_answer]() { Answer(trust_answer); });
-    timer_.start(10);
-  }
-
-  const QString& TrustText() const { return trust_text_; }
-  int TrustPrompts() const { return trust_prompts_; }
-  int OtherBoxes() const { return other_boxes_; }
-
- private:
-  void Answer(const QString& trust_answer)
-  {
-    QWidget* modal = QApplication::activeModalWidget();
-    if (auto* box = qobject_cast<QMessageBox*>(modal))
-    {
-      ++other_boxes_;
-      QAbstractButton* yes = box->button(QMessageBox::Yes);
-      yes != nullptr ? yes->click() : box->done(QMessageBox::Ok);
-      return;
-    }
-    if (modal == nullptr) return;
-    for (QPushButton* button : modal->findChildren<QPushButton*>())
-    {
-      if (button->text() == trust_answer)
-      {
-        ++trust_prompts_;
-        trust_text_.clear();
-        for (QLabel* label : modal->findChildren<QLabel*>()) trust_text_ += label->text() + "\n";
-        for (QPlainTextEdit* edit : modal->findChildren<QPlainTextEdit*>())
-        {
-          trust_text_ += edit->toPlainText();
-        }
-        button->click();
-        return;
-      }
-    }
-  }
-
-  QTimer timer_;
-  QString trust_text_;
-  int trust_prompts_ = 0;
-  int other_boxes_ = 0;
-};
-
 TEST_F(AIPluginManagerTest, AutoDetectDeniedPluginRunsNothing)
 {
   ForgetTrust();
@@ -643,17 +651,6 @@ TEST_F(AIPluginManagerTest, AutoDetectDeniedPluginRunsNothing)
   EXPECT_TRUE(StoredTrust().isEmpty());
   ASSERT_EQ(status.count(), 1);
   EXPECT_EQ(status.first().first().toString(), "Plugin not approved; nothing was run");
-}
-
-TEST_F(AIPluginManagerTest, BatchDetectOnImageRunsNothingWhenDenied)
-{
-  ForgetTrust();
-  ModalAnswerer answerer("Deny");
-
-  manager_.BatchDetectOnImage(image_path_);
-
-  EXPECT_EQ(answerer.TrustPrompts(), 1);
-  EXPECT_TRUE(LabelsDirectoryEntries().isEmpty());
 }
 
 TEST_F(AIPluginManagerTest, BatchStopsWhenPluginChangesAndIsDenied)
