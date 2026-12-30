@@ -86,7 +86,7 @@ struct CropConfig
 struct RawDataConfig
 {
   // Lower-case, without a dot; empty = raw files are not listed.
-  QStringList extensions{"txt"};
+  QStringList extensions{"txt", "tif", "tiff"};
   // Grey levels: from the 1st to the 99th percentile of each file, or range_min (black) to
   // range_max (white) for all files.
   bool auto_range = true;

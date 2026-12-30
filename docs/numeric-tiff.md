@@ -5,9 +5,10 @@ temperature, raw sensor counts or microscopy intensities. PolySeg renders them f
 the numbers of the file for everything else: the value under the cursor, polygon statistics,
 isolines, edges and snapping.
 
-To use them, add `tif, tiff` to **Project Settings > Import/Export > Raw Data Files > Extensions**
-(for example `txt, tif, tiff`) and put the files into `images/` with **File > Import Images** or by
-hand. No PNG copy is added to `images/`.
+Put the files into `images/` with **File > Import Images** or by hand. No PNG copy is added to
+`images/`. They are listed by default. If a project changed its raw data settings before PolySeg
+supported TIFF, add `tif, tiff` to **Project Settings > Import/Export > Raw Data Files >
+Extensions**.
 
 ## Supported Files
 

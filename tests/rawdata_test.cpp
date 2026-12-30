@@ -245,11 +245,13 @@ TEST_F(RawDataTest, ListsNumericTiffFiles)
   WriteImage("b.png");
   Write("images/b.tif", numeric);
 
-  // TIFF is in neither list: the files stay unlisted, as in older versions
+  // TIFF is in neither list
+  RawDataConfig txt_only;
+  txt_only.extensions = QStringList{"txt"};
+  config_.SetRawDataConfig(txt_only);
   EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"b.png"}));
 
-  // Raw data extension: measurements only; b.tif belongs to b.png like a data file does
-  raw_.extensions = QStringList{"txt", "tif", "tiff"};
+  // Default raw data extensions: measurements only; b.tif belongs to b.png like a data file does
   config_.SetRawDataConfig(raw_);
   EXPECT_EQ(rawdata::ListImages(Project(), config_),
             (QStringList{"N2.TIFF", "b.png", "n.tif", "wide.tif"}));
@@ -260,12 +262,12 @@ TEST_F(RawDataTest, ListsNumericTiffFiles)
             (QStringList{"N2.TIFF", "b.png", "grey8.tif", "n.tif", "wide.tif"}));
 
   // Image extension only: every TIFF file, as before
-  config_.SetRawDataConfig(RawDataConfig());
+  config_.SetRawDataConfig(txt_only);
   EXPECT_EQ(rawdata::ListImages(Project(), config_),
             (QStringList{"b.png", "b.tif", "grey8.tif", "n.tif", "wide.tif"}));
 
   EXPECT_TRUE(rawdata::IsRawFile(ImagePath("n.tif"), raw_));
-  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("n.tif"), RawDataConfig()));
+  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("n.tif"), txt_only));
   EXPECT_FALSE(rawdata::IsRawFile(ImagePath("grey8.tif"), raw_));
   EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("n.tif"), raw_).isEmpty());
   EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("grey8.tif"), raw_).isEmpty());
