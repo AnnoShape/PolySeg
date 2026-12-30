@@ -486,6 +486,7 @@ if(Python3_Interpreter_FOUND)
         COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/check_markdown_links.py
             ${CMAKE_SOURCE_DIR}
             README.md DEVELOPMENT.md THIRD-PARTY-LICENSES.md plugins/README.md
+            tools/screenshots/README.md
     )
     # The checker must report the one dead link in the fixture.
     add_test(NAME markdown_links_detect_dead
