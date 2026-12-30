@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates docs/screenshots/*.png from synthetic data (see README.md here).
+# Regenerates docs/screenshots/*.png from the cow thermogram in data/ (see README.md here).
 #   tools/screenshots/make_screenshots.sh <build dir configured with -DPOLYSEG_BUILD_SCREENSHOTS=ON>
 # Needs python3 with numpy and Pillow.
 set -euo pipefail
@@ -15,7 +15,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 cmake --build "$build_dir" --target PolySeg_screenshots
-python3 "$source_dir/tools/screenshots/make_thermogram.py" "$work/data"
+python3 "$source_dir/tools/screenshots/thermogram_from_image.py" "$work/data"
 QT_QPA_PLATFORM=offscreen "$build_dir/PolySeg_screenshots" "$work/data" "$work/shots"
 
 # 256-colour PNGs: a quarter of the size, no visible difference for these images.
