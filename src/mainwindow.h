@@ -349,6 +349,7 @@ class MainWindow : public QMainWindow
   // last wrote them; a write first checks that they are unchanged.
   FileStamp label_stamp_;
   FileStamp project_file_stamp_;
+  bool closed_ = false;  // by closeEvent(); a closed window is not shown again
   // Reload from Disk was chosen; saves are refused until the image is reloaded. A refused
   // save does not set label_edits_unsaved_ (the editor's polygons are in a backup).
   bool label_reload_pending_ = false;

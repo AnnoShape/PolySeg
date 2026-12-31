@@ -1895,7 +1895,7 @@ void MainWindow::CreateNewProject()
 
 void MainWindow::OpenProject()
 {
-  const auto home = qgetenv("HOME");
+  const QString home = QDir::homePath();  // HOME is not set on Windows
   const QString project_dir = QFileDialog::getExistingDirectory(this, "Open PolySeg Project", home);
   if (!project_dir.isEmpty())
   {
@@ -1905,7 +1905,7 @@ void MainWindow::OpenProject()
 
 void MainWindow::OpenProjectFile()
 {
-  const auto home = qgetenv("HOME");
+  const QString home = QDir::homePath();  // HOME is not set on Windows
   const QString project_file = QFileDialog::getOpenFileName(
       this, "Open PolySeg Project File", home, "PolySeg Projects (*.polyseg);;All Files (*)");
   if (!project_file.isEmpty())
@@ -2396,12 +2396,11 @@ void MainWindow::RunAutoDetect()
 
 void MainWindow::RunTrainModel()
 {
-  // The split files list the labeled images on disk: save the current
-  // annotations first so that this image is included.
-  if (!AutoSaveCurrentImage())
+  // The split files list the labeled images on disk. Edits are saved as they are made, so
+  // only a failed save is retried here: saving always would turn AI detections that are
+  // shown for review (.meta) into an approved label.
+  if (!ConfirmCurrentImageSaved())
   {
-    QMessageBox::critical(this, "Training Not Started",
-                          "The current annotations could not be saved.\n\n" + last_save_error_);
     return;
   }
   ai_plugin_manager_->RunTrainModel();
@@ -2420,12 +2419,10 @@ void MainWindow::StopTraining()
 
 void MainWindow::RunBatchDetect()
 {
-  // The batch skips approved images; save the current annotations first so
-  // that an image approved by them is skipped too.
-  if (!AutoSaveCurrentImage())
+  // As in RunTrainModel(): only a failed save is retried, detections under review are not
+  // approved by starting a batch.
+  if (!ConfirmCurrentImageSaved())
   {
-    QMessageBox::critical(this, "Batch Detection Not Started",
-                          "The current annotations could not be saved.\n\n" + last_save_error_);
     return;
   }
   ai_plugin_manager_->RunBatchDetect();
@@ -2665,6 +2662,7 @@ void MainWindow::NextUnreviewedImage()
     else if (has_meta)
     {
       ai_plugin_manager_->LoadFromMetaFile(image_path);
+      UpdateStatusBar();  // the polygon count
       statusBar()->showMessage(
           QString("Reviewing AI detections - Edit and Approve/Reject (Image %1/%2)")
               .arg(idx + 1)
@@ -3025,6 +3023,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     batch_progress_->hide();
   }
   FlushTemperatureStatsCsv();
+  closed_ = true;
   QMainWindow::closeEvent(event);
 }
 
@@ -3759,10 +3758,15 @@ bool MainWindow::LoadProjectFile(const QString& project_file, QString* error)
   {
     // Loaded at startup without asking: no dialog before the window is shown.
     spdlog::warn("{}", missing.toStdString());
-    statusBar()->showMessage(
-        "Files this project refers to are missing (model or plugin script); "
-        "see Edit > Project Settings > AI / Model.",
-        kSaveErrorTimeoutMs);
+    // After the window is shown: a message set before is drawn over the status labels.
+    QTimer::singleShot(0, this,
+                       [this]()
+                       {
+                         statusBar()->showMessage(
+                             "Files this project refers to are missing (model or plugin script); "
+                             "see File > Project Settings > AI / Model.",
+                             kSaveErrorTimeoutMs);
+                       });
   }
   return true;
 }
@@ -3807,7 +3811,9 @@ MainWindow* MainWindow::FindProjectWindow(const QString& project_file)
   for (QWidget* widget : QApplication::topLevelWidgets())
   {
     auto* window = qobject_cast<MainWindow*>(widget);
-    if (window == nullptr || window->project_file_path_.isEmpty())
+    // A closed window stays in memory with the lists and counts of that time: the project is
+    // read again in a new window.
+    if (window == nullptr || window->project_file_path_.isEmpty() || window->closed_)
     {
       continue;
     }

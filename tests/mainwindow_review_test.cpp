@@ -88,6 +88,12 @@ class MainWindowRejectTest : public ::testing::Test
   // Runs Reject; every message box is recorded and the confirmation answered with `answer`.
   void Reject(QMessageBox::StandardButton answer)
   {
+    Answering(answer, [this]() { window_->RejectCurrentAnnotations(); });
+  }
+
+  template <typename Action>
+  void Answering(QMessageBox::StandardButton answer, Action action)
+  {
     QTimer driver;
     driver.setInterval(10);
     QObject::connect(&driver, &QTimer::timeout,
@@ -103,7 +109,7 @@ class MainWindowRejectTest : public ::testing::Test
                          box->done(QMessageBox::Ok);
                      });
     driver.start();
-    window_->RejectCurrentAnnotations();
+    action();
     driver.stop();
   }
 
@@ -145,6 +151,27 @@ TEST_F(MainWindowRejectTest, RejectWithoutMetaOrPolygonsDoesNothing)
 
   EXPECT_TRUE(boxes_.empty());
   EXPECT_FALSE(QFile::exists(LabelPath()));
+}
+
+// Regression: starting a training or a batch saved the detections under review as an approved
+// label and deleted the .meta.
+TEST_F(MainWindowRejectTest, TrainAndBatchDoNotApproveDetectionsUnderReview)
+{
+  ASSERT_TRUE(WriteFile(MetaPath(), kLabel));
+  OpenWindow();
+  window_->NextUnreviewedImage();
+  ASSERT_EQ(canvas_->GetAnnotationCount(), 1);
+
+  for (const char* slot : {"RunTrainModel", "RunBatchDetect"})
+  {
+    bool invoked = false;
+    Answering(QMessageBox::Cancel,
+              [&]() { invoked = QMetaObject::invokeMethod(window_.get(), slot); });
+    EXPECT_TRUE(invoked) << slot;
+    EXPECT_FALSE(QFile::exists(LabelPath())) << slot;
+    EXPECT_EQ(ReadFile(MetaPath()), kLabel) << slot;
+    EXPECT_EQ(canvas_->GetAnnotationCount(), 1) << slot;
+  }
 }
 
 TEST_F(MainWindowRejectTest, DeclinedRejectOnReviewedImageKeepsDetections)
