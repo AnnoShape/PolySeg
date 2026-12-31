@@ -869,6 +869,19 @@ TEST_F(MainWindowNavigationTest, AddImagesNamesFilesThatAreNotListed)
   EXPECT_TRUE(boxes[0].contains("broken.tif")) << boxes[0].toStdString();
 }
 
+// The first polygon of an image changes the count in the title without a rescan.
+TEST_F(MainWindowNavigationTest, TitleCountsLabeledImagesAfterAutoSave)
+{
+  ASSERT_TRUE(window_->windowTitle().contains("[1 labeled / "))
+      << window_->windowTitle().toStdString();
+  window_->NavigateToImage(2);
+  ASSERT_EQ(Current(), "c.png");
+  AddTriangle(2);
+  canvas_->FinishCurrentPolygon();
+  EXPECT_TRUE(window_->windowTitle().contains("[2 labeled / "))
+      << window_->windowTitle().toStdString();
+}
+
 // Images that differ only in extension or case would share labels/<stem>.txt: Add
 // Images refuses them and says why, also within one batch.
 TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)

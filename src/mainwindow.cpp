@@ -1119,6 +1119,7 @@ void MainWindow::ImportLabelDataset(const ImportedDataset& dataset)
   }
 
   image_list_model_->RefreshAll();
+  UpdateLabeledCount();
   if (current_image_index_ >= 0)
     LoadImageAtIndex(current_image_index_);  // its labels as they are on disk now
   const auto& classes = project_config_.GetClasses();
@@ -1290,7 +1291,12 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
                              kSaveErrorTimeoutMs);
   }
   const bool label_written = labels.WriteLabelText(current_image_path_, text, kind, &error);
+  const int row = image_list_model_->RowOf(current_image_path_);
+  const auto old_state =
+      row >= 0 ? std::optional<ImageState>(image_list_model_->StateAt(row)) : std::nullopt;
   image_list_model_->RefreshImage(current_image_path_);
+  if (old_state.has_value() && image_list_model_->StateAt(row) != *old_state)
+    UpdateLabeledCount();
   if (label_written)
   {
     label_stamp_ = FileStamp::Capture(labels.LabelPath(current_image_path_));
@@ -1682,6 +1688,13 @@ void MainWindow::OnImageShown()
     return;
   QSettings settings("PolySeg", "PolySeg");
   imageresume::Store(settings, project_file_path_, image_list_[current_image_index_]);
+}
+
+void MainWindow::UpdateLabeledCount()
+{
+  project_config_.UpdateStatistics(image_list_.size(), Labels().CountLabeled(image_list_),
+                                   project_config_.GetTotalPolygons());
+  UpdateWindowTitle();
 }
 
 void MainWindow::UpdateWindowTitle()

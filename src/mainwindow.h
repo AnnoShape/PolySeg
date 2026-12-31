@@ -247,6 +247,8 @@ class MainWindow : public QMainWindow
   // Runs the UpdateTemperatureStatsCsv left pending by the last auto-save
   void FlushTemperatureStatsCsv();
   void UpdateWindowTitle();
+  // Counts the labeled images again and shows the number in the window title.
+  void UpdateLabeledCount();
   void ScanProjectImages();
   // `index`, or the next index in direction `step` (cyclic) whose image can be read, so that
   // navigation never stops at a broken file; `index` itself when there is none.
