@@ -855,6 +855,20 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesRefusesSharedLabelFileNames)
   EXPECT_TRUE(window_->ImageList().contains("metadata_u_2x2.png"));
 }
 
+// A TIFF that is not numeric is listed only with tif in the image extensions: say so.
+TEST_F(MainWindowNavigationTest, AddImagesNamesFilesThatAreNotListed)
+{
+  const QString source = root_.path() + "/broken.tif";
+  QFile file(source);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write("not a TIFF");
+  file.close();
+  const QStringList boxes = RecordMessageBoxes([&]() { window_->AddImageFiles({source}); });
+  ASSERT_EQ(boxes.size(), 1);
+  EXPECT_TRUE(boxes[0].contains("not shown in the image list:")) << boxes[0].toStdString();
+  EXPECT_TRUE(boxes[0].contains("broken.tif")) << boxes[0].toStdString();
+}
+
 // Images that differ only in extension or case would share labels/<stem>.txt: Add
 // Images refuses them and says why, also within one batch.
 TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)

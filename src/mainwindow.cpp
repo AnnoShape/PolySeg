@@ -676,6 +676,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
 
   int copied = 0;
   int skipped = 0;
+  QStringList added;
   QStringList failed;
   // Images that would share a label file with another project image
   QStringList stem_conflicts;
@@ -788,6 +789,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
       }
 
       copied++;
+      added.append(prefixed_filename);
       project_images.append(prefixed_filename);
     }
     else
@@ -816,6 +818,22 @@ void MainWindow::AddImageFiles(const QStringList& files)
                    "\nSkipped, the label file name is already used by another image "
                    "(same name, other extension or case):\n%1\n")
                    .arg(stem_conflicts.join("\n"));
+  }
+  // For example an 8-bit TIFF while tif is only a raw data extension
+  QStringList unlisted;
+  for (const QString& name : added)
+  {
+    if (!image_list_.contains(name))
+      unlisted.append(name);
+  }
+  if (!unlisted.isEmpty())
+  {
+    message += QString(
+                   "\nCopied to images/, but not shown in the image list:\n%1\n"
+                   "8-bit, palette and RGB(A) TIFF files are shown when tif, tiff is added to "
+                   "Project Settings > Import/Export > Supported Image Extensions. A file that is "
+                   "not an image cannot be shown.\n")
+                   .arg(unlisted.join("\n"));
   }
   if (!failed.isEmpty())
   {
