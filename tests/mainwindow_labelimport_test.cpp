@@ -1,4 +1,4 @@
-// File > Import Labels (PS-019): class mapping dialog, new classes in the project file, label
+// File > Import Labels: class mapping dialog, new classes in the project file, label
 // files, and the open image showing the imported polygons.
 // main() lives in mainwindow_test.cpp (QSettings redirection).
 

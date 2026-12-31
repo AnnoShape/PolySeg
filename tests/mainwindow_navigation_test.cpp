@@ -1,4 +1,4 @@
-// MainWindow image navigation smoke test (PS-027): a temporary project is
+// MainWindow image navigation smoke test: a temporary project is
 // opened offscreen and browsed with the navigation keys, which go through the
 // application-wide key filter. Also checks that switching images saves an
 // edited image exactly once and leaves unedited label files alone.
@@ -199,7 +199,7 @@ class MainWindowNavigationTest : public ::testing::Test
     return qGray(canvas_->GetPixmap().toImage().pixel(pos));
   }
 
-  // labels/b.txt with one valid polygon and one YOLO box line (PS-904).
+  // labels/b.txt with one valid polygon and one YOLO box line.
   void WriteUnreadableLabelB()
   {
     QFile label(LabelPath("b"));
@@ -313,7 +313,7 @@ TEST_F(MainWindowNavigationTest, SwitchingSavesPolygonInProgressOnce)
   EXPECT_EQ(ReadFile(LabelPath("a")), kLabelA);
 }
 
-// PS-904: a label line the editor cannot load (here a YOLO box line) must not
+// A label line the editor cannot load (here a YOLO box line) must not
 // vanish silently. Opening and leaving the image writes nothing; the first edit
 // keeps the original file as labels/<name>.txt.bak before rewriting it.
 TEST_F(MainWindowNavigationTest, UnreadableLabelLinesAreBackedUpBeforeRewrite)
@@ -458,7 +458,7 @@ TEST_F(MainWindowNavigationTest, RescanWithNoImageShownKeepsNoIndex)
   EXPECT_EQ(Current(), "y.png");
 }
 
-// The scan uses the project's extension list and ignores case (PS-500); changing the list in
+// The scan uses the project's extension list and ignores case; changing the list in
 // the settings rescans the images.
 TEST_F(MainWindowNavigationTest, ScanUsesProjectImageExtensions)
 {
@@ -482,7 +482,7 @@ TEST_F(MainWindowNavigationTest, ScanUsesProjectImageExtensions)
 }
 
 // The shown image is no longer listed after an extension change: the first image of the new
-// list is shown, so navigation and the status bar have a valid index (PS-500 review).
+// list is shown, so navigation and the status bar have a valid index.
 TEST_F(MainWindowNavigationTest, ExtensionChangeShowsFirstImageOfNewList)
 {
   for (const char* name : {"e.bmp", "d.bmp"})
@@ -689,7 +689,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesPerFileCancelStops)
   EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal"));
 }
 
-// Replace rewrites the image that is shown: it is reloaded in place, not left stale (PS-100).
+// Replace rewrites the image that is shown: it is reloaded in place, not left stale.
 TEST_F(MainWindowNavigationTest, ImportDataFilesReloadsTheShownImage)
 {
   const QString t1 = WriteImportFile("t1.txt", "2 2\n30 30\n30 30\n");
@@ -713,7 +713,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesReloadsTheShownImage)
   EXPECT_EQ(Current(), "metadata_t3_2x2.png");
 }
 
-// Same file name in different folders: the Add Images folder prefix keeps them apart (PS-100).
+// Same file name in different folders: the Add Images folder prefix keeps them apart.
 TEST_F(MainWindowNavigationTest, ImportDataFilesUsesTheFolderPrefix)
 {
   const QString a = WriteImportFile("cam1/frame.txt", "2 2\n30 31\n32 33\n");
@@ -727,7 +727,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesUsesTheFolderPrefix)
   EXPECT_EQ(ReadFile(dir_ + "/thermal/cam2_frame.txt"), ReadFile(b));
 }
 
-// An image already in the project without its temperature copy gets the copy (PS-100).
+// An image already in the project without its temperature copy gets the copy.
 TEST_F(MainWindowNavigationTest, ImportDataFilesAddsTheMissingCopyOfASkippedImage)
 {
   const QString t1 = WriteImportFile("t1.txt", "2 2\n30 31\n32 33\n");
@@ -740,7 +740,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesAddsTheMissingCopyOfASkippedImag
   EXPECT_EQ(ReadFile(dir_ + "/thermal/t1.txt"), ReadFile(t1));
 }
 
-// PS-100: with the default import path config (no base path) Add Images and Import Data as
+// With the default import path config (no base path) Add Images and Import Data as
 // Image keep the plain names, and images added under the old names (Add Images: the whole
 // folder path as prefix; Import Data: no prefix) are not added a second time.
 TEST_F(MainWindowNavigationTest, DefaultImportPathsKeepPlainAndLegacyNames)
@@ -754,7 +754,7 @@ TEST_F(MainWindowNavigationTest, DefaultImportPathsKeepPlainAndLegacyNames)
   AddImages({x});
   EXPECT_TRUE(window_->ImageList().contains("x.png"));
 
-  // An image added before PS-100 with the folder path prefix is already in the project
+  // An image added by an old version with the folder path prefix is already in the project
   const QString y = ImportImage("y.png");
   ASSERT_FALSE(y.isEmpty());
   const QString legacy_y = ImportPathConfig().FolderPathPrefix(y) + "y.png";
@@ -770,7 +770,7 @@ TEST_F(MainWindowNavigationTest, DefaultImportPathsKeepPlainAndLegacyNames)
   EXPECT_EQ(ReadFile(dir_ + "/thermal/t.txt"), ReadFile(t));
 }
 
-// PS-100: a data file imported before the folder prefix (plain image name) is skipped on a new
+// A data file imported before the folder prefix (plain image name) is skipped on a new
 // import with a base path, and its missing temperature copy is added under the old name.
 TEST_F(MainWindowNavigationTest, ImportDataFilesKeepsALegacyImage)
 {
@@ -790,7 +790,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesKeepsALegacyImage)
   EXPECT_FALSE(QFileInfo::exists(dir_ + "/thermal/cam1_t.txt"));
 }
 
-// PS-100: without a base path two different files with the same name from two folders are both
+// Without a base path two different files with the same name from two folders are both
 // added (the second with the whole folder path prefix); adding the same file again is skipped.
 TEST_F(MainWindowNavigationTest, DefaultImportPathsAddSameNamedFilesFromTwoFolders)
 {
@@ -833,8 +833,8 @@ TEST_F(MainWindowNavigationTest, DefaultImportPathsAddSameNamedFilesFromTwoFolde
   EXPECT_TRUE(again.contains("Skipped: 2")) << again.toStdString();
 }
 
-// Import Data as Image refuses a rendered image whose label file another image already uses
-// (PS-905), here an Add Images JPG of the same name.
+// Import Data as Image refuses a rendered image whose label file another image already uses,
+// here an Add Images JPG of the same name.
 TEST_F(MainWindowNavigationTest, ImportDataFilesRefusesSharedLabelFileNames)
 {
   QImage jpg(2, 2, QImage::Format_RGB32);
@@ -854,7 +854,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesRefusesSharedLabelFileNames)
   EXPECT_TRUE(window_->ImageList().contains("metadata_u_2x2.png"));
 }
 
-// Images that differ only in extension or case would share labels/<stem>.txt (PS-905): Add
+// Images that differ only in extension or case would share labels/<stem>.txt: Add
 // Images refuses them and says why, also within one batch.
 TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)
 {
@@ -876,7 +876,7 @@ TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)
 }
 
 // A project that already holds such images warns on open, once per change, shows the image
-// read-only and never writes the shared label file (PS-905).
+// read-only and never writes the shared label file.
 TEST_F(MainWindowNavigationTest, ExistingSharedLabelFileWarnsAndBlocksSave)
 {
   QImage image(20, 10, QImage::Format_RGB32);

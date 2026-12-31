@@ -9,7 +9,7 @@
 #include "projectconfig.h"
 
 // The example plugins the wizard sets up (SMP, Detectron2): the arguments and settings
-// documented in README "Available Plugins", and the files copied into the project.
+// documented in docs/example-plugins.md, and the files copied into the project.
 //
 // The scripts and their requirements are compiled into the application as Qt resources
 // (resources/resources.qrc refers to examples/plugins/), because an installed application has

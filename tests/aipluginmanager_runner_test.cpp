@@ -1010,7 +1010,7 @@ TEST_F(AIPluginManagerRunnerTest, RunBatchDetectEmptyResultRemovesMetaAndErrorKe
   EXPECT_TRUE(report.contains("Failed: 1 images")) << report.toStdString();
 }
 
-// PS-905: images that share a label file are left out of the batch and listed in the report
+// Images that share a label file are left out of the batch and listed in the report
 TEST_F(AIPluginManagerRunnerTest, RunBatchDetectSkipsAndReportsSharedLabelFiles)
 {
   const QStringList images{"img.png", "x.jpg", "x.png"};
@@ -1551,7 +1551,7 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelCancelledStartsNothing)
   EXPECT_FALSE(QFile::exists(project_ + "/tmp"));
 }
 
-// PS-944: Train rescans the project: the split files list the labeled images on disk only and
+// Train rescans the project: the split files list the labeled images on disk only and
 // the assignment of a deleted image is dropped.
 TEST_F(AIPluginManagerRunnerTest, RunTrainModelListsExistingLabeledImagesOnly)
 {
@@ -1570,7 +1570,7 @@ TEST_F(AIPluginManagerRunnerTest, RunTrainModelListsExistingLabeledImagesOnly)
   EXPECT_EQ(config_.GetImageFiles(), QStringList{"img.png"});
 }
 
-// PS-944: with splits disabled, every labeled image goes to train.txt and val/test are empty;
+// With splits disabled, every labeled image goes to train.txt and val/test are empty;
 // data.yaml validates on train.txt and has no test entry.
 TEST_F(AIPluginManagerRunnerTest, RunTrainModelWithoutSplitsWritesAllToTrain)
 {

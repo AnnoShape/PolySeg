@@ -10,7 +10,7 @@
 # value without a justification in the merge request description.
 #
 # Baseline: CI pipeline 3260298071 (2026-12-29, lcov), after all
-# first-party libraries were instrumented (PS-947):
+# first-party libraries were instrumented:
 #   total                 80.63% (10186 of 12633 lines)
 #   libs/segcore/         94.13% (673 of 715 lines)
 #   libs/edgefit/         96.80% (998 of 1031 lines)

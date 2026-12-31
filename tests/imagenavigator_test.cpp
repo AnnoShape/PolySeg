@@ -98,7 +98,7 @@ TEST(ImageNavigatorTest, OnlyCurrentUnlabeledHasNoTarget)
   EXPECT_EQ(ImageNavigator(kImages, -1).NextUnlabeled(labeled), 1);
 }
 
-// Go to Image (PS-906)
+// Go to Image
 
 TEST(ImageNavigatorFindTest, OneBasedNumber)
 {

@@ -356,7 +356,7 @@ def train(data_yaml, output_dir,
 
 
 def serve(config_file, model_weights, confidence, num_classes):
-    """Serve mode, PolySeg protocol v1 (README "Serve mode").
+    """Serve mode, PolySeg protocol v1 (docs/plugins.md, "Serve Mode").
 
     Loads the model once, then answers JSON-line requests on stdin with
     JSON lines on stdout. Logs go to stderr. Exits on "shutdown" or EOF.

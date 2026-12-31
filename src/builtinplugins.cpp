@@ -29,10 +29,10 @@ namespace
 const char kNumClassesKey[] = "num_classes";
 const char kZooNumClasses[] = "auto";
 
-// Folder of the plugin files inside the project (README "Available Plugins").
+// Folder of the plugin files inside the project (docs/example-plugins.md).
 const char kProjectPluginDir[] = "plugin";
 
-// Detectron2 is built from source against the installed torch (README: --no-build-isolation),
+// Detectron2 is built from source against the installed torch (--no-build-isolation),
 // so torch must be there before pip reads the requirements.
 const QList<Spec>& Specs()
 {
@@ -55,7 +55,7 @@ const QList<Spec>& Specs()
   return specs;
 }
 
-// The argument templates of README "Available Plugins"; tests/plugins/example_plugin_args.json
+// The argument templates of docs/example-plugins.md; tests/plugins/example_plugin_args.json
 // lists the options the scripts accept.
 const char kSmpDetectArgs[] =
     "detect --image {image} --architecture {architecture} --encoder {encoder} --weights {model} "

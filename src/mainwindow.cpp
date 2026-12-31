@@ -644,7 +644,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
   int copied = 0;
   int skipped = 0;
   QStringList failed;
-  // Images that would share a label file with another project image (PS-905)
+  // Images that would share a label file with another project image
   QStringList stem_conflicts;
   // Every file, not only the listed extensions: an unlisted extension may be listed later
   QStringList project_images = QDir(images_dir).entryList(QDir::Files);
@@ -664,7 +664,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
     if (import_paths.base_path.isEmpty())
     {
       // Without a base path the plain name is used. A different file of that name moves this
-      // one to the whole folder path name (the name Add Images used before PS-100, so images
+      // one to the whole folder path name (the name Add Images used in old versions, so images
       // added that way are recognised too). A name holding the same image means the file is
       // already in the project.
       QStringList names{filename};
@@ -1696,7 +1696,7 @@ void MainWindow::UpdateWindowTitle()
 
 void MainWindow::CreateNewProject()
 {
-  // Name and location are validated in the dialog (PS-533).
+  // Name and location are validated in the dialog.
   NewProjectDialog dialog(this);
   if (dialog.exec() != QDialog::Accepted)
   {
@@ -1705,8 +1705,8 @@ void MainWindow::CreateNewProject()
   const QString projectName = dialog.Name();
   const QString projectDir = dialog.Location();
 
-  // Build the new project locally: this window keeps its own project (PS-521).
-  // Settings only, no per-project data (PS-525). Edge assist parameters are the ones this
+  // Build the new project locally: this window keeps its own project.
+  // Settings only, no per-project data. Edge assist parameters are the ones this
   // window uses (its project's block, or the user's defaults without one).
   ProjectConfig base = projectcreator::TemplateFrom(project_config_, project_directory_);
   base.SetEdgeAssistSettings(
@@ -2526,7 +2526,7 @@ void MainWindow::NextUnreviewedImage()
 
     if (IsLabelBlocked(image_path))
     {
-      // Its .meta may hold the other image's detections (PS-905)
+      // Its .meta may hold the other image's detections
       statusBar()->showMessage(LabelStemCollisionSaveError(image_path), kSaveErrorTimeoutMs);
     }
     else if (has_meta)
@@ -3006,7 +3006,7 @@ void MainWindow::UpdateStatusBar()
   if (polygon_count > 0)
   {
     left_text += QString("%1 polygon%2").arg(polygon_count).arg(polygon_count == 1 ? "" : "s");
-    // Polygons whose class id no class has (PS-901): drawn in the fallback color, so say why
+    // Polygons whose class id no class has: drawn in the fallback color, so say why
     QMap<int, int> class_counts;
     if (const auto* set = ui->label->GetAnnotationSet(); set != nullptr)
     {
@@ -3039,7 +3039,7 @@ void MainWindow::UpdateStatusBar()
         annotated = " - Annotated";
         break;
     }
-    // Persistent PS-904 marker; the load warning is only a timed message
+    // Persistent marker; the load warning is only a timed message
     const QString unreadable =
         unreadable_label_lines_ > 0
             ? QString(" (%1 unreadable label line(s))").arg(unreadable_label_lines_)
@@ -3202,7 +3202,7 @@ QString MainWindow::GetProjectStatistics() const
                 .arg(image_count);
   }
 
-  // Ids in label files that no class has (PS-901), e.g. left by a class removed in an older
+  // Ids in label files that no class has, e.g. left by a class removed in an older
   // version: listed so that their polygons are not silently missing from the counts.
   const QList<int> unknown_ids = UnknownClassIds(classes, class_polygon_counts);
   for (const int class_id : unknown_ids)
@@ -3345,7 +3345,7 @@ with universal AI plugin support.</p>
 <li>Interactive polygon drawing with multi-class support</li>
 <li>Universal AI plugin system (SMP, Detectron2, custom models)</li>
 <li>Train/Val/Test split management</li>
-<li>Model version tracking and comparison</li>
+<li>Model version tracking</li>
 <li>Batch detection with quality control</li>
 <li>Undo/Redo system</li>
 <li>Copy/Paste polygons across images</li>

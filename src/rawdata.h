@@ -12,7 +12,7 @@
 #include "projectconfig.h"
 
 // Raw data files (thermal TXT frames and numeric TIFF files, RawDataConfig) used as project
-// images without a PNG copy in images/ (PS-981). They are rendered in memory with
+// images without a PNG copy in images/. They are rendered in memory with
 // MetadataImporter; the label stem is the stem of the data file. No widgets.
 //
 // A TIFF file is a raw file when its pixels are measurements (numerictiff.h), whichever list

@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 STUBS = HERE / "stubs"
 REPO = HERE.parent.parent
 PLUGINS = REPO / "examples" / "plugins"
-README = REPO / "README.md"
+PLUGIN_DOC = REPO / "docs" / "example-plugins.md"
 
 sys.path.insert(0, str(STUBS))
 
@@ -30,7 +30,7 @@ import segmentation_models_pytorch  # noqa: E402  (stub)
 from detectron2 import engine  # noqa: E402  (stub)
 from torch.utils import data as torch_data  # noqa: E402  (stub)
 
-# Args the plugin wizard writes for every built-in plugin (src/pluginwizard.cpp, PS-941)
+# Args the plugin wizard writes for every built-in plugin (src/pluginwizard.cpp)
 WIZARD_DETECT_ARGS = "detect --image {image} --model {model} --conf 0.50"
 
 # Variables PolySeg substitutes besides the plugin settings (src/aipluginmanager.cpp)
@@ -70,9 +70,9 @@ def reply_of(out):
     return json.loads(out[out.rindex("\n{\n") + 1:] if "\n{\n" in out else out)
 
 
-def readme_config(section_title):
-    """Args lines and settings of the "Configuration in PolySeg" block of a README section."""
-    text = README.read_text(encoding="utf-8")
+def documented_config(section_title):
+    """Args lines and settings of the "Configuration in PolySeg" block of an example plugin section."""
+    text = PLUGIN_DOC.read_text(encoding="utf-8")
     start = text.index(section_title)
     block = text[start:text.index("```\n", text.index("Interpreter:", start))]
     args = dict(re.findall(r"^(Detect|Train|Serve) Args: +(.+)$", block, re.M))
@@ -87,7 +87,7 @@ def expand(template, variables):
     for word in words:
         for name in re.findall(r"\{(\w+)\}", word):
             if name not in variables:
-                raise AssertionError(f"README uses undefined variable {{{name}}}")
+                raise AssertionError(f"{PLUGIN_DOC.name} uses undefined variable {{{name}}}")
             word = word.replace("{" + name + "}", variables[name])
         result.append(word)
     return result
@@ -151,8 +151,8 @@ class SmpPluginTest(unittest.TestCase):
     def parse(self, template, variables):
         return self.smp.build_parser().parse_args(expand(template, variables))
 
-    def test_readme_args_parse(self):
-        args, settings = readme_config("### SMP (Segmentation Models PyTorch)")
+    def test_documented_args_parse(self):
+        args, settings = documented_config("## SMP (Segmentation Models PyTorch)")
         self.assertEqual(set(args), {"Detect", "Train", "Serve"})
         variables = {**settings, **SYSTEM_VARS}
         detect = self.parse(args["Detect"], variables)
@@ -311,8 +311,8 @@ class Detectron2PluginTest(unittest.TestCase):
     def parse(self, template, variables):
         return self.d2.build_parser().parse_args(expand(template, variables))
 
-    def test_readme_args_parse(self):
-        args, settings = readme_config("### Detectron2")
+    def test_documented_args_parse(self):
+        args, settings = documented_config("## Detectron2")
         self.assertEqual(set(args), {"Detect", "Train", "Serve"})
         variables = {**settings, **SYSTEM_VARS}
         detect = self.parse(args["Detect"], variables)

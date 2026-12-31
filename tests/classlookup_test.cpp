@@ -196,7 +196,7 @@ TEST(ClassLookupTest, DetectionClassIdAcceptsNumbersAndDigitStrings)
   EXPECT_FALSE(resolved.created);
 }
 
-// PS-901: ids left in label files by a removed class are named, not hidden.
+// Ids left in label files by a removed class are named, not hidden.
 TEST(ClassLookupTest, UnknownClassesAreListedById)
 {
   const QVector<ProjectClass> classes = ReorderedClasses();

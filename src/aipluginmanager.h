@@ -49,7 +49,7 @@ class AIPluginManager : public QObject
   void SetProjectDirectory(const QString& dir);
   const QString& ProjectDirectory() const { return project_directory_; }
   void SetImageList(const QStringList* list);
-  // File names of images that share a label file with another image (PS-905). Their .meta and
+  // File names of images that share a label file with another image. Their .meta and
   // .txt files are never written, promoted or deleted; batch detection skips and reports them.
   void SetLabelBlockedImages(const QSet<QString>& images);
   // Path of the image shown now: the detections of a serve auto-detect are

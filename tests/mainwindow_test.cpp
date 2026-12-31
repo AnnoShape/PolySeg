@@ -1,4 +1,4 @@
-// MainWindow project state around New Project and Open Recent (PS-521). Runs
+// MainWindow project state around New Project and Open Recent. Runs
 // offscreen; the modal dialogs are driven by a timer.
 
 #include "mainwindow.h"
@@ -292,7 +292,7 @@ TEST_F(MainWindowProjectStateTest, LastProjectIsLoadedAtStartup)
   EXPECT_EQ(state.plugin_directory, dir_a_.toStdString());
 }
 
-// statistics.total_polygons used to be written as 0 (PS-910); the scan counts the polygons of
+// statistics.total_polygons used to be written as 0; the scan counts the polygons of
 // all label files, and the project file stores the count.
 TEST_F(MainWindowProjectStateTest, ScanCountsPolygonsForProjectFile)
 {
@@ -315,7 +315,7 @@ TEST_F(MainWindowProjectStateTest, ScanCountsPolygonsForProjectFile)
   EXPECT_EQ(stats["labeled_images"].toInt(-1), 2);
 }
 
-// Regression for PS-521: New Project left the old window pointing at the new
+// Regression: New Project left the old window pointing at the new
 // project, so its saves went into the new project; the new window kept the
 // last project's image with the new project's paths.
 TEST_F(MainWindowProjectStateTest, NewProjectKeepsCurrentWindowState)
@@ -366,7 +366,7 @@ TEST_F(MainWindowProjectStateTest, FailedNewProjectKeepsCurrentWindowState)
 
   RunNewProject("Existing", root_.path(), DialogAction::kCreate);
 
-  // PS-533: the dialog stays open with the error next to the name.
+  // The dialog stays open with the error next to the name.
   EXPECT_TRUE(message_boxes_.isEmpty());
   EXPECT_EQ(dialog_errors_, QStringList{"Project already exists!"});
   EXPECT_EQ(StateOf(*window_), before);
@@ -435,7 +435,7 @@ TEST_F(MainWindowProjectStateTest, OpenRecentWindowHoldsOnlyThatProject)
   EXPECT_TRUE(QDir(b.directory + "/labels").isEmpty());
 }
 
-// PS-907: Open Project accepts a folder whose project file has another name
+// Open Project accepts a folder whose project file has another name
 // (renamed or copied project folder) and the project file itself.
 TEST_F(MainWindowProjectStateTest, OpenProjectFolderWithRenamedProjectFile)
 {
@@ -513,7 +513,7 @@ TEST_F(MainWindowProjectStateTest, OpenProjectShowsWhyItFailed)
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
 }
 
-// PS-986: a project folder copied to another path opens with its paths inside
+// A project folder copied to another path opens with its paths inside
 // the copy; files missing from the copy give one warning, and the project opens.
 TEST_F(MainWindowProjectStateTest, CopiedProjectOpensAndWarnsOnceAboutMissingFiles)
 {
@@ -604,7 +604,7 @@ TEST_F(MainWindowProjectStateTest, NewerLastProjectIsNotLoadedAtStartup)
 }
 
 // ---------------------------------------------------------------------------
-// PS-021: class guidelines in the main window (F2 window, status bar tooltip,
+// Class guidelines in the main window (F2 window, status bar tooltip,
 // guideline edits from the shortcuts dialog, New Project based on this one).
 // ---------------------------------------------------------------------------
 
@@ -777,7 +777,7 @@ TEST_F(MainWindowGuidelineTest, EditedClassColorIsDrawnAtOnce)
   EXPECT_EQ(DominantPixels(Channel::kRed), 0);
 }
 
-// PS-900: Ctrl+1-9 moves the selected polygon to a class (plain 1-9 only picks the class for
+// Ctrl+1-9 moves the selected polygon to a class (plain 1-9 only picks the class for
 // drawing); the change is drawn at once, auto-saved, undoable and read back from the label file.
 TEST_F(MainWindowGuidelineTest, CtrlNumberMovesSelectedPolygonToClass)
 {
@@ -891,7 +891,7 @@ TEST_F(MainWindowGuidelineTest, ProjectStatisticsFollowClassIdAfterReorder)
       << text.toStdString();
 }
 
-// PS-901: removing a class rewrites the label files and reloads the open image, so the canvas
+// Removing a class rewrites the label files and reloads the open image, so the canvas
 // and later auto-saves use the new class ids.
 TEST_F(MainWindowGuidelineTest, ClassRemapRewritesLabelFilesAndOpenImage)
 {
@@ -938,7 +938,7 @@ TEST_F(MainWindowGuidelineTest, EmptyClassRemapChangesNothing)
   EXPECT_EQ(Canvas()->GetAnnotationCount(), 1);
 }
 
-// PS-901: an accepted settings dialog saves the project file first; the label files of removed
+// An accepted settings dialog saves the project file first; the label files of removed
 // classes are rewritten only after that save succeeded.
 TEST_F(MainWindowGuidelineTest, SettingsEditsRemapLabelsAfterProjectSave)
 {
@@ -1025,7 +1025,7 @@ TEST_F(MainWindowGuidelineTest, NextAndPreviousClassRecoverFromMissingCurrentCla
 }
 
 // Shows the window, activates it and focuses the canvas: the class cycling actions are canvas
-// shortcuts, live only in the active window with the canvas focused (PS-540).
+// shortcuts, live only in the active window with the canvas focused.
 namespace
 {
 void FocusCanvas(MainWindow* window, PolygonCanvas* canvas)
@@ -1252,7 +1252,7 @@ TEST_F(MainWindowGuidelineTest, NewProjectKeepsDescriptionsButNotExampleImages)
 namespace
 {
 
-// PS-526: accepts every modal dialog (message boxes too, recording their
+// Accepts every modal dialog (message boxes too, recording their
 // titles) while `run` executes. Used for dialogs DriveDialogs does not know,
 // such as Project Settings.
 QStringList AcceptAllDialogs(const std::function<void()>& run)
@@ -1277,7 +1277,7 @@ QStringList AcceptAllDialogs(const std::function<void()>& run)
 
 }  // namespace
 
-// Regression for PS-526: an unreadable last project used to leave the window
+// Regression: an unreadable last project used to leave the window
 // with its paths and a default config, so Save Project or accepting the
 // settings replaced the user's project file with defaults.
 // Every way of opening a project goes through LoadProjectFile(), which applies
@@ -1302,7 +1302,7 @@ TEST_F(MainWindowProjectStateTest, LoadedProjectAppliesItsEdgeAssistParameters)
   EXPECT_DOUBLE_EQ(canvas->GetEdgeAssist().Settings().smoothing_sigma, 1.5);
 }
 
-// PS-525: New Project starts with the edge assist parameters of this window's
+// New Project starts with the edge assist parameters of this window's
 // project and without its per-project data.
 TEST_F(MainWindowProjectStateTest, NewProjectTakesSettingsButNotProjectData)
 {
@@ -1342,7 +1342,7 @@ TEST_F(MainWindowProjectStateTest, NewProjectTakesSettingsButNotProjectData)
   EXPECT_EQ(loaded.GetPluginConfig().settings.value("confidence"), "0.5");
 }
 
-// PS-525: a current project without an edge assist block (older project file)
+// A current project without an edge assist block (older project file)
 // gives the new project the user's edge assist parameters.
 TEST_F(MainWindowProjectStateTest, NewProjectFromLegacyProjectTakesUserEdgeAssistParameters)
 {
@@ -1408,7 +1408,7 @@ TEST_F(MainWindowProjectStateTest, CorruptLastProjectIsNeverOverwritten)
   EXPECT_EQ(ReadAll(label_a_), label_a_bytes_);
 }
 
-// Regression for PS-526 (reported by session B): Open Recent of a project that
+// Regression: Open Recent of a project that
 // is already open must raise that window, not create a second writer.
 TEST_F(MainWindowProjectStateTest, OpenRecentOfOpenProjectActivatesItsWindow)
 {
@@ -1439,7 +1439,7 @@ TEST_F(MainWindowProjectStateTest, OpenRecentOfOpenProjectActivatesItsWindow)
   EXPECT_EQ(StateOf(*window_), before);
 }
 
-// PS-012: the end of a background batch is reported in the progress window, without a modal box
+// The end of a background batch is reported in the progress window, without a modal box
 // and without leaving the current image.
 TEST_F(MainWindowProjectStateTest, BatchReportStaysInProgressWindow)
 {
@@ -1557,7 +1557,7 @@ void StartBatch(AIPluginManager* manager)
 
 }  // namespace
 
-// PS-012: Esc cancels a polygon on the canvas; it (and closing the progress window) must not
+// Esc cancels a polygon on the canvas; it (and closing the progress window) must not
 // abort the batch. Only the Cancel button does, and the window does not take the focus.
 TEST_F(MainWindowProjectStateTest, OnlyCancelButtonCancelsBatch)
 {
@@ -1651,7 +1651,7 @@ AIPluginManager* UseSleepingTrainer(MainWindow* window, const bool* answer, QStr
 
 }  // namespace
 
-// PS-943: a running training is shown in the status bar and can be stopped from there or from
+// A running training is shown in the status bar and can be stopped from there or from
 // AI Tools > Stop Training, after a question.
 TEST_F(MainWindowProjectStateTest, TrainingIndicatorAndStopAction)
 {
@@ -1683,7 +1683,7 @@ TEST_F(MainWindowProjectStateTest, TrainingIndicatorAndStopAction)
   EXPECT_EQ(questions, (QStringList{"Start Training", "Stop Training", "Stop Training"}));
 }
 
-// PS-943: closing the window while a training runs asks; keeping the window open keeps the
+// Closing the window while a training runs asks; keeping the window open keeps the
 // training and the plugins.
 TEST_F(MainWindowProjectStateTest, ClosingWindowWithTrainingAsks)
 {

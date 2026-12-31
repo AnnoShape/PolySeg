@@ -1,4 +1,4 @@
-// Project with raw thermal TXT frames in images/ (PS-981): listing, rendering, labels, edge
+// Project with raw thermal TXT frames in images/: listing, rendering, labels, edge
 // assist temperatures and files that cannot be read.
 // main() lives in mainwindow_test.cpp (QSettings redirection).
 

@@ -453,7 +453,7 @@
             <item>
              <widget class="QSpinBox" name="coord_precision_spinbox_">
               <property name="toolTip">
-               <string>Decimal places of exported normalized .txt files. Project labels are always saved with 6 decimals; COCO JSON uses integer pixels.</string>
+               <string>Decimal places of exported normalized .txt files. Project labels are always saved with 6 decimals; COCO JSON uses pixel coordinates.</string>
               </property>
               <property name="suffix">
                <string> decimal places</string>

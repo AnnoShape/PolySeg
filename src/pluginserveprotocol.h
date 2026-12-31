@@ -6,7 +6,7 @@
 #include <QString>
 #include <QStringList>
 
-// Messages of the plugin serve protocol, version 1 (README "Serve mode"):
+// Messages of the plugin serve protocol, version 1 (docs/plugins.md, "Serve Mode"):
 // JSON objects, one per `\n`-terminated UTF-8 line. Encoding and decoding
 // only; the process and the order of messages are handled by
 // QProcessPluginServeSession (pluginservesession.h).

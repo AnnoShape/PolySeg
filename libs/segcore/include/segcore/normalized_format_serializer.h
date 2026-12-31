@@ -29,7 +29,7 @@ constexpr int kMaxPixelCoordinate = 1 << 20;
 // file, settings).
 int ClampNormalizedPrecision(int precision);
 
-// Native segmentation format (a contract, see README): one line per polygon,
+// Native segmentation format (a contract, see docs/label-format.md): one line per polygon,
 // `class_id x1 y1 x2 y2 ...`, coordinates divided by the image size.
 // Polygons with fewer than kMinPolygonPoints vertices are skipped.
 // Normalization follows the pixel-edge convention of Point2D: x_norm = x / w,

@@ -12,7 +12,7 @@
 #include "pluginservesession.h"
 
 // Interprets the stdout of a one-shot detect run: a JSON object with a
-// `detections` array, possibly between log lines (README "Output"); `"success":
+// `detections` array, possibly between log lines (docs/plugins.md); `"success":
 // false` or `"status": "error"` is a plugin error with its `error` or `message`.
 PluginServeResult ParseOneShotOutput(const QByteArray& output);
 

@@ -364,7 +364,7 @@ TEST_F(AIPluginManagerTest, WriteDataYamlOverDirectoryFailsAndReportsError)
   EXPECT_TRUE(error.contains("data.yaml")) << error.toStdString();
 }
 
-// PS-002: batch detection skips images whose label file is empty (reviewed,
+// Batch detection skips images whose label file is empty (reviewed,
 // no objects) exactly like annotated ones.
 TEST_F(AIPluginManagerTest, EmptyLabelCountsAsApprovedForBatchSkip)
 {
@@ -401,7 +401,7 @@ TEST_F(AIPluginManagerTest, PromoteMetaToApprovedFailureKeepsBothFilesAndReports
   EXPECT_EQ(ReadFile("labels/img.meta"), QByteArray("0 0.1 0.2 0.3 0.4 0.5 0.6\n"));
 }
 
-// PS-905: the .meta and .txt of an image that shares its label file are never touched
+// The .meta and .txt of an image that shares its label file are never touched
 TEST_F(AIPluginManagerTest, BlockedImageMetaFilesAreNotTouched)
 {
   WriteFile("labels/img.txt", "old\n");

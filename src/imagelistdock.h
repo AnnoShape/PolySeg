@@ -12,7 +12,7 @@ class QListView;
 class QModelIndex;
 
 // Dockable list of the project's images with a state marker per image and filters by state
-// and by name (PS-906). It only shows `model` (owned by the caller) and reports activations;
+// and by name. It only shows `model` (owned by the caller) and reports activations;
 // MainWindow loads the image through its normal navigation path.
 class ImageListDock : public QDockWidget
 {

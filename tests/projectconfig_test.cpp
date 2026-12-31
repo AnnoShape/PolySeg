@@ -285,7 +285,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesWritesOnePathPerLine)
   EXPECT_EQ(counts.test, 0);
 }
 
-// PS-944: a labeled image without an assignment gets the deterministic split
+// A labeled image without an assignment gets the deterministic split
 // (not stored); with splits disabled every labeled image is in train.txt.
 TEST_F(ProjectConfigTest, GenerateSplitFilesUnassignedAndDisabled)
 {
@@ -315,7 +315,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesUnassignedAndDisabled)
   EXPECT_EQ(counts.val + counts.test, 0);
 }
 
-// PS-944: assignments of deleted or renamed images are removed; the others
+// Assignments of deleted or renamed images are removed; the others
 // keep their split.
 TEST_F(ProjectConfigTest, PruneImageSplitsRemovesMissingImagesOnly)
 {
@@ -381,10 +381,10 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsE
 }
 
 // ---------------------------------------------------------------------------
-// Project file (.polyseg) load/save contract (PS-024).
+// Project file (.polyseg) load/save contract.
 //
 // Decisions documented by these tests:
-// - Unknown keys are kept on save (PS-907): keys this version does not know,
+// - Unknown keys are kept on save: keys this version does not know,
 //   at the top level, inside every section object and inside class and model
 //   version entries, are written back unchanged. Plugin "settings" is a
 //   free-form string map that keeps every key anyway.
@@ -396,7 +396,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesFailureKeepsPreviousFilesAndReportsE
 //   return false, leaves the config unchanged and reports the reason (path,
 //   and line, column and offset for invalid JSON). Any JSON object loads:
 //   missing keys and values of the wrong type fall back to the defaults.
-// - Plugin "interpreter" (PS-004) replaces the legacy "env_setup" shell
+// - Plugin "interpreter" replaces the legacy "env_setup" shell
 //   snippet. On load, "source X/bin/activate" (or ". X/bin/activate") becomes
 //   interpreter "X/bin/python" and env_setup is cleared. Any other env_setup is
 //   kept, ignored when the plugin runs, and written back only while non-empty.
@@ -1056,7 +1056,7 @@ TEST_F(ProjectConfigTest, LegacyFixturesResaveAsCurrentFormatWithoutLoss)
   }
 }
 
-// --- Plugin env_setup -> interpreter migration (PS-004) -------------------------
+// --- Plugin env_setup -> interpreter migration -------------------------
 
 TEST_F(ProjectConfigTest, PreInterpreterFixtureResavesWithInterpreterInsteadOfEnvSetup)
 {
@@ -1108,7 +1108,7 @@ TEST_F(ProjectConfigTest, LegacyActivateEnvSetupMigratesToInterpreterAndIsNotWri
 
 TEST_F(ProjectConfigTest, WizardVenvEnvSetupWithQuotedPathMigrates)
 {
-  // Written by the plugin wizard before PS-004: absolute, quoted activate path.
+  // Written by the plugin wizard of old versions: absolute, quoted activate path.
   ProjectConfig config;
   ASSERT_TRUE(config.LoadFromFile(FixturePath("legacy_2026-06_wizard_venv.polyseg")));
   const PluginConfig& plugin = config.GetPluginConfig();
@@ -1560,7 +1560,7 @@ TEST_F(ProjectConfigTest, GenerateSplitFilesReportsUncreatableDirectory)
 }
 
 // ---------------------------------------------------------------------------
-// PS-021: class annotation guidelines (description + example images).
+// Class annotation guidelines (description + example images).
 // Kept as one block at the end of the file; path validation and copying of the
 // example images are tested in classguidelines_test.cpp.
 // ---------------------------------------------------------------------------
@@ -1742,7 +1742,7 @@ TEST(PluginConfigServeTest, WritesServeFieldsOnlyWhenSet)
   EXPECT_EQ(json.value("image_timeout_s").toInt(), 3);
 }
 
-// PS-986: paths a project refers to are stored relative to the project
+// Paths a project refers to are stored relative to the project
 // directory when inside it, so a copied or restored project folder keeps working.
 namespace
 {
@@ -1861,7 +1861,7 @@ TEST(ProjectPathsTest, ModelVersionPathIsStoredRelativeToProject)
   EXPECT_EQ(config.GetModelVersions()[1].path, "models/v2.pt");
 }
 
-// Projects saved before PS-986 hold absolute model paths. They load unchanged;
+// Projects saved by old versions hold absolute model paths. They load unchanged;
 // with the project directory set, each path is rewritten to point at the same
 // file (relative inside the project, absolute outside it).
 TEST(ProjectPathsTest, OldAbsoluteModelPathsBecomeRelativeAfterLoad)
@@ -2052,7 +2052,7 @@ TEST(ImportPathConfigTest, FilePrefixUsesFoldersBelowTheBasePath)
   EXPECT_EQ(config.FilePrefix("/other/cam1/photo.jpg"), "other_cam1_");
 }
 
-// PS-100: without a base path (the default) no prefix is used; the folder path prefix that Add
+// Without a base path (the default) no prefix is used; the folder path prefix that Add
 // Images used then is still available to recognise images added that way.
 TEST(ImportPathConfigTest, DefaultConfigHasNoFilePrefix)
 {

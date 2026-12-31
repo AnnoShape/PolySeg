@@ -133,7 +133,7 @@ TEST(PolygonDoubleAreaTest, LargeCoordinatesDoNotOverflow)
 }
 
 // ---------------------------------------------------------------------------
-// Continuous (double) coordinates (PS-007)
+// Continuous (double) coordinates
 // ---------------------------------------------------------------------------
 
 TEST(PointInPolygonTest, SubPixelBoundaryOfUnitPixel)

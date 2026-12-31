@@ -73,7 +73,7 @@ OF THIS SOFTWARE.
 spdlog is statically compiled into this application. The MIT license requires
 that this copyright notice and license text be included with all distributions.
 The license is installed as `share/doc/PolySeg/licenses/spdlog-LICENSE.txt`.
-A build that uses an installed spdlog (`POLYSEG_USE_SYSTEM_SPDLOG`, see README.md)
+A build that uses an installed spdlog (`POLYSEG_USE_SYSTEM_SPDLOG`, see docs/building.md)
 links that copy instead, and its license comes with the distribution package.
 
 ### MIT License Full Text
@@ -166,7 +166,7 @@ The following tools are used during development but are not distributed with the
 
 ## Repository Assets (Not Distributed)
 
-`tools/screenshots/data/cow_infrared.jpg`, the source of the README screenshots, is a public-domain
+`tools/screenshots/data/cow_infrared.jpg`, the source of the screenshots in `docs/`, is a public-domain
 thermal photo by the USDA Agricultural Research Service (photo: Craig Packer), taken from Wikimedia
 Commons; see `tools/screenshots/data/SOURCE.md`. It is not installed and not part of the AppImage.
 

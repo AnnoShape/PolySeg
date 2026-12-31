@@ -9,8 +9,8 @@ This directory is for your personal plugins. Everything here except this file an
    ```bash
    cp ../examples/plugins/smp_plugin.py ./my_custom_plugin.py
    ```
-2. Edit the detection and model loading code. Keep the JSON reply format described in the
-   main README.
+2. Edit the detection and model loading code. Keep the JSON reply format described in
+   [One-Shot Mode](../docs/plugins.md#one-shot-mode).
 3. Configure it in PolySeg: **AI Tools > Plugin Wizard...** or **File > Project Settings...**
    (AI / Model tab). Set **Script Path** to the absolute path of `my_custom_plugin.py`; a
    relative path is resolved against the project directory, not this one.
@@ -26,13 +26,13 @@ This directory is for your personal plugins. Everything here except this file an
 ## Documentation
 
 The plugin protocol (command line, JSON reply, serve mode, variables) is documented in the
-main [README](../README.md):
+[manual](../docs/README.md):
 
-- [AI Plugin System](../README.md#ai-plugin-system)
-- [Available Plugins](../README.md#available-plugins)
-- [Creating Custom Plugins](../README.md#creating-custom-plugins)
+- [AI Plugin System](../docs/plugins.md)
+- [Available Plugins](../docs/example-plugins.md)
+- [Writing a Plugin](../docs/plugins.md#writing-a-plugin)
 
 ## License
 
 Your plugins can use any license. PolySeg runs them as separate processes, see
-[Plugin Licensing](../README.md#plugin-licensing).
+[Plugin Licensing](../docs/plugins.md#plugin-licensing).

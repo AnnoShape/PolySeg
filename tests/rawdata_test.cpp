@@ -16,7 +16,7 @@
 #include "edgeassist.h"
 #include "tifffixture.h"
 
-// Raw data files as project images (PS-981), without widgets.
+// Raw data files as project images, without widgets.
 
 namespace
 {

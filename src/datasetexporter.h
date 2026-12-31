@@ -92,7 +92,7 @@ QString FormatExportSkips(const QVector<DatasetExportSkip>& skips, int max_lines
 // Polygons with fewer than kMinPolygonPoints vertices are skipped; the box and
 // COCO formats also skip polygons with zero area or a zero-width/height box.
 // Images without a label file are not exported (an image reviewed as empty has
-// no label file either, see PS-002). Labeled images that cannot be exported are
+// no label file either). Labeled images that cannot be exported are
 // skipped and reported in DatasetExportResult::skipped_images: unreadable image
 // size, empty or unreadable label file, no exportable polygon, a label file
 // shared with an earlier image (a.png and a.jpg both use labels/a.txt), and for

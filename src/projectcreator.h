@@ -67,7 +67,7 @@ struct NewProject
 NewProject CreateProject(const QString& location, const QString& name, const ProjectConfig& base);
 
 // Settings a new project takes over from the project `current` (opened from
-// `old_project_dir`), the `base` for CreateProject (PS-525).
+// `old_project_dir`), the `base` for CreateProject.
 //
 // Kept: classes with their guideline descriptions, the plugin (command,
 // interpreter, argument templates, settings), crop, import paths, export

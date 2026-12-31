@@ -1,4 +1,4 @@
-// FileStamp and NextBackupPath (PS-982): detection of files changed by another
+// FileStamp and NextBackupPath: detection of files changed by another
 // program between the editor's load and its next write.
 
 #include "filestamp.h"

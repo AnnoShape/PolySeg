@@ -1,0 +1,179 @@
+# Thermal Data
+
+A radiometric frame holds one temperature per pixel. This page is about frames in text files; for
+measurements in TIFF files see [Numeric TIFF Images](numeric-tiff.md). PolySeg uses a frame in two
+places: as the image you annotate, and as the temperature field behind Edge Assist and temperature
+statistics.
+
+## Supported Temperature Files
+
+PolySeg is used with frames from different cameras and resolutions, for example:
+
+| Camera export | Size | Layout |
+|---------------|------|--------|
+| TXT matrix | 320x240 | First line `320 240`, then one row of values per line, space separated, decimal comma (`22,7`) |
+| ASC export | 640x480 | Header lines (for example a `[Settings]` block), then tab separated values with decimal comma |
+
+The temperature parser used by Edge Assist and temperature statistics
+accepts whitespace, tab, `;` or `,` separators, decimal comma or decimal point, free-text header
+lines, an optional `width height` header row and a leading row-index column. It decides per file
+whether `,` is a decimal separator or a value separator.
+
+## How Temperature Data Reaches a Project
+
+There are three ways to work with thermal frames today:
+
+1. **Camera image plus matrix.** Put the camera image (for example the palette BMP or PNG) into the
+   project with **File > Import Images**, and keep the temperature file with the same base name next
+   to it. PolySeg looks for `<image base name>.txt` or `.asc` (upper-case variants too) in:
+   1. the image folder (`<project>/images/`),
+   2. `<project>/thermal/` and `<project>/temperature/`,
+   3. the folder set in *Edge Assist Settings > Temperature folder* (optional).
+
+   The first file found is used, so a shared temperature folder never replaces the project's own
+   matrix.
+2. **Render the matrix as an image.** **File > Import Data as Image** converts one or many
+   temperature files into grayscale or palette-coloured PNGs
+   (`images/metadata_<name>_<W>x<H>.png`) with a configurable value range, out-of-range
+   handling and optional crop, and copies each source to
+   `<project>/thermal/` (see [Import Data as Image](#import-data-as-image)). For such images the
+   original `<name>` is looked up in the folders above, so the matrix stays the source of the
+   temperatures.
+3. **Annotate the matrix directly.** Put the TXT files into `images/` (**File > Import Images** or
+   by hand). Each one is listed as an image, rendered in memory in grey levels when it is shown, and
+   is its own temperature source; no PNG is added to `images/` and the labels go to
+   `labels/<name>.txt` (see [Raw Data Files](settings.md#raw-data-files)).
+
+If no matrix is found, or its size does not match the image, Edge Assist maps the grey level of an
+ordinary image back to a temperature linearly (grey 0..255 -> 10..35 °C by default, configurable).
+The status bar shows which source is used. This fallback is used only for grey images (R = G = B in
+every sampled pixel, small JPEG noise allowed): in a colour image, such as a camera palette BMP or
+an import with a palette, brightness does not follow the temperature and would produce false edges.
+For a colour image without a matrix Edge Assist stays off (no isotherms, snapping or livewire), the
+status bar says so once per image, and temperature statistics are not available.
+
+## Import Data as Image
+
+**File > Import Data as Image** turns numeric matrices (camera TXT exports, `.dat`, `.meta`) into
+images to annotate, greyscale or coloured with a [thermal palette](#thermal-palettes).
+
+![Import Data as Image dialog, cow matrix, Iron palette](screenshots/import-dialog.png)
+
+The screenshot shows the Iron palette over 14..38 °C. Select one file or a whole sequence:
+
+1. The file starts with a `width height` line, followed by `height` rows of `width`
+   values separated by spaces or tabs. A decimal comma (`36,5`) is accepted. ASC exports
+   with a text header are read as well: an ESRI ASCII grid header (`ncols`, `nrows`,
+   `xllcorner`, ..., `NODATA_value`) or a `[Settings]` block (any first line starting with
+   `[`). These are read with the parser Edge Assist uses (`;`, tab or `,` separators,
+   decimal comma), so the image and the temperatures agree; NODATA cells (`-9999` or below
+   `-1e30`) take the value of the nearest valid cell. Other first lines are not accepted.
+2. One settings dialog (temperature range mapped to black..white, out-of-range handling, colour
+   palette, automatic range, optional data crop) is shown for the first file. With **Use these
+   settings for all files** (default) it applies to the whole selection; turned off, the dialog
+   opens for every file, starting from the previous file's settings (the crop only when it fits
+   that file), and Cancel there stops the import.
+3. A progress dialog shows the current file; **Cancel** stops before the next file.
+4. One summary lists how many files were imported, skipped and failed, with the reason for each
+   file under *Show Details*.
+
+For every file PolySeg writes `images/metadata_<name>_<W>x<H>.png` and, unless **Copy the
+temperature files into the project** is turned off, copies the source to `thermal/<name>.txt`
+(`.asc` for ASC files). `<name>` is the folder prefix of
+[Import Path Prefix](settings.md#import-path-prefix), exactly as *Import Images* builds it, followed
+by the file name without its last extension: `frame.0001.txt` and `frame.0002.txt` stay separate,
+and with a base path set so do `cam1/frame.txt` and `cam2/frame.txt` (`cam1_frame`, `cam2_frame`).
+Without a base path the plain `frame` is used; if another file already holds it, the second one gets
+the whole folder path (`home_user_cam2_frame`). A name holds the same file when its `thermal/` copy
+has the same content (else: when its image has the same pixels; so without a copy, new render
+settings count as another file); then the image is skipped (or replaced). When both names hold other
+files the import fails for that file, unless Replace is on (the folder path name is replaced). An
+image imported before this naming (no prefix, `metadata_frame_<W>x<H>.png`) is treated as the image
+of that file: it is skipped (or replaced) under its old name and its temperature copy keeps the old
+name too, so importing again never creates a second image. Edge Assist finds the copy there, also
+after the project folder is moved or synced to another machine. With a data crop the copy holds the
+cropped matrix, so it matches the image (for a file with a text header it is written as a
+`width height` matrix of the parsed values).
+
+- An image that is already in the project is skipped, unless **Replace images already in the
+  project** is on (labels are kept: the name contains the size, so they still fit). A skipped
+  image whose `thermal/` copy is missing gets the copy (with the data crop of the current
+  settings) and is listed with the note "temperature copy added"; the image is not touched.
+- With Replace on, the image that is shown is reloaded when the import rewrote it; otherwise
+  the first imported image is shown after the import.
+- With the copy turned off, an older copy in `thermal/` stays and Edge Assist keeps using it;
+  the summary lists such files under *Notes*.
+- A different file already in `thermal/` under the same name is not overwritten (the file
+  fails) unless replace is on; two selected files that map to the same name (same folder prefix
+  and name) never overwrite each other: the second one fails.
+- The project crop is applied to each image; a file whose image the crop does not fit fails.
+- Without an open project only one file can be imported; it is shown directly (rendered to
+  the temporary folder).
+
+### Thermal Palettes
+
+The *Colours* group of the import dialog (see the screenshot above) chooses how
+temperatures become pixels:
+
+- **None (greyscale)** (default): the range minimum is black, the maximum white, values outside
+  follow *Out-of-range handling*. The output is the same 8-bit greyscale PNG as before palettes
+  existed.
+- **A palette**: the output is an RGB PNG. The palette's own `below` / `above` settings replace
+  *Out-of-range handling*.
+- **Automatic range**: instead of the minimum and maximum typed in, each file uses the 1st and
+  99th percentile of its own values (after the data crop), so a few hot or cold pixels do not
+  flatten the contrast.
+
+The copy in `thermal/` always holds the raw temperatures, so Edge Assist and the statistics of a
+coloured import use the matrix, not the colours. The last palette chosen is remembered (by name)
+for the next import.
+
+Palettes are JSON files, one palette per file, read from these folders in this order; a palette
+with the same name (case-insensitive) as an earlier one replaces it:
+
+1. built-in: `iron.json`, `rainbow.json` and `body.json`, compiled into PolySeg; `cmake
+   --install` also copies them to `share/PolySeg/palettes/` as templates;
+2. your own: `~/.config/PolySeg/palettes/` (the configuration folder of the platform);
+3. the project: `<project>/palettes/` (shared with everyone who opens the project).
+
+**Open Folder** in the dialog opens the project's folder (your own without a project) and
+**Reload** reads the files again. A file with an error is skipped; the dialog lists it in red
+with the file and the field, for example `body.json: stops[2].color: expected a colour
+"#RRGGBB"`, and the log repeats it.
+
+Example (the built-in `body.json`): skin temperatures 28..38 °C in colour, colder background
+black, warmer white.
+
+```json
+{
+  "name": "Body",
+  "description": "Skin temperatures 28 to 38 C; colder cells (background) are black, warmer white.",
+  "mode": "absolute",
+  "stops": [
+    {"temperature": 28.0, "color": "#200040"},
+    {"temperature": 30.0, "color": "#4000A0"},
+    {"temperature": 32.0, "color": "#C00080"},
+    {"temperature": 34.0, "color": "#FF4000"},
+    {"temperature": 36.0, "color": "#FFC000"},
+    {"temperature": 38.0, "color": "#FFFFC0"}
+  ],
+  "min_temperature": 28.0,
+  "below": {"color": "#000000"},
+  "above": {"color": "#FFFFFF"},
+  "nodata": "#000000"
+}
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `name` | yes | Name shown in the dialog (with its origin: built-in, user, project) |
+| `mode` | yes | `relative`: stops have a `position` from 0 (range minimum) to 1 (range maximum) of the import's data range. `absolute`: stops have a `temperature` in °C and the data range is not used |
+| `stops` | yes | At least 2 `{"position" or "temperature": number, "color": "#RRGGBB"}`, strictly increasing; colours are interpolated linearly in RGB |
+| `below` | no | Colour of values under the first stop: `"clamp"` (default, the first stop's colour) or `{"color": "#RRGGBB"}` |
+| `above` | no | The same for values over the last stop |
+| `min_temperature` | no | Values below this temperature (°C) get the `below` colour, also in relative mode: masks a cold background |
+| `max_temperature` | no | Values above this temperature (°C) get the `above` colour |
+| `nodata` | no | Colour of cells that are not finite numbers (`nan`, `inf`); default black |
+| `description` | no | Free text shown in the dialog |
+
+Unknown keys are errors, so a typo (`"bellow"`) is reported instead of ignored.

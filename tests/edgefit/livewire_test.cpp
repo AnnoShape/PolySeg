@@ -420,7 +420,7 @@ TEST(LiveWireTest, EndpointsOnDifferentBordersAreTraced)
 }
 
 // ---------------------------------------------------------------------------
-// Continuous (double) interface over the integer grid (PS-007)
+// Continuous (double) interface over the integer grid
 // ---------------------------------------------------------------------------
 
 namespace

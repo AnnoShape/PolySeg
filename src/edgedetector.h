@@ -43,7 +43,7 @@ class EdgeDetector
 
   static constexpr QRgb OVERLAY_COLOR = 0xffff00ff;  // opaque magenta
 
-  // Laplacian of Gaussian (the detector before PS-101).
+  // Laplacian of Gaussian (the older detector).
   static Result Detect(const QImage& image);
   // temperatures: optional matrix of the image size; Canny uses it with use_temperature, both
   // algorithms with pixel_values, otherwise (and for a matrix of another size) the grey levels

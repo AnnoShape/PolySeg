@@ -12,7 +12,7 @@ class QLineEdit;
 // Create validates both with projectcreator::CheckInput before the dialog
 // closes. On invalid input the dialog stays open with the typed values and
 // each error is shown below the field it belongs to, both at once when both
-// are wrong (PS-533). Editing a field hides its error; a new location also
+// are wrong. Editing a field hides its error; a new location also
 // hides an "already exists" name error. Name() and Location() are trimmed.
 class NewProjectDialog : public QDialog
 {

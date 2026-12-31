@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 # Single source of the application version: bump it here to cut a release
-# (README, "Cutting a release"); polyseg_version.h is generated from it.
+# (DEVELOPMENT.md, "Cutting a Release"); polyseg_version.h is generated from it.
 project(PolySeg
     VERSION 1.0.0
     DESCRIPTION "Secure offline polygon annotation tool for instance segmentation datasets"
@@ -582,9 +582,9 @@ if(POLYSEG_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-# README screenshot generator (tools/screenshots/README.md); not part of the
+# Documentation screenshot generator (tools/screenshots/README.md); not part of the
 # default build, CI or the installed application.
-option(POLYSEG_BUILD_SCREENSHOTS "Build the README screenshot generator" OFF)
+option(POLYSEG_BUILD_SCREENSHOTS "Build the documentation screenshot generator" OFF)
 if(POLYSEG_BUILD_SCREENSHOTS)
     find_package(Qt6 COMPONENTS Test REQUIRED)
     add_executable(PolySeg_screenshots tools/screenshots/screenshots.cpp)
@@ -640,7 +640,7 @@ if(ENABLE_COVERAGE AND (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"))
     endif()
 endif()
 
-# Installation rules (GNUInstallDirs layout; README, "Installing").
+# Installation rules (GNUInstallDirs layout; docs/building.md).
 # Documentation and licenses go to share/doc/PolySeg, example plugins to
 # share/PolySeg/examples/plugins, desktop integration to share/applications
 # and share/icons/hicolor.
@@ -654,6 +654,15 @@ endif()
 
 install(FILES LICENSE NOTICE THIRD-PARTY-LICENSES.md README.md
     DESTINATION ${POLYSEG_DOC_DIR}
+)
+
+# The manual README.md links to
+install(DIRECTORY docs/
+    DESTINATION ${POLYSEG_DOC_DIR}/docs
+    FILES_MATCHING
+        PATTERN "*.md"
+        PATTERN "*.png"
+        PATTERN "*.gif"
 )
 
 install(DIRECTORY examples/plugins/

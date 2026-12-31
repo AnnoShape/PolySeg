@@ -1,4 +1,4 @@
-// Class guideline widgets (PS-021): ProjectSettingsTab editing and the
+// Class guideline widgets: ProjectSettingsTab editing and the
 // guideline window. Needs a QApplication; runs with the offscreen platform.
 
 #include <gtest/gtest.h>

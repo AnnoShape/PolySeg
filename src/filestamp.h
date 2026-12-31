@@ -10,8 +10,7 @@
 // when it loads a file (a label file, the .polyseg) and after each of its own
 // writes, and compares it with a fresh stamp before the next write: when they
 // differ, another program (a sync or backup tool, git, a script) changed the
-// file in between, and the write must not silently replace that version
-// (PS-982).
+// file in between, and the write must not silently replace that version.
 //
 // Two stamps describe the same content when both files are missing, or when
 // both exist with the same size and the same content hash. The modification

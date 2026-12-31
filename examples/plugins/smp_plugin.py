@@ -416,7 +416,7 @@ def train(dataset_path, output_path, architecture="Unet", encoder="resnet34",
 
 
 def serve(architecture, encoder, weights_path, conf_threshold, classes, img_size=512):
-    """Serve mode, PolySeg protocol v1 (README "Serve mode").
+    """Serve mode, PolySeg protocol v1 (docs/plugins.md, "Serve Mode").
 
     Loads the model once, then answers JSON-line requests on stdin with
     JSON lines on stdout. Logs go to stderr. Exits on "shutdown" or EOF.

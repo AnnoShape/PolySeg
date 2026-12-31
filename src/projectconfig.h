@@ -47,7 +47,7 @@ struct PluginConfig
   QString detect_args;  // Arguments for detection (e.g., "detect --model {model} --image {image}
                         // --conf {confidence}")
   QString train_args;   // Arguments for training (e.g., "train --data {dataset} --epochs {epochs}")
-  // Arguments for serve mode (README "Serve mode"), same placeholders as detect_args except
+  // Arguments for serve mode (docs/plugins.md), same placeholders as detect_args except
   // {image}; empty: the plugin has no serve mode and detection runs one process per image.
   QString serve_args;
   int startup_timeout_s;  // Serve mode: start until the plugin is ready (model load).
@@ -129,8 +129,8 @@ struct ImportPathConfig
   QString FilePrefix(const QString& source_path) const;
   // The folders of the absolute path of `source_path` below base_path (all of them when
   // base_path is empty or not a parent), without skip_folders, joined with '_' and ending in
-  // '_' (empty when no folder is left). Add Images used it also without a base path before
-  // PS-100; it still recognises images added that way.
+  // '_' (empty when no folder is left). Add Images used it also without a base path in old
+  // versions; it still recognises images added that way.
   QString FolderPathPrefix(const QString& source_path) const;
 };
 
@@ -348,7 +348,7 @@ class ProjectConfig
   // Absolute path of a model version's file in the project directory.
   QString ModelFilePath(const ModelVersion& model) const;
   // Rewrites the model paths with StoredPath() for the project directory:
-  // absolute paths inside the project (projects saved before PS-986) become
+  // absolute paths inside the project (projects saved by old versions) become
   // relative, relative paths that lead outside ("../") become absolute. Each
   // path keeps pointing at the same file. Called after loading a project.
   void StoreModelPathsRelative();

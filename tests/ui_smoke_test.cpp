@@ -230,7 +230,7 @@ TEST(ProjectSettingsTabTest, LoadShowsConfigValues)
   tab.LoadFromConfig(config);
 
   EXPECT_EQ(Child<QLineEdit>(&tab, "project_name_edit_")->text(), "Thermal study");
-  // The annotation type is not shown: drawing is always polygons (PS-500).
+  // The annotation type is not shown: drawing is always polygons.
   EXPECT_EQ(tab.findChild<QComboBox*>("annotation_type_combo_"), nullptr);
   auto* table = Child<QTableWidget>(&tab, "classes_table_");
   ASSERT_EQ(table->rowCount(), 2);
@@ -252,7 +252,7 @@ TEST(ProjectSettingsTabTest, SaveWritesEditedValues)
   EXPECT_EQ(config.GetAnnotationType(), AnnotationType::BoundingBox);
 }
 
-// Labels are saved after every edit; the auto-save group was never read or written (PS-910).
+// Labels are saved after every edit; the auto-save group was never read or written.
 TEST(ProjectSettingsTabTest, HasNoAutoSaveSettings)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -263,7 +263,7 @@ TEST(ProjectSettingsTabTest, HasNoAutoSaveSettings)
 }
 
 // The images/ and labels/ folders are fixed (MainWindow, LabelStore); the editable custom
-// paths were never saved (PS-910).
+// paths were never saved.
 TEST(ProjectSettingsTabTest, HasNoCustomFolderPaths)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -338,7 +338,7 @@ TEST(AIModelSettingsTabTest, SaveWritesEditedValues)
   EXPECT_DOUBLE_EQ(config.GetSplitConfig().target_val_ratio, 0.30);
 }
 
-// ModelComparisonDialog only shows a placeholder instead of running detection (PS-910).
+// ModelComparisonDialog only shows a placeholder instead of running detection.
 TEST(AIModelSettingsTabTest, CompareModelsIsDisabledWithReason)
 {
   ProjectConfig config = MakeNonDefaultConfig();
@@ -591,8 +591,8 @@ TEST(MainWindowShortcutsTest, ShowEdgesSitsNextToShowIsotherms)
   EXPECT_TRUE(window.KeyboardShortcutsHtml().contains("Show Edges"));
 }
 
-// Help > Keyboard Shortcuts used to be a fixed table that ignored keys changed by the user
-// (PS-910); it is generated from the actions now.
+// Help > Keyboard Shortcuts used to be a fixed table that ignored keys changed by the user;
+// it is generated from the actions now.
 TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
 {
   QSettings("PolySeg", "PolySeg").clear();
@@ -685,7 +685,7 @@ TEST(ShortcutHelpTest, FixedSectionsHaveKeysAndDescriptions)
 }
 
 // An action defined in mainwindow.ui but added to no menu, toolbar or widget can never be
-// triggered (actionLoad, actionAddClass, ... were such leftovers, PS-910).
+// triggered (actionLoad, actionAddClass, ... were such leftovers).
 TEST(MainWindowActionsTest, EveryUiActionIsReachable)
 {
   QSettings("PolySeg", "PolySeg").clear();
@@ -1740,7 +1740,7 @@ TEST(SummaryPageTest, ListsSelectedPlugin)
   page->initializePage();
   EXPECT_TRUE(Child<QTextEdit>(page, "summary_text_")->toPlainText().contains("Detectron2"));
   EXPECT_TRUE(page->validatePage());
-  // The "Run test detection" checkbox was ignored and is gone (PS-910).
+  // The "Run test detection" checkbox was ignored and is gone.
   EXPECT_EQ(page->findChild<QCheckBox*>("test_detection_checkbox_"), nullptr);
 }
 

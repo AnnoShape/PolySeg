@@ -10,8 +10,8 @@
 
 #include "pluginserveprotocol.h"
 
-// Persistent plugin process ("serve mode", protocol v1, see README "Serve
-// mode"): the plugin starts once, loads its model, announces `ready` and then
+// Persistent plugin process ("serve mode", protocol v1, see
+// docs/plugins.md): the plugin starts once, loads its model, announces `ready` and then
 // answers one `detect` request after another over JSON lines on stdin/stdout.
 // Unlike the blocking one-shot IPluginRunner (pluginrunner.h) a session is
 // asynchronous: requests return at once and the outcome arrives as a signal.

@@ -21,7 +21,7 @@ namespace
 
 // Writes the whole file or nothing (QSaveFile commits by rename). Text mode
 // converts '\n' like LabelStore::WriteLabelText does.
-// TODO(PS-003): switch to atomicfile::WriteFile once it is merged.
+// TODO: use atomicfile::WriteFile.
 bool WriteFileAtomically(const QString& path, const QByteArray& bytes, bool text_mode,
                          QString* error)
 {

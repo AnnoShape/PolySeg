@@ -1,4 +1,4 @@
-// Class id usage and rewriting in label files (PS-901).
+// Class id usage and rewriting in label files.
 #include "classidrewrite.h"
 
 #include <gtest/gtest.h>
