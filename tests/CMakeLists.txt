@@ -66,6 +66,7 @@ add_executable(segcore_tests
     segcore/history_test.cpp
     segcore/types_test.cpp
     segcore/geometry_test.cpp
+    segcore/rings_test.cpp
     segcore/shared_edges_test.cpp
     segcore/normalized_format_serializer_test.cpp
     segcore/coco_serializer_test.cpp

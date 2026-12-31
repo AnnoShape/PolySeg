@@ -38,6 +38,11 @@ on the screen, until another image is opened; the status bar shows the number), 
   common edge ends (`Alt+Shift+Click` takes the longer way round); a dashed line shows the path.
   With **Move Shared Points Together**, dragging a point that several polygons have in common moves
   it in all of them. Hidden polygons are left out.
+- **Holes and parts**: draw the hole as a polygon of its own, select the object, choose **Edit > Join
+  With Polygon** (`Ctrl+Shift+J`) and click the other polygon. One that lies inside becomes a hole,
+  one beside it another part of the same object, for example when something covers its middle. The
+  result has the class of the selected polygon. The outlines may touch but not cross. **Split Into
+  Polygons** (`Ctrl+Shift+K`) makes a polygon of every part and hole again.
 - **Undo/redo** (50 steps) and copy/paste of polygons between images.
 - **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
   outlines only, current class only.

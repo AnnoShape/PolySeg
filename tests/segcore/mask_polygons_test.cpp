@@ -74,7 +74,7 @@ TEST(TraceMaskTest, RectangleFollowsPixelEdges)
   const auto result = Trace({"....", ".##.", ".##.", "...."});
   ASSERT_EQ(result.outer.size(), 1u);
   EXPECT_EQ(result.outer[0], (std::vector<Point2D>{{1, 1}, {3, 1}, {3, 3}, {1, 3}}));
-  EXPECT_EQ(result.hole_count, 0);
+  EXPECT_EQ(result.holes.size(), 0u);
 }
 
 TEST(TraceMaskTest, ObjectTouchingEveryBorder)
@@ -92,22 +92,22 @@ TEST(TraceMaskTest, DiagonalPixelsAreSeparateRegions)
     ASSERT_EQ(result.outer.size(), 2u);
     EXPECT_EQ(Area(result.outer[0]), 1.0);
     EXPECT_EQ(Area(result.outer[1]), 1.0);
-    EXPECT_EQ(result.hole_count, 0);
+    EXPECT_EQ(result.holes.size(), 0u);
   }
 }
 
-TEST(TraceMaskTest, HolesAreCountedAndFilled)
+TEST(TraceMaskTest, HolesAreTracedSeparately)
 {
   const auto ring = Trace({"###", "#.#", "###"});
   ASSERT_EQ(ring.outer.size(), 1u);
   EXPECT_EQ(Area(ring.outer[0]), 9.0);
-  EXPECT_EQ(ring.hole_count, 1);
+  EXPECT_EQ(ring.holes.size(), 1u);
 
   // Diagonal holes are one hole of the 4-connected object or two; the outline stays whole
   const auto two = Trace({"####", "#.##", "##.#", "####"});
   ASSERT_EQ(two.outer.size(), 1u);
   EXPECT_EQ(Area(two.outer[0]), 16.0);
-  EXPECT_GE(two.hole_count, 1);
+  EXPECT_GE(two.holes.size(), 1u);
 }
 
 // An object inside the hole of another one is an outline of its own.
@@ -117,7 +117,7 @@ TEST(TraceMaskTest, NestedObject)
   ASSERT_EQ(result.outer.size(), 2u);
   EXPECT_EQ(Area(result.outer[0]), 25.0);
   EXPECT_EQ(Area(result.outer[1]), 1.0);
-  EXPECT_EQ(result.hole_count, 1);
+  EXPECT_EQ(result.holes.size(), 1u);
 }
 
 // Every outline of a pseudo-random mask is closed, and areas minus holes give the pixel count.

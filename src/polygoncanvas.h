@@ -83,6 +83,12 @@ class PolygonCanvas : public QLabel
   // Returns false (nothing changed) without a visible selected polygon or if it already has
   // class_id.
   bool SetSelectedPolygonClass(int class_id);
+  // Waits for a click on the polygon to join with the selected one (segcore/rings.h): a polygon
+  // inside the other becomes a hole, one beside it another part. Esc cancels.
+  void StartJoin();
+  bool IsJoinPending() const { return join_segment_id_ != segcore::kInvalidSegmentId; }
+  // Makes a polygon of every part and hole of the selected object. False when it has only one.
+  bool SplitSelectedPolygon();
   // Moves the selected polygon by delta image pixels, stopped at the image border, as one
   // undoable step and emits PolygonsChanged. Returns false if nothing moved.
   bool MoveSelectedPolygon(const QPointF& delta);
@@ -263,6 +269,10 @@ class PolygonCanvas : public QLabel
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
   void AddDrawingPoint(const QPointF& pos, Qt::KeyboardModifiers modifiers);
   std::vector<segcore::Segment> VisibleSegments() const;
+  // The same with one entry per ring; the rings of a segment have the same id.
+  std::vector<segcore::Segment> VisibleRings() const;
+  void CancelJoin();
+  void JoinWith(const QPointF& pos);
   // Nearest point of another polygon for a vertex at pos (Snap to Polygons), if there is one
   std::optional<QPointF> PolygonSnap(const QPointF& pos) const;
   // Alt+click while drawing: the points that continue the polygon being drawn along the outline
@@ -332,6 +342,7 @@ class PolygonCanvas : public QLabel
   std::optional<segcore::Point2D> drag_shared_origin_;
   // Polygon pressed with Alt. Like a vertex it moves only after DRAG_START_DISTANCE.
   segcore::SegmentId move_segment_id_ = segcore::kInvalidSegmentId;
+  segcore::SegmentId join_segment_id_ = segcore::kInvalidSegmentId;  // see StartJoin
   bool move_active_ = false;
   QPointF move_press_pos_;       // image coordinates of the press
   segcore::Point2D move_delta_;  // shown while moving, applied on release

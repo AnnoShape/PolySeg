@@ -1,4 +1,5 @@
 #include <segcore/geometry.h>
+#include <segcore/rings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -72,8 +73,18 @@ int InsertionIndex(const Segment& seg, Point2D pos)
   int best_index = 1;
   double best_dist = std::numeric_limits<double>::max();
   int n = static_cast<int>(seg.points.size());
+  // Bridges between the rings of an object are not edges of it
+  std::vector<bool> bridge(seg.points.size(), false);
+  if (const auto rings = RingIndices(seg.points); rings.size() > 1)
+  {
+    bridge = BridgeEdges(seg.points, rings);
+  }
   for (int i = 0; i < n; ++i)
   {
+    if (bridge[static_cast<size_t>(i)])
+    {
+      continue;
+    }
     int j = (i + 1) % n;
     double d = DistanceFromPointToSegment(pos, seg.points[i], seg.points[j]);
     if (d < best_dist)

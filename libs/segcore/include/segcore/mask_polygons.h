@@ -29,7 +29,8 @@ struct MaskPolygons
   // single pixel (i, j) is the square i..i+1, j..j+1), without collinear
   // vertices. In the order of the regions' top-left pixels.
   std::vector<std::vector<Point2D>> outer;
-  int hole_count = 0;  // holes inside the regions; polygons cannot express them
+  // Outlines of the holes inside the regions, traced the same way.
+  std::vector<std::vector<Point2D>> holes;
 };
 
 // Outlines of the non-zero pixels of a row-major mask; empty when the mask

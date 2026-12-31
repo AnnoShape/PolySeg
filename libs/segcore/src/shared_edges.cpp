@@ -1,3 +1,4 @@
+#include <segcore/rings.h>
 #include <segcore/shared_edges.h>
 
 #include <algorithm>
@@ -158,7 +159,7 @@ std::vector<PointsUpdate> SharedVertexMove(const std::vector<Segment>& segments,
   }
   const Point2D origin = moved->points[static_cast<size_t>(index)];
   std::vector<PointsUpdate> updates{{id, moved->points}};
-  updates[0].points[static_cast<size_t>(index)] = target;
+  updates[0].points = WithMovedVertex(moved->points, index, target);
   for (const Segment& seg : segments)
   {
     if (seg.id == id)

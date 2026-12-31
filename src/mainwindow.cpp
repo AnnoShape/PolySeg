@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <segcore/geometry.h>
+#include <segcore/rings.h>
 
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
@@ -344,6 +345,9 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionDelete, &QAction::triggered, [this]() { ui->label->DeleteSelectedPolygon(); });
   connect(ui->actionChangeSelectedClass, &QAction::triggered, this,
           &MainWindow::ChangeSelectedClassToCurrent);
+  connect(ui->actionJoinPolygons, &QAction::triggered, ui->label, &PolygonCanvas::StartJoin);
+  connect(ui->actionSplitPolygon, &QAction::triggered, ui->label,
+          &PolygonCanvas::SplitSelectedPolygon);
 
   // Connect polygon canvas signal to auto-save and status update
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
@@ -1675,7 +1679,9 @@ void MainWindow::SetupObjectListDock()
   object_list_dock_ = new ObjectListDock(object_list_model_, this);
   addDockWidget(Qt::LeftDockWidgetArea, object_list_dock_);
   ui->menuView->insertAction(go_to_image_action_, object_list_dock_->toggleViewAction());
-  object_list_dock_->View()->addAction(ui->actionDelete);  // its context menu
+  // Its context menu
+  object_list_dock_->View()->addActions(
+      {ui->actionDelete, ui->actionJoinPolygons, ui->actionSplitPolygon});
   connect(object_list_dock_, &ObjectListDock::ObjectActivated, ui->label,
           &PolygonCanvas::SelectObject);
   connect(object_list_model_, &ObjectListModel::VisibilityEdited, this,
@@ -1697,8 +1703,11 @@ void MainWindow::RefreshObjectList()
     for (const segcore::Segment& seg : set->GetSegments())
     {
       const QString name = names.value(seg.class_id);
+      int points = 0;  // without the ends of bridges, which are there twice
+      for (const std::vector<int>& ring : segcore::RingIndices(seg.points))
+        points += static_cast<int>(ring.size());
       objects.append({seg.id, name.isEmpty() ? QString("class %1").arg(seg.class_id) : name,
-                      colors.value(seg.class_id, Qt::red), static_cast<int>(seg.points.size()),
+                      colors.value(seg.class_id, Qt::red), points,
                       segcore::PolygonDoubleArea(seg.points) / 2.0,
                       !ui->label->IsObjectHidden(seg.id)});
     }
@@ -3502,6 +3511,8 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Paste Polygon"] = ui->actionPaste;
   action_map["Delete Selected"] = ui->actionDelete;
   action_map["Change Class of Selected"] = ui->actionChangeSelectedClass;
+  action_map["Join With Polygon"] = ui->actionJoinPolygons;
+  action_map["Split Into Polygons"] = ui->actionSplitPolygon;
   action_map["Move Polygon Left"] = move_polygon_actions_.value("Move Polygon Left");
   action_map["Move Polygon Left 10 px"] = move_polygon_actions_.value("Move Polygon Left 10 px");
   action_map["Move Polygon Right"] = move_polygon_actions_.value("Move Polygon Right");

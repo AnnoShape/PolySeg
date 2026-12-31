@@ -3,6 +3,7 @@
 #include <edgefit/livewire.h>
 #include <segcore/geometry.h>
 #include <segcore/mask_polygons.h>
+#include <segcore/rings.h>
 #include <segcore/segment.h>
 
 #include <QDir>
@@ -103,8 +104,58 @@ std::vector<Point2D> SimplifyOutline(const std::vector<Point2D>& outline)
   return simplified;
 }
 
+// Joining takes time that grows with the square of the number of vertices; a mask full of specks
+// can have a million.
+constexpr size_t kMaxJoinedVertices = 5000;
+
+size_t VertexCount(const std::vector<std::vector<Point2D>>& rings)
+{
+  size_t count = 0;
+  for (const std::vector<Point2D>& ring : rings)
+    count += ring.size();
+  return count;
+}
+
+bool AnyCross(const std::vector<std::vector<Point2D>>& rings)
+{
+  for (size_t i = 0; i < rings.size(); ++i)
+  {
+    for (size_t j = i + 1; j < rings.size(); ++j)
+    {
+      if (segcore::OutlinesCross(rings[i], rings[j]))
+        return true;
+    }
+  }
+  return false;
+}
+
+// The polygons of one annotation as one object. They stay separate when they overlap: COCO means
+// their union, while in one outline an inner polygon would become a hole.
+std::vector<std::vector<Point2D>> JoinedParts(std::vector<std::vector<Point2D>> polygons)
+{
+  const bool usable =
+      std::all_of(polygons.begin(), polygons.end(), [](const std::vector<Point2D>& points)
+                  { return points.size() >= static_cast<size_t>(segcore::kMinPolygonPoints); });
+  if (polygons.size() < 2 || !usable || VertexCount(polygons) > kMaxJoinedVertices ||
+      AnyCross(polygons))
+    return polygons;
+  std::vector<std::vector<Point2D>> rings;
+  for (size_t i = 0; i < polygons.size(); ++i)
+  {
+    for (size_t j = 0; j < polygons.size(); ++j)
+    {
+      if (i != j && segcore::PointInPolygon(polygons[i], polygons[j].front()))
+        return polygons;
+    }
+    for (std::vector<Point2D>& ring : segcore::SplitRings(polygons[i]))
+      rings.push_back(std::move(ring));
+  }
+  return {segcore::JoinRings(std::move(rings))};
+}
+
 // Polygons in pixels of a COCO RLE `segmentation` object; std::nullopt when it is invalid. The
-// mask size replaces *width and *height.
+// mask size replaces *width and *height. One polygon with all parts and holes; in a mask with too
+// many of them each part is a polygon and the holes are filled and counted.
 std::optional<std::vector<std::vector<Point2D>>> RlePolygons(const QJsonObject& rle, double* width,
                                                              double* height, int* holes)
 {
@@ -131,10 +182,32 @@ std::optional<std::vector<std::vector<Point2D>>> RlePolygons(const QJsonObject& 
   *width = w;
   *height = h;
   segcore::MaskPolygons traced = segcore::TraceMask(*mask, w, h);
-  *holes += traced.hole_count;
-  for (std::vector<Point2D>& outline : traced.outer)
-    outline = SimplifyOutline(outline);
-  return std::move(traced.outer);
+  std::vector<std::vector<Point2D>> rings;
+  for (const auto* outlines : {&traced.outer, &traced.holes})
+  {
+    for (const std::vector<Point2D>& outline : *outlines)
+      rings.push_back(SimplifyOutline(outline));
+  }
+  if (rings.size() < 2)
+    return rings;
+  if (VertexCount(rings) > kMaxJoinedVertices)
+  {
+    *holes += static_cast<int>(traced.holes.size());
+    rings.resize(traced.outer.size());
+    return rings;
+  }
+  if (AnyCross(rings))  // simplified over a thin wall
+  {
+    rings = std::move(traced.outer);
+    rings.insert(rings.end(), traced.holes.begin(), traced.holes.end());
+    if (VertexCount(rings) > kMaxJoinedVertices)
+    {
+      *holes += static_cast<int>(traced.holes.size());
+      rings.resize(rings.size() - traced.holes.size());
+      return rings;
+    }
+  }
+  return std::vector<std::vector<Point2D>>{segcore::JoinRings(std::move(rings))};
 }
 
 QString CleanYamlScalar(QString text)
@@ -399,6 +472,7 @@ ImportedDataset ReadCocoDataset(const QByteArray& json)
     {
       for (const QJsonValue& ring : segmentation.toArray())
         polygons.push_back(FlatPoints(ring.toArray()));
+      polygons = JoinedParts(std::move(polygons));
     }
     if (polygons.empty())
     {

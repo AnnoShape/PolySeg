@@ -21,6 +21,8 @@ class AnnotationSet : public IAnnotationSet
   void MovePoint(SegmentId id, int index, Point2D new_pos) override;
   void RemovePoint(SegmentId id, int index) override;
   void ReplacePoints(const std::vector<PointsUpdate>& updates) override;
+  bool RegroupSegments(SegmentId id, const std::vector<std::vector<Point2D>>& outlines,
+                       const std::vector<SegmentId>& removed) override;
   bool CommitSegment(SegmentId id) override;
   bool CommitSegmentWithPoints(SegmentId id, const std::vector<Point2D>& final_points) override;
   SegmentId AddSegment(int class_id, const std::vector<Point2D>& points) override;

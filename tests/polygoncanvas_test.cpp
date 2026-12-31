@@ -3,8 +3,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <segcore/annotation_set.h>
+#include <segcore/geometry.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/normalized_format_serializer.h>
+#include <segcore/rings.h>
 #include <segcore/segment.h>
 #include <segcore/types.h>
 
@@ -43,6 +45,10 @@ class MockAnnotationSet : public segcore::IAnnotationSet
   MOCK_METHOD(void, MovePoint, (segcore::SegmentId, int, segcore::Point2D), (override));
   MOCK_METHOD(void, RemovePoint, (segcore::SegmentId, int), (override));
   MOCK_METHOD(void, ReplacePoints, (const std::vector<segcore::PointsUpdate>&), (override));
+  MOCK_METHOD(bool, RegroupSegments,
+              (segcore::SegmentId, const std::vector<std::vector<segcore::Point2D>>&,
+               const std::vector<segcore::SegmentId>&),
+              (override));
   MOCK_METHOD(bool, CommitSegment, (segcore::SegmentId), (override));
   MOCK_METHOD(bool, CommitSegmentWithPoints,
               (segcore::SegmentId, const std::vector<segcore::Point2D>&), (override));
@@ -3292,4 +3298,140 @@ TEST_F(SharedEdgeTest, OnlyTheDraggedPolygonChangesByDefault)
   DragVertex({80, 80}, {90, 90});
   EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{90, 90}));
   EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{80, 80}));
+}
+
+// Objects with holes and parts: a_ is a square 20..160 with b_, 60..100, inside it.
+class ObjectRingsTest : public PolygonMoveTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonMoveTest::SetUp();
+    set_.LoadSegments({});
+    a_ = set_.AddSegment(1, {{20, 20}, {160, 20}, {160, 160}, {20, 160}});
+    b_ = set_.AddSegment(0, {{60, 60}, {100, 60}, {100, 100}, {60, 100}});
+  }
+  void Click(const QPoint& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    QTest::mouseClick(&canvas_, Qt::LeftButton, modifiers, pos);
+  }
+  std::vector<segcore::Outline> Rings() const
+  {
+    return segcore::SplitRings(set_.GetSegment(a_)->points);
+  }
+  void JoinBoth()
+  {
+    canvas_.SelectObject(a_);
+    canvas_.StartJoin();
+    Click({80, 80});
+  }
+};
+
+TEST_F(ObjectRingsTest, InnerPolygonBecomesAHole)
+{
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  JoinBoth();
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 1);
+  EXPECT_EQ(segcore::PolygonDoubleArea(set_.GetSegments()[0].points) / 2.0, 18000.0);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+
+  Click({80, 80});  // through the hole
+  EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+  Click({40, 80});
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  canvas_.Undo();
+  EXPECT_EQ(set_.GetSegments().size(), 2u);
+}
+
+TEST_F(ObjectRingsTest, TheInnerPolygonCanBeTheSelectedOne)
+{
+  canvas_.SelectObject(b_);
+  canvas_.StartJoin();
+  Click({40, 80});
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 0);
+  EXPECT_FALSE(segcore::PointInPolygon(set_.GetSegments()[0].points, {80, 80}));
+}
+
+TEST_F(ObjectRingsTest, JoinCanFailOrBeCancelled)
+{
+  QSignalSpy message(&canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_.StartJoin();  // nothing selected
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  canvas_.SelectObject(a_);
+  canvas_.StartJoin();
+  Click({180, 180});  // no polygon there
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  canvas_.StartJoin();
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  set_.AddSegment(0, {{150, 150}, {190, 150}, {190, 190}});
+  canvas_.StartJoin();
+  Click({182, 155});  // crosses a_
+  EXPECT_EQ(set_.GetSegments().size(), 3u);
+  EXPECT_EQ(message.count(), 7);
+  canvas_.SetReadOnly(true);
+  canvas_.StartJoin();
+  EXPECT_FALSE(canvas_.IsJoinPending());
+}
+
+TEST_F(ObjectRingsTest, EveryVertexCanBeEdited)
+{
+  JoinBoth();
+  // The ends of the bridge as well as the others
+  for (const QPoint& from : {QPoint(20, 20), QPoint(60, 60), QPoint(100, 100)})
+  {
+    Send(QEvent::MouseButtonPress, from, Qt::NoModifier);
+    Send(QEvent::MouseMove, from + QPoint(5, 5), Qt::NoModifier);
+    Send(QEvent::MouseButtonRelease, from + QPoint(5, 5), Qt::NoModifier);
+    ASSERT_EQ(Rings().size(), 2u) << from.x();
+  }
+  Click({130, 20}, Qt::ControlModifier);  // insert
+  Click({65, 65}, Qt::ControlModifier);   // delete an end of the bridge
+  ASSERT_EQ(Rings().size(), 2u);
+  EXPECT_EQ(Rings()[0].size(), 5u);
+  EXPECT_EQ(Rings()[1].size(), 3u);
+}
+
+TEST_F(ObjectRingsTest, BridgesAreNotDrawn)
+{
+  const QImage before = canvas_.grab().toImage();
+  canvas_.SetFillPolygons(true);
+  JoinBoth();
+  canvas_.DeselectAll();
+  const QImage after = canvas_.grab().toImage();
+  EXPECT_EQ(after.pixelColor(80, 80), before.pixelColor(80, 80));  // the hole is not filled
+  EXPECT_NE(after.pixelColor(130, 80), before.pixelColor(130, 80));
+  EXPECT_EQ(after.pixelColor(40, 40), after.pixelColor(130, 80));  // on the bridge
+}
+
+TEST_F(ObjectRingsTest, SplitMakesPolygonsAgain)
+{
+  canvas_.SelectObject(a_);
+  EXPECT_FALSE(canvas_.SplitSelectedPolygon());
+  JoinBoth();
+  EXPECT_TRUE(canvas_.SplitSelectedPolygon());
+  ASSERT_EQ(set_.GetSegments().size(), 2u);
+  EXPECT_EQ(set_.GetSegments()[0].points.size(), 4u);
+  EXPECT_EQ(set_.GetSegments()[1].points.size(), 4u);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+}
+
+TEST_F(ObjectRingsTest, LabelFileKeepsTheObject)
+{
+  JoinBoth();
+  QTemporaryDir dir;
+  const QString path = dir.filePath("a.txt");
+  QString error;
+  ASSERT_TRUE(canvas_.ExportAnnotations(path, 0, &error)) << error.toStdString();
+  QFile file(path);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(file.readAll().count('\n'), 1);  // one line
+  canvas_.LoadAnnotations(path, {Qt::red, Qt::green});
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(segcore::SplitRings(set_.GetSegments()[0].points).size(), 2u);
 }

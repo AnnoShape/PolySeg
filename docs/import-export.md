@@ -22,8 +22,10 @@ imported.
   copied to `labels/<name>.txt.bak`.
 - **Imported labels count as reviewed.** An image without annotations in the dataset gets an empty
   label file ("reviewed, no objects"). An image whose annotations could not be imported gets none.
-- An object in several parts becomes one polygon per part, and holes are filled, because a label
-  line holds one outline. Boxes, crowd regions and other LabelMe shapes are left out.
+- An object in several parts, and the holes of RLE masks, are kept as
+  [one object](label-format.md#holes-and-parts). Overlapping parts become separate polygons. In masks with very many parts each part becomes a
+  polygon and holes are filled; the summary says so. Boxes, crowd regions and other LabelMe shapes
+  are left out.
 - The summary counts what was imported and left out; **Show Details** lists the images and reasons.
 
 ## Dataset Export
@@ -57,7 +59,8 @@ Rules:
 **COCO JSON details:**
 - `images`: `id`, `file_name` (relative to `images/`), `width`, `height`. Ids are 1-based
   positions in the image list: unique within one export, not stable across exports.
-- `annotations`: one per polygon, `segmentation` `[[x1, y1, ...]]` and `bbox`
+- `annotations`: one per object, `segmentation` `[[x1, y1, ...]]` with one list per part (holes stay
+  [connected](label-format.md#holes-and-parts) to their part, as COCO polygons have none) and `bbox`
   `[x, y, width, height]` in pixels, `area` (shoelace area; too small for self-intersecting
   polygons), `iscrowd: 0`, `category_id` = class id.
 - Pixel values are rounded to the resolution of the 6-decimal label file

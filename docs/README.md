@@ -24,7 +24,7 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 
 | Page | Content |
 |------|---------|
-| [Label Format](label-format.md) | The label files, coordinate convention, unreadable lines |
+| [Label Format](label-format.md) | The label files, coordinate convention, holes and parts, unreadable lines |
 | [Label Import and Dataset Export](import-export.md) | COCO JSON, YOLO segmentation and LabelMe import; polygon, bounding box and COCO export |
 
 ## AI Plugins

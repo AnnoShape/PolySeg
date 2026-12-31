@@ -3,10 +3,13 @@
 #include <gtest/gtest.h>
 #include <segcore/geometry.h>
 #include <segcore/mask_polygons.h>
+#include <segcore/rings.h>
 
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+
+#include <algorithm>
 
 #include "labelstore.h"
 
@@ -94,14 +97,17 @@ TEST(CocoImportTest, PolygonsPartsAndSkippedAnnotations)
   const ImportedImage& a = dataset.images[0];
   EXPECT_EQ(a.name, "train/a.png");
   EXPECT_EQ(a.annotation_count, 6);
-  ASSERT_EQ(a.objects.size(), 2);  // two parts of one annotation
+  ASSERT_EQ(a.objects.size(), 1);  // two parts of one annotation
   EXPECT_EQ(a.objects[0].source_class, 5);
-  EXPECT_EQ(a.objects[0].points,
-            (std::vector<segcore::Point2D>{{0.1, 0.2}, {0.5, 0.2}, {0.5, 0.5}}));
-  EXPECT_EQ(a.objects[1].points[2], (segcore::Point2D{0.9, 1.0}));  // clamped to the image
+  const auto parts = segcore::SplitRings(a.objects[0].points);
+  ASSERT_EQ(parts.size(), 2u);
+  EXPECT_EQ(parts[0], (std::vector<segcore::Point2D>{{0.1, 0.2}, {0.5, 0.2}, {0.5, 0.5}}));
+  // Clamped to the image
+  EXPECT_NE(std::find(parts[1].begin(), parts[1].end(), segcore::Point2D{0.9, 1.0}),
+            parts[1].end());
   EXPECT_EQ(dataset.images[1].annotation_count, 0);
   ASSERT_NE(ClassNamed(dataset, "dog"), nullptr);
-  EXPECT_EQ(ClassNamed(dataset, "dog")->object_count, 2);
+  EXPECT_EQ(ClassNamed(dataset, "dog")->object_count, 1);
   EXPECT_EQ(ClassNamed(dataset, "cat")->object_count, 0);
 
   int skipped = 0;
@@ -135,6 +141,37 @@ TEST(CocoImportTest, RleMasksBecomePolygons)
   EXPECT_EQ(objects[0].points,
             (std::vector<segcore::Point2D>{{0.2, 0.3}, {0.6, 0.3}, {0.6, 0.8}, {0.2, 0.8}}));
   EXPECT_EQ(dataset.skipped_objects.value("invalid RLE mask"), 1);  // size does not fit the runs
+}
+
+// 8 x 8 mask, column-major: a 6 x 6 square at (1, 1) with a 2 x 2 hole at (3, 3).
+TEST(CocoImportTest, HolesOfMasksAreKept)
+{
+  const ImportedDataset dataset = ReadCocoDataset(
+      R"({"images": [{"id": 1, "file_name": "a.png", "width": 8, "height": 8}],
+          "categories": [{"id": 1, "name": "cat"}],
+          "annotations": [{"image_id": 1, "category_id": 1, "segmentation": {"size": [8, 8],
+            "counts": [9, 6, 2, 6, 2, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2, 6, 9]}}]})");
+  ASSERT_EQ(dataset.images.size(), 1);
+  ASSERT_EQ(dataset.images[0].objects.size(), 1);
+  const auto& points = dataset.images[0].objects[0].points;
+  EXPECT_NEAR(segcore::PolygonDoubleArea(points) / 2.0, 32.0 / 64.0, 1e-9);
+  EXPECT_FALSE(segcore::PointInPolygon(points, {0.5, 0.5}));
+  EXPECT_TRUE(dataset.warnings.isEmpty());
+}
+
+// COCO polygons of one annotation mean their union, so an inner one is not a hole.
+TEST(CocoImportTest, OverlappingPartsStaySeparate)
+{
+  const ImportedDataset dataset = ReadCocoDataset(
+      R"({"images": [{"id": 1, "file_name": "a.png", "width": 100, "height": 100}],
+          "categories": [{"id": 1, "name": "cat"}],
+          "annotations": [
+            {"image_id": 1, "category_id": 1, "segmentation":
+              [[0, 0, 50, 0, 50, 50, 0, 50], [10, 10, 20, 10, 20, 20]]},
+            {"image_id": 1, "category_id": 1, "segmentation":
+              [[0, 0, 50, 0, 50, 50, 0, 50], [40, 40, 60, 40, 60, 60, 40, 60]]}]})");
+  ASSERT_EQ(dataset.images.size(), 1);
+  EXPECT_EQ(dataset.images[0].objects.size(), 4);
 }
 
 // A disc keeps its shape within a pixel, with far fewer vertices than pixel edges.

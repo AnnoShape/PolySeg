@@ -21,6 +21,8 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Alt+Click` / `Alt+Shift+Click` | While drawing: follow the outline of a neighbour to here, the shorter / longer way |
 | | `Alt+Drag` | Move a whole polygon |
 | | `Alt+Arrows` / `Alt+Shift+Arrows` | Move the selected polygon by 1 / 10 image pixels |
+| | `Ctrl+Shift+J` | Join the selected polygon with the one clicked next (hole or part) |
+| | `Ctrl+Shift+K` | Split an object into its parts and holes |
 | Edit | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | | `Ctrl+C` / `Ctrl+V` | Copy / paste polygon |
 | Navigation | `Right` / `Left` | Next / previous image |

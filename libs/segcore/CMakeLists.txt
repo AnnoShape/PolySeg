@@ -2,6 +2,7 @@ add_library(segcore STATIC
     src/artifact.cpp
     src/history.cpp
     src/geometry.cpp
+    src/rings.cpp
     src/shared_edges.cpp
     src/normalized_format_serializer.cpp
     src/coco_serializer.cpp

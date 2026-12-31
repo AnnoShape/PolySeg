@@ -30,6 +30,24 @@ are rewritten with 6 decimals on the next save.
 1 0.500000 0.300000 0.550000 0.280000 0.600000 0.320000
 ```
 
+## Holes and Parts
+
+An object with holes or with several parts is also one line. Its outlines are connected by bridges: a
+bridge goes from a vertex of one outline to a vertex of the next one and returns the same way, so its
+two ends are repeated exactly. A square `a b c d` with the hole `h i j` is written as
+
+```
+a b h i j h b c d
+```
+
+A bridge has no width, so programs that fill the line as one polygon get the right area: the hole
+stays empty and nothing is added between parts. Some draw the bridge as a thin line, for example
+when they rasterize it into a mask. Tools that merge the parts of COCO objects for YOLO training use
+the same method. PolySeg finds the outlines again when it reads the line and shows them without the
+bridges.
+
+## Unreadable Lines
+
 **Lines PolySeg cannot read** (for example YOLO bounding-box lines, an invalid class id or
 non-numeric coordinates) are reported in the log and the status bar. Before the first rewrite of
 such a file it is copied to `labels/<name>.txt.bak` (`.bak.1`, `.bak.2`, ... if a backup already

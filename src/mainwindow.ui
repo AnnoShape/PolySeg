@@ -121,6 +121,8 @@
     <addaction name="separator"/>
     <addaction name="actionDelete"/>
     <addaction name="actionChangeSelectedClass"/>
+    <addaction name="actionJoinPolygons"/>
+    <addaction name="actionSplitPolygon"/>
    </widget>
    <widget class="QMenu" name="menuTools">
     <property name="title">
@@ -285,6 +287,28 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+G</string>
+   </property>
+  </action>
+  <action name="actionJoinPolygons">
+   <property name="text">
+    <string>Join With Polygon...</string>
+   </property>
+   <property name="toolTip">
+    <string>Make one object of the selected polygon and the one clicked next; a polygon inside the other becomes a hole</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+J</string>
+   </property>
+  </action>
+  <action name="actionSplitPolygon">
+   <property name="text">
+    <string>Split Into Polygons</string>
+   </property>
+   <property name="toolTip">
+    <string>Make a separate polygon of every part and hole of the selected object</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+K</string>
    </property>
   </action>
   <action name="actionMoveSharedPoints">
