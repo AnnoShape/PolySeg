@@ -25,7 +25,7 @@ built or installed. The computer needs:
 |-----------|-------------|
 | Processor | 64-bit x86 (`x86_64`, also called amd64); ARM computers are not supported |
 | Distribution | Ubuntu 22.04 LTS or 24.04 LTS (supported). The AppImage is built on Ubuntu 22.04, so other distributions with glibc 2.35 or newer (`ldd --version` prints it) usually work but are not tested |
-| Desktop | An X11 or Wayland session. Graphics driver (OpenGL/EGL), fontconfig and the core X11 libraries come from the system, as for every AppImage; a desktop installation has them |
+| Desktop | An X11 or Wayland session. Graphics driver (OpenGL/EGL), fontconfig and the core X11 libraries come from the system, as for every AppImage; a desktop installation has them. On a minimal system: `sudo apt install libopengl0 libgl1 libegl1 libfontconfig1 libfreetype6 libx11-6 libx11-xcb1 libxcb1 libwayland-client0` |
 | FUSE | `fusermount3` or `fusermount`, used to mount the AppImage; Ubuntu desktops have it. `libfuse2` is not needed. Without FUSE (containers, some minimal systems) start it with `--appimage-extract-and-run` |
 | User | A normal user account: PolySeg refuses to run as root (see [Running as root](#running-as-root)) |
 | RAM, disk, display | As in [System](#system) above |
