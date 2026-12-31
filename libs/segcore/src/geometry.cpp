@@ -144,4 +144,23 @@ double PolygonDoubleArea(const std::vector<Point2D>& pts)
   return std::abs(sum);
 }
 
+Point2D ClampTranslation(const std::vector<Point2D>& pts, Point2D delta, double width,
+                         double height)
+{
+  const BoundingBox box = PolygonBoundingBox(pts);
+  return {std::clamp(delta.x, std::min(0.0, -box.x), std::max(0.0, width - (box.x + box.width))),
+          std::clamp(delta.y, std::min(0.0, -box.y), std::max(0.0, height - (box.y + box.height)))};
+}
+
+std::vector<Point2D> Translated(const std::vector<Point2D>& pts, Point2D delta)
+{
+  std::vector<Point2D> moved = pts;
+  for (Point2D& p : moved)
+  {
+    p.x += delta.x;
+    p.y += delta.y;
+  }
+  return moved;
+}
+
 }  // namespace segcore

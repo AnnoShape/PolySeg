@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 
+#include <segcore/geometry.h>
+
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -44,10 +46,12 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolTip>
+#include <QTreeView>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include "aipluginmanager.h"
 #include "batchreport.h"
@@ -73,6 +77,7 @@
 #include "metadataimportsettingsdialog.h"
 #include "navigationkeys.h"
 #include "newprojectdialog.h"
+#include "objectlist.h"
 #include "pluginwizard.h"
 #include "polygoncanvas.h"
 #include "projectcreator.h"
@@ -382,6 +387,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   qApp->installEventFilter(this);
 
   SetupImageListDock();
+  SetupObjectListDock();
+  SetupMovePolygonMenu();
 
   // Load keyboard shortcuts
   LoadShortcuts();
@@ -519,9 +526,10 @@ void MainWindow::ChangeFillOpacity()
 
 void MainWindow::UpdateViewFilterIndicator()
 {
-  const QString summary =
-      ViewFilterSummary(ui->actionHidePolygons->isChecked(),
-                        ui->actionCurrentClassOnly->isChecked(), ui->actionOutlinesOnly->isChecked());
+  const QString summary = ViewFilterSummary(
+      ui->actionHidePolygons->isChecked(), ui->actionCurrentClassOnly->isChecked(),
+      ui->actionOutlinesOnly->isChecked(),
+      object_list_model_ != nullptr ? object_list_model_->HiddenCount() : 0);
   view_filter_label_->setText(summary);
   view_filter_label_->setVisible(!summary.isEmpty());
 }
@@ -1655,6 +1663,69 @@ void MainWindow::SetupImageListDock()
           &ImageListModel::RefreshAll);
   connect(ai_plugin_manager_, &AIPluginManager::DetectionComplete, this,
           [this]() { image_list_model_->RefreshImage(current_image_path_); });
+}
+
+void MainWindow::SetupObjectListDock()
+{
+  object_list_model_ = new ObjectListModel(this);
+  object_list_dock_ = new ObjectListDock(object_list_model_, this);
+  addDockWidget(Qt::LeftDockWidgetArea, object_list_dock_);
+  ui->menuView->insertAction(go_to_image_action_, object_list_dock_->toggleViewAction());
+  object_list_dock_->View()->addAction(ui->actionDelete);  // its context menu
+  connect(object_list_dock_, &ObjectListDock::ObjectActivated, ui->label,
+          &PolygonCanvas::SelectObject);
+  connect(object_list_model_, &ObjectListModel::VisibilityEdited, this,
+          [this](segcore::SegmentId id, bool visible)
+          { ui->label->SetObjectHidden(id, !visible); });
+  connect(ui->label, &PolygonCanvas::SelectionChanged, this, &MainWindow::RefreshObjectList);
+}
+
+void MainWindow::RefreshObjectList()
+{
+  if (object_list_dock_ == nullptr)
+    return;  // still being constructed
+  QVector<ObjectListModel::Object> objects;
+  segcore::SegmentId selected = segcore::kInvalidSegmentId;
+  if (const segcore::IAnnotationSet* set = ui->label->GetAnnotationSet())
+  {
+    const QStringList names = ClassNamesById(project_config_.GetClasses());
+    const QVector<QColor> colors = BuildClassColorTable();
+    for (const segcore::Segment& seg : set->GetSegments())
+    {
+      const QString name = names.value(seg.class_id);
+      objects.append({seg.id, name.isEmpty() ? QString("class %1").arg(seg.class_id) : name,
+                      colors.value(seg.class_id, Qt::red), static_cast<int>(seg.points.size()),
+                      segcore::PolygonDoubleArea(seg.points) / 2.0,
+                      !ui->label->IsObjectHidden(seg.id)});
+    }
+    selected = set->GetSelectedSegmentId();
+  }
+  object_list_model_->SetObjects(objects);
+  object_list_dock_->SetSelectedObject(selected);
+  UpdateViewFilterIndicator();
+}
+
+void MainWindow::SetupMovePolygonMenu()
+{
+  auto* menu = new QMenu("Move Polygon", this);
+  ui->menuEdit->insertMenu(ui->actionChangeSelectedClass, menu);
+  const std::pair<const char*, QPointF> directions[] = {
+      {"Left", {-1, 0}}, {"Right", {1, 0}}, {"Up", {0, -1}}, {"Down", {0, 1}}};
+  for (const int step : {1, 10})
+  {
+    for (const auto& [direction, unit] : directions)
+    {
+      QString name = QStringLiteral("Move Polygon %1").arg(direction);
+      if (step > 1)
+        name += QStringLiteral(" %1 px").arg(step);
+      QAction* action = menu->addAction(name);
+      connect(action, &QAction::triggered, this,
+              [this, delta = unit * step]() { ui->label->MoveSelectedPolygon(delta); });
+      move_polygon_actions_[name] = action;
+    }
+    if (step == 1)
+      menu->addSeparator();
+  }
 }
 
 void MainWindow::OnImageShown()
@@ -2989,6 +3060,8 @@ void MainWindow::ShowProjectStatistics()
 
 void MainWindow::UpdateStatusBar()
 {
+  RefreshObjectList();
+
   // Left: Current action (with split info if enabled)
   int polygon_count = ui->label->GetAnnotationCount();
   QString left_text;
@@ -3425,6 +3498,14 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Paste Polygon"] = ui->actionPaste;
   action_map["Delete Selected"] = ui->actionDelete;
   action_map["Change Class of Selected"] = ui->actionChangeSelectedClass;
+  action_map["Move Polygon Left"] = move_polygon_actions_.value("Move Polygon Left");
+  action_map["Move Polygon Left 10 px"] = move_polygon_actions_.value("Move Polygon Left 10 px");
+  action_map["Move Polygon Right"] = move_polygon_actions_.value("Move Polygon Right");
+  action_map["Move Polygon Right 10 px"] = move_polygon_actions_.value("Move Polygon Right 10 px");
+  action_map["Move Polygon Up"] = move_polygon_actions_.value("Move Polygon Up");
+  action_map["Move Polygon Up 10 px"] = move_polygon_actions_.value("Move Polygon Up 10 px");
+  action_map["Move Polygon Down"] = move_polygon_actions_.value("Move Polygon Down");
+  action_map["Move Polygon Down 10 px"] = move_polygon_actions_.value("Move Polygon Down 10 px");
   action_map["Zoom In"] = ui->actionZoomIn;
   action_map["Zoom Out"] = ui->actionZoomOut;
   action_map["Reset Zoom"] = ui->actionResetZoom;

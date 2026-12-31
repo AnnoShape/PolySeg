@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QPoint>
+#include <QSet>
 #include <QTimer>
 #include <QVector>
 
@@ -82,6 +83,14 @@ class PolygonCanvas : public QLabel
   // Returns false (nothing changed) without a visible selected polygon or if it already has
   // class_id.
   bool SetSelectedPolygonClass(int class_id);
+  // Moves the selected polygon by delta image pixels, stopped at the image border, as one
+  // undoable step and emits PolygonsChanged. Returns false if nothing moved.
+  bool MoveSelectedPolygon(const QPointF& delta);
+  // Selects a polygon by id, also in the read-only view. A hidden or unknown one is not selected.
+  void SelectObject(segcore::SegmentId id);
+  // Hides or shows single polygons (view only, never saved). Another image shows all again.
+  void SetObjectHidden(segcore::SegmentId id, bool hidden);
+  bool IsObjectHidden(segcore::SegmentId id) const { return hidden_ids_.contains(id); }
 
   // Read-only view (an image whose labels cannot be saved). Pan, zoom and copy still
   // work; clicks, editing keys, undo/redo, paste, fitting and plugin polygons change nothing.
@@ -160,6 +169,9 @@ class PolygonCanvas : public QLabel
 
  signals:
   void PolygonsChanged();
+  // The selection or the hidden polygons changed without a change of the polygons. Selection
+  // changes made by an edit are reported by PolygonsChanged alone.
+  void SelectionChanged();
   void CurrentClassChanged(int class_id);
   void EdgeAssistMessage(const QString& message);
   // Temperature under the cursor while isotherms are shown; empty when there is none. The value
@@ -206,6 +218,12 @@ class PolygonCanvas : public QLabel
   QPointF DisplayPoint(const segcore::Segment& seg, int index) const;
   QPointF DragTarget(const QPointF& pos, Qt::KeyboardModifiers modifiers);
   void ResetDrag();
+  // Alt+press at `pos`: selects the polygon there and prepares moving it. Returns false when no
+  // visible polygon is there.
+  bool StartMove(const QPointF& pos, const QPoint& widget_pos);
+  // How far the pressed polygon moves for a cursor at `pos`, stopped at the image border.
+  segcore::Point2D MoveDelta(const QPointF& pos) const;
+  bool MovePolygon(segcore::SegmentId id, segcore::Point2D delta);
   QPointF ApplySnap(const QPointF& pos) const;
   // Rings for Ctrl+Shift (vertex to move) or Ctrl (vertex to delete, edge to insert on) at
   // the cursor; all cleared for other modifiers.
@@ -296,6 +314,11 @@ class PolygonCanvas : public QLabel
   bool press_consumed_ = false;
   QPoint drag_press_pos_;  // widget coordinates of the press
   QPointF drag_target_;    // image coordinates where the dragged vertex will land (after snaps)
+  // Polygon pressed with Alt. Like a vertex it moves only after DRAG_START_DISTANCE.
+  segcore::SegmentId move_segment_id_ = segcore::kInvalidSegmentId;
+  bool move_active_ = false;
+  QPointF move_press_pos_;       // image coordinates of the press
+  segcore::Point2D move_delta_;  // shown while moving, applied on release
   QVector<QColor> class_colors_;
   int drawing_class_id_ = -1;
 
@@ -312,6 +335,7 @@ class PolygonCanvas : public QLabel
   QPoint pan_last_global_;
 
   bool polygons_hidden_ = false;
+  QSet<segcore::SegmentId> hidden_ids_;
   bool fill_polygons_ = false;
   double fill_opacity_ = 0.3;
   bool outlines_only_ = false;

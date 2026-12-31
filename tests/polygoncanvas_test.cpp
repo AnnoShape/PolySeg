@@ -3055,3 +3055,128 @@ TEST_F(PolygonCanvasLiveWireThrottleTest, PreviewIsPaintedAsGreenDashes)
   ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
   EXPECT_GT(CountPixels(Render(canvas_), qRgb(0, 255, 0)), 0);
 }
+
+class PolygonMoveTest : public testing::Test
+{
+ protected:
+  void SetUp() override
+  {
+    canvas_.setPixmap(GrayPixmap(200, 200));
+    canvas_.SetAnnotationSet(&set_);
+    canvas_.show();
+    a_ = set_.AddSegment(0, {{20, 20}, {80, 20}, {80, 80}, {20, 80}});
+    b_ = set_.AddSegment(0, {{60, 60}, {120, 60}, {120, 120}, {60, 120}});
+  }
+  void TearDown() override { canvas_.SetAnnotationSet(nullptr); }
+
+  void Send(QEvent::Type type, const QPoint& pos, Qt::KeyboardModifiers modifiers)
+  {
+    const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+    const Qt::MouseButtons buttons =
+        type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+    QMouseEvent event(type, QPointF(pos), QPointF(canvas_.mapToGlobal(pos)), button, buttons,
+                      modifiers);
+    QApplication::sendEvent(&canvas_, &event);
+  }
+  void Drag(const QPoint& from, const QPoint& to)
+  {
+    Send(QEvent::MouseButtonPress, from, Qt::AltModifier);
+    Send(QEvent::MouseMove, to, Qt::AltModifier);
+    Send(QEvent::MouseButtonRelease, to, Qt::AltModifier);
+  }
+  segcore::Point2D First(segcore::SegmentId id) const { return set_.GetSegment(id)->points[0]; }
+
+  segcore::AnnotationSet set_;
+  PolygonCanvas canvas_;
+  segcore::SegmentId a_ = 0;
+  segcore::SegmentId b_ = 0;
+};
+
+TEST_F(PolygonMoveTest, AltDragMovesThePolygonAsOneStep)
+{
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  Drag({40, 40}, {50, 45});
+  EXPECT_EQ(First(a_), (segcore::Point2D{30, 25}));
+  EXPECT_EQ(First(b_), (segcore::Point2D{60, 60}));
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  EXPECT_EQ(changed.count(), 1);
+  canvas_.Undo();
+  EXPECT_EQ(First(a_), (segcore::Point2D{20, 20}));
+}
+
+TEST_F(PolygonMoveTest, SelectedPolygonIsMovedFromUnderAnother)
+{
+  canvas_.SelectObject(a_);
+  Drag({70, 70}, {80, 70});  // inside both, b is on top
+  EXPECT_EQ(First(a_), (segcore::Point2D{30, 20}));
+  EXPECT_EQ(First(b_), (segcore::Point2D{60, 60}));
+}
+
+TEST_F(PolygonMoveTest, StopsAtTheImageBorder)
+{
+  Drag({40, 40}, {0, 45});
+  EXPECT_EQ(First(a_), (segcore::Point2D{0, 25}));
+}
+
+TEST_F(PolygonMoveTest, AltClickOnlySelects)
+{
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  Drag({40, 40}, {41, 41});  // below the drag distance
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  EXPECT_EQ(First(a_), (segcore::Point2D{20, 20}));
+  EXPECT_EQ(changed.count(), 0);
+}
+
+TEST_F(PolygonMoveTest, EscapeCancelsTheMove)
+{
+  Send(QEvent::MouseButtonPress, {40, 40}, Qt::AltModifier);
+  Send(QEvent::MouseMove, {60, 60}, Qt::AltModifier);
+  EXPECT_EQ(canvas_.cursor().shape(), Qt::SizeAllCursor);
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_NE(canvas_.cursor().shape(), Qt::SizeAllCursor);
+  Send(QEvent::MouseButtonRelease, {60, 60}, Qt::AltModifier);
+  EXPECT_EQ(First(a_), (segcore::Point2D{20, 20}));
+}
+
+TEST_F(PolygonMoveTest, AltClickWhileDrawingAddsAPoint)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  QTest::mouseClick(&canvas_, Qt::LeftButton, Qt::NoModifier, {150, 150});
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+  Drag({40, 40}, {40, 40});
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 2u);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+}
+
+TEST_F(PolygonMoveTest, KeysMoveTheSelectedPolygonOnly)
+{
+  EXPECT_FALSE(canvas_.MoveSelectedPolygon({1, 0}));
+  canvas_.SelectObject(b_);
+  EXPECT_TRUE(canvas_.MoveSelectedPolygon({-10, 1}));
+  EXPECT_EQ(First(b_), (segcore::Point2D{50, 61}));
+  EXPECT_TRUE(canvas_.MoveSelectedPolygon({500, 0}));
+  EXPECT_FALSE(canvas_.MoveSelectedPolygon({1, 0}));  // at the border: no empty undo step
+  canvas_.SetReadOnly(true);
+  EXPECT_FALSE(canvas_.MoveSelectedPolygon({-1, 0}));
+  Drag({40, 40}, {60, 60});
+  EXPECT_EQ(First(a_), (segcore::Point2D{20, 20}));
+}
+
+TEST_F(PolygonMoveTest, HiddenObjectIsNeitherSelectedNorHit)
+{
+  canvas_.SelectObject(b_);
+  QSignalSpy selection(&canvas_, &PolygonCanvas::SelectionChanged);
+  canvas_.SetObjectHidden(b_, true);
+  EXPECT_GE(selection.count(), 1);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+  canvas_.SelectObject(b_);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+  canvas_.SelectPolygon({70, 70});
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  canvas_.SetObjectHidden(b_, false);
+  canvas_.SelectPolygon({70, 70});
+  EXPECT_EQ(set_.GetSelectedSegmentId(), b_);
+  canvas_.SetObjectHidden(b_, true);
+  canvas_.SetAnnotationSet(&set_);
+  EXPECT_FALSE(canvas_.IsObjectHidden(b_));
+}

@@ -30,6 +30,8 @@ struct BatchDetectSummary;
 struct ImportedDataset;
 class ClassGuidelineWindow;
 class ImageListDock;
+class ObjectListDock;
+class ObjectListModel;
 class ImageListModel;
 
 class MainWindow : public QMainWindow
@@ -313,6 +315,10 @@ class MainWindow : public QMainWindow
   void RefreshClassGuideline();
   // Image list dock and Go to Image action; called once by the constructor.
   void SetupImageListDock();
+  void SetupObjectListDock();
+  // Shows the polygons, selection and hidden polygons of the canvas in the object list.
+  void RefreshObjectList();
+  void SetupMovePolygonMenu();
   // After an image was shown: marks it in the image list and stores it as the project's last
   // image (see imageresume.h).
   void OnImageShown();
@@ -395,6 +401,9 @@ class MainWindow : public QMainWindow
   // label write
   ImageListModel* image_list_model_ = nullptr;
   ImageListDock* image_list_dock_ = nullptr;
+  ObjectListModel* object_list_model_ = nullptr;
+  ObjectListDock* object_list_dock_ = nullptr;
+  QMap<QString, QAction*> move_polygon_actions_;  // by shortcut name
   QAction* go_to_image_action_ = nullptr;
 
   segcore::Project project_core_;

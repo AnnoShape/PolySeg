@@ -196,3 +196,24 @@ TEST(HitTestSegmentTest, SubPixelPositions)
   EXPECT_EQ(HitTestSegment(segs, {99.75, 0.25}), 1u);
   EXPECT_EQ(HitTestSegment(segs, {100.25, 50.0}), kInvalidSegmentId);
 }
+
+TEST(TranslationTest, StopsAtTheImageBorder)
+{
+  const std::vector<Point2D> square = {{10, 20}, {30, 20}, {30, 40}, {10, 40}};
+  EXPECT_EQ(ClampTranslation(square, {5, -5}, 100, 50), (Point2D{5, -5}));
+  EXPECT_EQ(ClampTranslation(square, {-25, 25}, 100, 50), (Point2D{-10, 10}));
+  EXPECT_EQ(ClampTranslation(square, {500, -500}, 100, 50), (Point2D{70, -20}));
+}
+
+TEST(TranslationTest, VerticesOutsideTheImageDoNotGoFurtherOut)
+{
+  const std::vector<Point2D> outside = {{-5, 0}, {10, 0}, {10, 10}};
+  EXPECT_EQ(ClampTranslation(outside, {-3, 0}, 100, 50), (Point2D{0, 0}));
+  EXPECT_EQ(ClampTranslation(outside, {3, 0}, 100, 50), (Point2D{3, 0}));
+}
+
+TEST(TranslationTest, MovesEveryPoint)
+{
+  EXPECT_EQ(Translated({{1, 2}, {3.5, 4}}, {0.5, -1}), (std::vector<Point2D>{{1.5, 1}, {4, 3}}));
+  EXPECT_TRUE(Translated({}, {1, 1}).empty());
+}

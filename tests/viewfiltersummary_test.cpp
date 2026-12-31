@@ -18,3 +18,9 @@ TEST(ViewFilterSummaryTest, ListsEachActiveFilter)
   EXPECT_EQ(ViewFilterSummary(false, false, true), "Outlines only (O)");
   EXPECT_EQ(ViewFilterSummary(false, true, true), "Current class only (C) | Outlines only (O)");
 }
+
+TEST(ViewFilterSummaryTest, CountsHiddenObjects)
+{
+  EXPECT_EQ(ViewFilterSummary(false, false, false, 2), "Hidden objects: 2");
+  EXPECT_EQ(ViewFilterSummary(true, false, false, 2), "Polygons hidden (H)");
+}

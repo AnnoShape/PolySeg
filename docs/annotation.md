@@ -21,10 +21,17 @@ untouched, orange AI detections to review, blue reviewed with no objects, green 
 cannot be read) and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an
 image by number or file name. A project reopens at the image shown last.
 
+The **Objects** panel (View > Objects) lists the polygons of the shown image with class, number of
+points and area in pixels. Click a row to select the polygon, clear its check box to hide it (only
+on the screen, until another image is opened; the status bar shows the number), `Del` deletes it.
+
 ### Editing and View Tools
 
 - **Vertices**: drag to move, `Ctrl+Click` to insert or delete, `Ctrl+Shift+Click` to move the
   nearest vertex to the cursor.
+- **Whole polygon**: `Alt+Drag` inside a polygon moves it, `Alt+Arrows` moves the selected one by
+  1 pixel and `Alt+Shift+Arrows` by 10. It stops at the image border. If the window manager uses
+  `Alt+Drag` to move windows, use the keys or change that setting of the desktop.
 - **Undo/redo** (50 steps) and copy/paste of polygons between images.
 - **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
   outlines only, current class only.
