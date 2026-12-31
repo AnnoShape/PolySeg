@@ -1438,6 +1438,20 @@ TEST_F(MainWindowProjectStateTest, OpenRecentOfOpenProjectActivatesItsWindow)
   ASSERT_EQ(others.size(), 1);
   EXPECT_EQ(others.first(), window_b);
   EXPECT_EQ(StateOf(*window_), before);
+
+  // A closed window is not shown again: the project is read from disk in a new one.
+  ASSERT_TRUE(window_b->close());
+  DriveDialogs([&action]() { action.trigger(); });
+  int visible = 0;
+  for (MainWindow* window : OtherWindows(window_.get()))
+  {
+    if (window->isVisible())
+    {
+      ++visible;
+      EXPECT_NE(window, window_b);
+    }
+  }
+  EXPECT_EQ(visible, 1);
 }
 
 // The end of a background batch is reported in the progress window, without a modal box

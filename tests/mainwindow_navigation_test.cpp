@@ -855,6 +855,33 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesRefusesSharedLabelFileNames)
   EXPECT_TRUE(window_->ImageList().contains("metadata_u_2x2.png"));
 }
 
+// A TIFF that is not numeric is listed only with tif in the image extensions: say so.
+TEST_F(MainWindowNavigationTest, AddImagesNamesFilesThatAreNotListed)
+{
+  const QString source = root_.path() + "/broken.tif";
+  QFile file(source);
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  file.write("not a TIFF");
+  file.close();
+  const QStringList boxes = RecordMessageBoxes([&]() { window_->AddImageFiles({source}); });
+  ASSERT_EQ(boxes.size(), 1);
+  EXPECT_TRUE(boxes[0].contains("not shown in the image list:")) << boxes[0].toStdString();
+  EXPECT_TRUE(boxes[0].contains("broken.tif")) << boxes[0].toStdString();
+}
+
+// The first polygon of an image changes the count in the title without a rescan.
+TEST_F(MainWindowNavigationTest, TitleCountsLabeledImagesAfterAutoSave)
+{
+  ASSERT_TRUE(window_->windowTitle().contains("[1 labeled / "))
+      << window_->windowTitle().toStdString();
+  window_->NavigateToImage(2);
+  ASSERT_EQ(Current(), "c.png");
+  AddTriangle(2);
+  canvas_->FinishCurrentPolygon();
+  EXPECT_TRUE(window_->windowTitle().contains("[2 labeled / "))
+      << window_->windowTitle().toStdString();
+}
+
 // Images that differ only in extension or case would share labels/<stem>.txt: Add
 // Images refuses them and says why, also within one batch.
 TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)

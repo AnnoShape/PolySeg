@@ -5,6 +5,7 @@
 #include <QVBoxLayout>
 
 #include "builtinplugins.h"
+#include "plugincommand.h"
 #include "pythonenvironmentmanager.h"
 #include "wizardpages/configurationpage.h"
 #include "wizardpages/customconfigurationpage.h"
@@ -177,8 +178,11 @@ PluginConfig PluginWizard::BuildPluginConfig() const
   // activation). An interpreter entered explicitly for a custom plugin wins.
   if (config.use_project_venv && config.interpreter.isEmpty())
   {
-    config.interpreter = PythonEnvironmentManager::GetVenvPythonPath(
-        PythonEnvironmentManager::GetVenvPath(project_dir_));
+    // Relative to the project, so that a moved or copied project uses its own environment.
+    config.interpreter =
+        plugincommand::ToProjectPath(PythonEnvironmentManager::GetVenvPythonPath(
+                                         PythonEnvironmentManager::GetVenvPath(project_dir_)),
+                                     project_dir_);
   }
 
   return config;

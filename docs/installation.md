@@ -9,7 +9,7 @@ PolySeg is available as an [AppImage](#appimage-ubuntu-and-other-x86_64-linux) f
 
 | Component | Requirement |
 |-----------|-------------|
-| Operating system | Linux, tested on Ubuntu 24.04 (x86_64), or 64-bit Windows 10 or 11 |
+| Operating system | Linux, tested on Ubuntu 24.04 (x86_64), or 64-bit Windows 10 or 11 (tested only under Wine) |
 | RAM | 4 GB minimum, 8 GB recommended |
 | Disk | About 100 MB for the application, plus your data |
 | Display | 1280x720 or more |
@@ -25,7 +25,7 @@ built or installed. The computer needs:
 |-----------|-------------|
 | Processor | 64-bit x86 (`x86_64`, also called amd64); ARM computers are not supported |
 | Distribution | Ubuntu 22.04 LTS or 24.04 LTS (supported). The AppImage is built on Ubuntu 22.04, so other distributions with glibc 2.35 or newer (`ldd --version` prints it) usually work but are not tested |
-| Desktop | An X11 or Wayland session. Graphics driver (OpenGL/EGL), fontconfig and the core X11 libraries come from the system, as for every AppImage; a desktop installation has them |
+| Desktop | An X11 or Wayland session. Graphics driver (OpenGL/EGL), fontconfig and the core X11 libraries come from the system, as for every AppImage; a desktop installation has them. On a minimal system: `sudo apt install libopengl0 libgl1 libegl1 libfontconfig1 libfreetype6 libx11-6 libx11-xcb1 libxcb1 libwayland-client0` |
 | FUSE | `fusermount3` or `fusermount`, used to mount the AppImage; Ubuntu desktops have it. `libfuse2` is not needed. Without FUSE (containers, some minimal systems) start it with `--appimage-extract-and-run` |
 | User | A normal user account: PolySeg refuses to run as root (see [Running as root](#running-as-root)) |
 | RAM, disk, display | As in [System](#system) above |
@@ -154,7 +154,8 @@ Qt is included as shared libraries under the LGPL v3: the license texts and a no
 ## Windows
 
 The Windows package is a zip that runs from any folder. It needs 64-bit Windows 10 (1809 or newer)
-or Windows 11; Python 3 is needed only for [AI plugins](#ai-plugins-optional).
+or Windows 11; Python 3 is needed only for [AI plugins](#ai-plugins-optional). Version 1.0.0 was
+tested only under Wine, not on Windows itself.
 
 1. Download `PolySeg-X.Y.Z-win64.zip` and its `.sha256` file from the
    [Releases page](https://gitlab.com/lustachowicz/PolySeg/-/releases).

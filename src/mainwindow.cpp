@@ -676,6 +676,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
 
   int copied = 0;
   int skipped = 0;
+  QStringList added;
   QStringList failed;
   // Images that would share a label file with another project image
   QStringList stem_conflicts;
@@ -788,6 +789,7 @@ void MainWindow::AddImageFiles(const QStringList& files)
       }
 
       copied++;
+      added.append(prefixed_filename);
       project_images.append(prefixed_filename);
     }
     else
@@ -816,6 +818,22 @@ void MainWindow::AddImageFiles(const QStringList& files)
                    "\nSkipped, the label file name is already used by another image "
                    "(same name, other extension or case):\n%1\n")
                    .arg(stem_conflicts.join("\n"));
+  }
+  // For example an 8-bit TIFF while tif is only a raw data extension
+  QStringList unlisted;
+  for (const QString& name : added)
+  {
+    if (!image_list_.contains(name))
+      unlisted.append(name);
+  }
+  if (!unlisted.isEmpty())
+  {
+    message += QString(
+                   "\nCopied to images/, but not shown in the image list:\n%1\n"
+                   "8-bit, palette and RGB(A) TIFF files are shown when tif, tiff is added to "
+                   "Project Settings > Import/Export > Supported Image Extensions. A file that is "
+                   "not an image cannot be shown.\n")
+                   .arg(unlisted.join("\n"));
   }
   if (!failed.isEmpty())
   {
@@ -1134,6 +1152,7 @@ void MainWindow::ImportLabelDataset(const ImportedDataset& dataset)
   }
 
   image_list_model_->RefreshAll();
+  UpdateLabeledCount();
   if (current_image_index_ >= 0)
     LoadImageAtIndex(current_image_index_);  // its labels as they are on disk now
   const auto& classes = project_config_.GetClasses();
@@ -1305,7 +1324,12 @@ bool MainWindow::SaveCurrentImageLabels(LabelStore::SaveKind kind)
                              kSaveErrorTimeoutMs);
   }
   const bool label_written = labels.WriteLabelText(current_image_path_, text, kind, &error);
+  const int row = image_list_model_->RowOf(current_image_path_);
+  const auto old_state =
+      row >= 0 ? std::optional<ImageState>(image_list_model_->StateAt(row)) : std::nullopt;
   image_list_model_->RefreshImage(current_image_path_);
+  if (old_state.has_value() && image_list_model_->StateAt(row) != *old_state)
+    UpdateLabeledCount();
   if (label_written)
   {
     label_stamp_ = FileStamp::Capture(labels.LabelPath(current_image_path_));
@@ -1767,6 +1791,13 @@ void MainWindow::OnImageShown()
   imageresume::Store(settings, project_file_path_, image_list_[current_image_index_]);
 }
 
+void MainWindow::UpdateLabeledCount()
+{
+  project_config_.UpdateStatistics(image_list_.size(), Labels().CountLabeled(image_list_),
+                                   project_config_.GetTotalPolygons());
+  UpdateWindowTitle();
+}
+
 void MainWindow::UpdateWindowTitle()
 {
   QString title = "PolySeg";
@@ -1864,7 +1895,7 @@ void MainWindow::CreateNewProject()
 
 void MainWindow::OpenProject()
 {
-  const auto home = qgetenv("HOME");
+  const QString home = QDir::homePath();  // HOME is not set on Windows
   const QString project_dir = QFileDialog::getExistingDirectory(this, "Open PolySeg Project", home);
   if (!project_dir.isEmpty())
   {
@@ -1874,7 +1905,7 @@ void MainWindow::OpenProject()
 
 void MainWindow::OpenProjectFile()
 {
-  const auto home = qgetenv("HOME");
+  const QString home = QDir::homePath();  // HOME is not set on Windows
   const QString project_file = QFileDialog::getOpenFileName(
       this, "Open PolySeg Project File", home, "PolySeg Projects (*.polyseg);;All Files (*)");
   if (!project_file.isEmpty())
@@ -2365,12 +2396,11 @@ void MainWindow::RunAutoDetect()
 
 void MainWindow::RunTrainModel()
 {
-  // The split files list the labeled images on disk: save the current
-  // annotations first so that this image is included.
-  if (!AutoSaveCurrentImage())
+  // The split files list the labeled images on disk. Edits are saved as they are made, so
+  // only a failed save is retried here: saving always would turn AI detections that are
+  // shown for review (.meta) into an approved label.
+  if (!ConfirmCurrentImageSaved())
   {
-    QMessageBox::critical(this, "Training Not Started",
-                          "The current annotations could not be saved.\n\n" + last_save_error_);
     return;
   }
   ai_plugin_manager_->RunTrainModel();
@@ -2389,12 +2419,10 @@ void MainWindow::StopTraining()
 
 void MainWindow::RunBatchDetect()
 {
-  // The batch skips approved images; save the current annotations first so
-  // that an image approved by them is skipped too.
-  if (!AutoSaveCurrentImage())
+  // As in RunTrainModel(): only a failed save is retried, detections under review are not
+  // approved by starting a batch.
+  if (!ConfirmCurrentImageSaved())
   {
-    QMessageBox::critical(this, "Batch Detection Not Started",
-                          "The current annotations could not be saved.\n\n" + last_save_error_);
     return;
   }
   ai_plugin_manager_->RunBatchDetect();
@@ -2634,6 +2662,7 @@ void MainWindow::NextUnreviewedImage()
     else if (has_meta)
     {
       ai_plugin_manager_->LoadFromMetaFile(image_path);
+      UpdateStatusBar();  // the polygon count
       statusBar()->showMessage(
           QString("Reviewing AI detections - Edit and Approve/Reject (Image %1/%2)")
               .arg(idx + 1)
@@ -2994,6 +3023,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     batch_progress_->hide();
   }
   FlushTemperatureStatsCsv();
+  closed_ = true;
   QMainWindow::closeEvent(event);
 }
 
@@ -3728,10 +3758,15 @@ bool MainWindow::LoadProjectFile(const QString& project_file, QString* error)
   {
     // Loaded at startup without asking: no dialog before the window is shown.
     spdlog::warn("{}", missing.toStdString());
-    statusBar()->showMessage(
-        "Files this project refers to are missing (model or plugin script); "
-        "see Edit > Project Settings > AI / Model.",
-        kSaveErrorTimeoutMs);
+    // After the window is shown: a message set before is drawn over the status labels.
+    QTimer::singleShot(0, this,
+                       [this]()
+                       {
+                         statusBar()->showMessage(
+                             "Files this project refers to are missing (model or plugin script); "
+                             "see File > Project Settings > AI / Model.",
+                             kSaveErrorTimeoutMs);
+                       });
   }
   return true;
 }
@@ -3776,7 +3811,9 @@ MainWindow* MainWindow::FindProjectWindow(const QString& project_file)
   for (QWidget* widget : QApplication::topLevelWidgets())
   {
     auto* window = qobject_cast<MainWindow*>(widget);
-    if (window == nullptr || window->project_file_path_.isEmpty())
+    // A closed window stays in memory with the lists and counts of that time: the project is
+    // read again in a new window.
+    if (window == nullptr || window->project_file_path_.isEmpty() || window->closed_)
     {
       continue;
     }

@@ -41,6 +41,10 @@ class SettingsDialog : public QDialog
  public slots:
   void RefreshModelList();
 
+ protected:
+  // Scrolling a tab with the wheel must not change a value under the cursor.
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
  private slots:
   void OnApply();
   void OnSave();

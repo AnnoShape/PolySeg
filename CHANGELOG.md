@@ -55,4 +55,5 @@ are measurements.
 **Packages**
 
 - Linux: AppImage for x86_64 (Ubuntu 22.04 or newer). Windows: zip for 64-bit Windows 10 and 11
-  that runs without installation.
+  that runs without installation. The Windows package was tested only under Wine, not on Windows
+  itself; please report what does not work.
