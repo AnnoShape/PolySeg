@@ -1,4 +1,7 @@
+#include "aipluginmanager.h"
+
 #include <gtest/gtest.h>
+#include <segcore/annotation_set.h>
 
 #include <QApplication>
 #include <QDir>
@@ -6,23 +9,21 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
-#include <QSignalSpy>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 
-#include <segcore/annotation_set.h>
-
-#include "aipluginmanager.h"
 #include "plugintrust.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -208,6 +209,7 @@ class AIPluginManagerTest : public ::testing::Test
 
 TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   RunBatch();
 
   // Same format as a saved label file: class id, then normalized
@@ -221,6 +223,7 @@ TEST_F(AIPluginManagerTest, BatchDetectWritesMetaFile)
 
 TEST_F(AIPluginManagerTest, BatchAnnouncesIgnoredEnvSetupOnce)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   QImage(32, 24, QImage::Format_RGB32).save(project_ + "/images/img2.png", "PNG");
   PluginConfig plugin = config_.GetPluginConfig();
   plugin.env_setup = "conda activate thermal";
@@ -236,6 +239,7 @@ TEST_F(AIPluginManagerTest, BatchAnnouncesIgnoredEnvSetupOnce)
 
 TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   WriteFile("plugin.sh",
             "cat <<'EOF'\n"
             R"({"success": true, "detections": [)"
@@ -251,6 +255,7 @@ TEST_F(AIPluginManagerTest, BatchDetectClampsToImageLikeInteractiveDetection)
 
 TEST_F(AIPluginManagerTest, BatchDetectDropsDetectionOutsideImage)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   WriteFile("plugin.sh",
             "cat <<'EOF'\n"
             R"({"success": true, "detections": [)"
@@ -325,6 +330,7 @@ TEST_F(AIPluginManagerTest, BatchDetectEmptyResultReportsMetaRemovalFailure)
 // Runs as root too: QSaveFile cannot replace a directory with the .meta file.
 TEST_F(AIPluginManagerTest, BatchDetectMetaOverDirectoryReportsIt)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   ASSERT_TRUE(QDir().mkpath(project_ + "/labels/img.meta"));
 
   QSignalSpy status(&manager_, &AIPluginManager::StatusMessage);
@@ -482,6 +488,7 @@ TEST_F(AIPluginManagerTest, LoadFromMetaFileColorsPolygonsByClassId)
 // exported datasets use ids), not a list position; the name still has priority.
 TEST_F(AIPluginManagerTest, AutoDetectMapsClassIdById)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   for (int i = 0; i < 10; ++i) config_.AddClass(QString("tmp%1").arg(i), Qt::gray);  // ids 0..9
   config_.UpdateClass(5, "leg", Qt::red);
   config_.UpdateClass(2, "arm", Qt::green);
@@ -527,6 +534,7 @@ TEST_F(AIPluginManagerTest, AutoDetectMapsClassIdById)
 // vertices through an out-of-range int cast; that detection is now dropped.
 TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   WriteFile("plugin.sh",
             "cat <<'EOF'\n"
             R"({"success": true, "detections": [)"
@@ -568,6 +576,7 @@ TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionWithHugeCoordinate)
 // clamp; it has no area and is not added.
 TEST_F(AIPluginManagerTest, AutoDetectSkipsDetectionOutsideImage)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   WriteFile("plugin.sh",
             "cat <<'EOF'\n"
             R"({"success": true, "detections": [)"
@@ -655,6 +664,7 @@ TEST_F(AIPluginManagerTest, AutoDetectDeniedPluginRunsNothing)
 
 TEST_F(AIPluginManagerTest, BatchStopsWhenPluginChangesAndIsDenied)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   // The plugin edits itself, so the second image needs approval again.
   WriteFile("plugin.sh", QByteArray("echo '#' >> plugin.sh\ncat <<'EOF'\n") + kPluginJson +
                              "\nEOF\n");
@@ -679,6 +689,7 @@ TEST_F(AIPluginManagerTest, BatchStopsWhenPluginChangesAndIsDenied)
 
 TEST_F(AIPluginManagerTest, AutoDetectRunAndTrustRemembersPlugin)
 {
+  SKIP_ON_WINDOWS("runs a shell script");
   ForgetTrust();
   segcore::AnnotationSet annotations;
   PolygonCanvas canvas(nullptr);
@@ -706,6 +717,7 @@ class AIPluginManagerTrainingTest : public AIPluginManagerTest
  protected:
   void SetUp() override
   {
+    SKIP_ON_WINDOWS("runs a shell script");
     AIPluginManagerTest::SetUp();
     WriteFile("train.sh",
               "if [ \"$1\" = fail ]; then echo 'CUDA out of memory' >&2; exit 2; fi\nsleep 30\n");
@@ -893,7 +905,9 @@ int main(int argc, char** argv)
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings_dir.path());
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
   QApplication app(argc, argv);
-  if (!QSettings("PolySeg", "PolySeg").fileName().startsWith(settings_dir.path()))
+  // POLYSEG_TEST_WINE: see mainwindow_test.cpp.
+  if (!QSettings("PolySeg", "PolySeg").fileName().startsWith(settings_dir.path()) &&
+      !qEnvironmentVariableIsSet("POLYSEG_TEST_WINE"))
   {
     return kSkipped;
   }

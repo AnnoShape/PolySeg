@@ -15,14 +15,12 @@ void SetError(QString* error, const QString& message)
 
 }  // namespace
 
-bool WriteFile(const QString& path, const std::function<bool(QIODevice&)>& writer, Mode mode,
+bool WriteFile(const QString& path, const std::function<bool(QIODevice&)>& writer, Mode /*mode*/,
                QString* error)
 {
   QSaveFile file(path);
-  QIODevice::OpenMode open_mode = QIODevice::WriteOnly;
-  if (mode == Mode::kText) open_mode |= QIODevice::Text;
-
-  if (!file.open(open_mode))
+  // No QIODevice::Text in either mode, see Mode.
+  if (!file.open(QIODevice::WriteOnly))
   {
     SetError(error, QString("Cannot open %1 for writing: %2").arg(path, file.errorString()));
     return false;

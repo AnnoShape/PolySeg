@@ -14,6 +14,8 @@
 #include <limits>
 #include <memory>
 
+#include "skiponwindows.h"
+
 namespace
 {
 
@@ -391,6 +393,7 @@ TEST_F(EdgeAssistTest, ImportedImageNameFindsOriginalTemperatureFile)
 
 TEST_F(EdgeAssistTest, TemperatureFileCandidates)
 {
+  SKIP_ON_WINDOWS("uses absolute paths without a drive");
   EXPECT_TRUE(EdgeAssist::TemperatureFileCandidates(QString(), "/extra").isEmpty());
 
   const QStringList plain = EdgeAssist::TemperatureFileCandidates("/data/img/a.png", QString());

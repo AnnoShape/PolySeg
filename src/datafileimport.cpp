@@ -74,18 +74,22 @@ std::unique_ptr<QTemporaryFile> StageCopy(const QString& target, const QByteArra
 }
 
 // Moves the staged copy over `target`, replacing an existing file in one step (QFile::rename
-// refuses to overwrite).
-bool CommitCopy(QTemporaryFile* staged, const QString& target, QString* error)
+// refuses to overwrite). Without success the staged copy is removed.
+bool CommitCopy(std::unique_ptr<QTemporaryFile> staged, const QString& target, QString* error)
 {
+  const QString staged_path = staged->fileName();
+  staged->setAutoRemove(false);
+  // QTemporaryFile::close() keeps the file open; Windows does not rename an open file.
+  staged.reset();
   std::error_code ec;
-  std::filesystem::rename(std::filesystem::path(staged->fileName().toStdWString()),
+  std::filesystem::rename(std::filesystem::path(staged_path.toStdWString()),
                           std::filesystem::path(target.toStdWString()), ec);
   if (ec)
   {
     *error = QString::fromStdString(ec.message());
+    QFile::remove(staged_path);
     return false;
   }
-  staged->setAutoRemove(false);
   return true;
 }
 
@@ -324,7 +328,7 @@ void Batch::AddMissingCopy(const QString& source_base, FileResult* result)
     return;
   }
   staged = StageCopy(target, copy_text, &error);
-  if (!staged || !CommitCopy(staged.get(), target, &error))
+  if (!staged || !CommitCopy(std::move(staged), target, &error))
   {
     result->note = "temperature copy not added: " + error;
     return;
@@ -569,7 +573,7 @@ FileResult Batch::ImportOne(const QString& source_path)
     return result;
   }
   QString commit_error;
-  if (staged_copy && !CommitCopy(staged_copy.get(), temperature_path, &commit_error))
+  if (staged_copy && !CommitCopy(std::move(staged_copy), temperature_path, &commit_error))
   {
     result.reason =
         QString("image saved, but %1 could not be written: %2").arg(temperature_path, commit_error);

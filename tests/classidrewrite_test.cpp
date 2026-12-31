@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 
 #include "labelstore.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -262,6 +263,7 @@ TEST_F(ClassIdRewriteTest, UnusedClassChangesNothing)
 
 TEST_F(ClassIdRewriteTest, UnreadableFileIsReportedAndOthersAreRewritten)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   WriteProject();
   // A dangling symbolic link is listed but cannot be read.
   ASSERT_TRUE(QFile::link(labels_ + "/gone/d.png", labels_ + "/d.txt"));

@@ -35,6 +35,11 @@ struct PluginConfig;
 namespace plugincommand
 {
 
+// Program names under which Python 3 is looked up in PATH, preferred first:
+// `python3`, or `python` and the launcher `py` on Windows, where installers
+// provide no `python3`.
+QStringList PythonCommands();
+
 struct Invocation
 {
   QString program;

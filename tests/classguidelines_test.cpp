@@ -7,6 +7,8 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 
+#include "skiponwindows.h"
+
 namespace cg = classguidelines;
 
 namespace
@@ -85,6 +87,7 @@ TEST_F(ClassGuidelinesTest, RejectsPathsEscapingProject)
 
 TEST_F(ClassGuidelinesTest, RejectsSymlinksPointingOutside)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   ASSERT_TRUE(WriteBytes(outside_.filePath("secret.png"), "x"));
   if (!QFile::link(outside_.path(), ProjectPath("guidelines")))
   {
@@ -269,6 +272,7 @@ TEST_F(ClassGuidelinesTest, BuildGuidelineHtmlWithoutGuideline)
 
 TEST_F(ClassGuidelinesTest, RejectsUnresolvableSymlinks)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   if (!QFile::link(ProjectPath("loop.png"), ProjectPath("loop.png")))
   {
     GTEST_SKIP() << "symlinks not supported";
@@ -304,6 +308,7 @@ TEST_F(ClassGuidelinesTest, RejectsUnresolvableSymlinks)
 
 TEST_F(ClassGuidelinesTest, ProjectOpenedThroughSymlink)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   const QString alias = outside_.filePath("project_alias");
   if (!QFile::link(project_.path(), alias))
   {
@@ -328,6 +333,7 @@ TEST_F(ClassGuidelinesTest, ProjectOpenedThroughSymlink)
 
 TEST_F(ClassGuidelinesTest, ImportCopiesSymlinkInProjectPointingOutside)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   ASSERT_TRUE(WriteBytes(outside_.filePath("secret.png"), "outside"));
   if (!QFile::link(outside_.filePath("secret.png"), ProjectPath("link.png")))
   {
@@ -384,6 +390,7 @@ TEST_F(ClassGuidelinesTest, ImportShortensLongNames)
 
 TEST_F(ClassGuidelinesTest, ImportPrefixesWindowsDeviceNames)
 {
+  SKIP_ON_WINDOWS("such files cannot exist");
   QString relative;
   for (const QString& name : {"con.png", "NUL.png", "com1.png", "Lpt9.png", "aux.tar.png"})
   {

@@ -23,6 +23,9 @@ The complete LGPL v3 license text is available at:
 - Local Qt installation: `/usr/share/doc/qt6/LGPL_EXCEPTION.txt`
 - AppImage releases: `usr/share/doc/PolySeg/licenses/Qt-LGPL-3.0.txt` (with `Qt-GPL-3.0.txt` and
   `Qt-NOTICE.txt`; the bundled Qt libraries are in `usr/lib` and `usr/plugins`)
+- Windows zip: `doc/licenses/Qt-LGPL-3.0.txt` (with `Qt-GPL-3.0.txt`, `Qt-NOTICE.txt` and the
+  copyrights of the code inside Qt, `Qt-qtbase.spdx` and `Qt-qtimageformats.spdx`); the Qt libraries
+  are the `Qt6*.dll` files and the folders `imageformats`, `platforms`, `styles` and `tls`
 
 ### Qt Components Used
 
@@ -152,6 +155,11 @@ without including the above copyright and permission notices.
 **License:** Part of the compiler toolchain (typically GPL with GCC Runtime Library Exception)  
 **Note:** Dynamic linking ensures no license restrictions on this application
 
+The Windows zip contains the runtime of the compiler it was built with: `libstdc++-6.dll` and
+`libgcc_s_seh-1.dll` (GCC, GPL-3.0 with the GCC Runtime Library Exception) and
+`libwinpthread-1.dll` (mingw-w64, MIT and BSD licenses). Their license texts are in
+`doc/licenses/GCC-runtime-copyright.txt`, `Qt-GPL-3.0.txt` and `mingw-w64-copyright.txt`.
+
 ---
 
 ## Build Tools (Development Only)
@@ -168,7 +176,7 @@ The following tools are used during development but are not distributed with the
 
 `tools/screenshots/data/cow_infrared.jpg`, the source of the screenshots in `docs/`, is a public-domain
 thermal photo by the USDA Agricultural Research Service (photo: Craig Packer), taken from Wikimedia
-Commons; see `tools/screenshots/data/SOURCE.md`. It is not installed and not part of the AppImage.
+Commons; see `tools/screenshots/data/SOURCE.md`. It is not installed and not part of the packages.
 
 ---
 

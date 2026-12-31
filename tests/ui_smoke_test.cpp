@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequenceEdit>
@@ -59,6 +60,7 @@
 #include "pluginwizard.h"
 #include "projectconfig.h"
 #include "projectsettingstab.h"
+#include "pythonenvironmentmanager.h"
 #include "settingsdialog.h"
 #include "shortcuteditdialog.h"
 #include "shortcuthelp.h"
@@ -1490,7 +1492,8 @@ TEST(PluginWizardTest, EnvironmentPageInstallsAndVerifiesTheEnvironment)
   }
 
   // torch first (the Detectron2 build imports it), then the requirements without isolation.
-  QFile log(project.filePath(".venv/bin/calls.log"));
+  const QString python = PythonEnvironmentManager::GetVenvPythonPath(project.filePath(".venv"));
+  QFile log(QFileInfo(python).dir().filePath("calls.log"));
   ASSERT_TRUE(log.open(QIODevice::ReadOnly));
   const QStringList calls = QString::fromUtf8(log.readAll()).split('\n', Qt::SkipEmptyParts);
   ASSERT_EQ(calls.size(), 2);
@@ -1503,7 +1506,7 @@ TEST(PluginWizardTest, EnvironmentPageInstallsAndVerifiesTheEnvironment)
   ASSERT_EQ(wizard.currentId(), Page_Summary);
   const PluginConfig config = wizard.BuildPluginConfig();
   EXPECT_TRUE(config.use_project_venv);
-  EXPECT_EQ(config.interpreter, project.filePath(".venv/bin/python3"));
+  EXPECT_EQ(config.interpreter, python);
 }
 
 TEST(PluginWizardTest, EnvironmentPageShowsTheFailure)

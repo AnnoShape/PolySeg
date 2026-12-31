@@ -248,8 +248,11 @@ set_tests_properties(edgeassist_unit_tests PROPERTIES
 add_executable(aipluginmanager_tests
     aipluginmanager_test.cpp
     aipluginmanager_runner_test.cpp
-    pluginrunner_test.cpp
 )
+# QProcessPluginRunner tests run /bin/sh scripts.
+if(UNIX)
+    target_sources(aipluginmanager_tests PRIVATE pluginrunner_test.cpp)
+endif()
 
 target_link_libraries(aipluginmanager_tests PRIVATE
     gtest
@@ -288,13 +291,15 @@ add_executable(pluginservesession_tests
     qt_test_main.cpp
     pluginservesession_test.cpp
     batchdetectcontroller_test.cpp
-    oneshotpluginsession_test.cpp
     pythonenvironmentmanager_test.cpp
     modeldownloadmanager_test.cpp
 )
-# TrainingRun tests drive /bin/sh and POSIX signals (kill, pid_t).
+# These tests drive /bin/sh and POSIX signals (kill, pid_t).
 if(UNIX)
-    target_sources(pluginservesession_tests PRIVATE trainingrun_test.cpp)
+    target_sources(pluginservesession_tests PRIVATE
+        oneshotpluginsession_test.cpp
+        trainingrun_test.cpp
+    )
 endif()
 
 target_link_libraries(pluginservesession_tests PRIVATE
@@ -506,7 +511,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME markdown_links
         COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/check_markdown_links.py
             ${CMAKE_SOURCE_DIR}
-            README.md DEVELOPMENT.md THIRD-PARTY-LICENSES.md plugins/README.md
+            README.md DEVELOPMENT.md CHANGELOG.md THIRD-PARTY-LICENSES.md plugins/README.md
             tools/screenshots/README.md ${doc_pages}
     )
     # The checker must report the one dead link in the fixture.
@@ -517,8 +522,27 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(markdown_links_detect_dead PROPERTIES
         PASS_REGULAR_EXPRESSION "dead_link.md:4: dead link 'missing-file.md#section'"
     )
+    # Release tools: publishing scripts against a local fake GitLab and
+    # a fake gh (needs bash, curl and sha256sum), DLL collection.
+    if(NOT CMAKE_HOST_WIN32)
+        add_test(NAME release_tools_py_tests
+            COMMAND Python3::Interpreter -m unittest discover -b
+                -s ${CMAKE_CURRENT_SOURCE_DIR}/tools -p "test_*.py"
+        )
+        set_tests_properties(release_tools_py_tests PROPERTIES
+            ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1"
+            TIMEOUT 120
+        )
+    endif()
+    # CHANGELOG.md describes the version being built: its section becomes the
+    # release notes, so a version bump without one fails before the tag.
+    add_test(NAME changelog_has_version
+        COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/publish_gitlab_release.py
+            v${PROJECT_VERSION} --print-notes
+    )
 else()
-    message(WARNING "Python 3 not found: markdown_links tests are not registered")
+    message(WARNING "Python 3 not found: markdown_links, release tool and changelog tests "
+                    "are not registered")
 endif()
 
 # The version printed by the application comes from project(VERSION)

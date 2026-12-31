@@ -2,7 +2,13 @@
 # a Release build with unit tests and an install check, a Release build of
 # the application from a tree without submodules, the unit tests with
 # sanitizers, clang-tidy on the changed files and a clang-format check of the
-# changed lines. Tags v* also build the AppImage release.
+# changed lines. Tags v* also build the AppImage and the Windows zip and
+# publish them as a GitLab Release.
+
+stages:
+  - test
+  - deploy
+  - release
 
 workflow:
   rules:
@@ -13,7 +19,7 @@ workflow:
       when: never
     # master, and branch pushes without an MR yet.
     - if: $CI_COMMIT_BRANCH
-    # Release tags (DEVELOPMENT.md, "Cutting a Release").
+    # Release tags (DEVELOPMENT.md, "Cutting a release").
     - if: $CI_COMMIT_TAG =~ /^v/
 
 variables:
@@ -35,7 +41,7 @@ variables:
 .install-qt:
   script:
     - python3 -m venv /opt/venv
-    - /opt/venv/bin/pip install --quiet aqtinstall lcov_cobertura
+    - /opt/venv/bin/pip install --quiet aqtinstall==3.3.0 lcov_cobertura
     # download.qt.io redirects to a geo-selected mirror, and some mirrors
     # serve corrupted archives (checksum errors). Try fixed mirrors in order.
     - |
@@ -64,7 +70,7 @@ variables:
     - apt-get update
     - >
       apt-get install -y --no-install-recommends
-      build-essential cmake git ca-certificates lcov
+      build-essential cmake git ca-certificates curl lcov
       python3 python3-venv python3-numpy python3-yaml
       libgl1-mesa-dev libopengl-dev libegl1 libxkbcommon-dev
       libfontconfig1 libfreetype6 libglib2.0-0 libdbus-1-3
@@ -274,3 +280,105 @@ release-appimage-trial:
   artifacts:
     name: "PolySeg-$CI_COMMIT_SHORT_SHA-x86_64"
     expire_in: 1 week
+
+# Windows package, on tags v* only: cross-compiled on Linux with MinGW-w64
+# against the official Qt package win64_mingw (DEVELOPMENT.md, "Windows
+# package"). GCC 13 of Ubuntu 24.04 matches the compiler Qt was built with.
+release-windows:
+  image: ubuntu:24.04
+  stage: deploy
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  variables:
+    QT_WIN_DIR: "$CI_PROJECT_DIR/.qt-win"
+  cache:
+    # The Linux Qt provides moc, uic and rcc.
+    - key: "qt-$QT_VERSION-linux_gcc_64"
+      paths:
+        - .qt/
+      policy: pull
+    - key: "qt-$QT_VERSION-win64_mingw"
+      paths:
+        - .qt-win/
+  before_script:
+    - apt-get update
+    - >
+      apt-get install -y --no-install-recommends
+      cmake ninja-build git ca-certificates zip unzip
+      python3 python3-venv libglib2.0-0
+      g++-mingw-w64-x86-64-posix wine wine64
+    - !reference [.install-qt, script]
+    # Archives are checked by aqt against the SHA-256 of download.qt.io.
+    - |
+      tiff_plugin="$QT_WIN_DIR/$QT_VERSION/mingw_64/plugins/imageformats/qtiff.dll"
+      if [ ! -f "$tiff_plugin" ]; then
+        for base in $QT_MIRRORS; do
+          echo "Installing Qt $QT_VERSION for Windows from $base"
+          if /opt/venv/bin/aqt install-qt windows desktop "$QT_VERSION" win64_mingw \
+               --modules qtimageformats --archives qtbase \
+               --outputdir "$QT_WIN_DIR" --base "$base"; then
+            break
+          fi
+          rm -rf "$QT_WIN_DIR"
+        done
+        test -f "$tiff_plugin"
+      fi
+  script:
+    - >
+      cmake -G Ninja -S . -B build-windows
+      -DCMAKE_BUILD_TYPE=Release
+      -DCMAKE_TOOLCHAIN_FILE="$CI_PROJECT_DIR/cmake/mingw-w64-x86_64.cmake"
+      -DPOLYSEG_BUILD_TESTS=OFF
+      -DCMAKE_PREFIX_PATH="$QT_WIN_DIR/$QT_VERSION/mingw_64"
+      -DQT_HOST_PATH="$QT_DIR/$QT_VERSION/gcc_64"
+    - cmake --build build-windows --target PolySeg -j"$(nproc)"
+    # The tag must name the version in CMakeLists.txt project(VERSION).
+    - version=$(sed -n 's/^#define POLYSEG_VERSION "\(.*\)"$/\1/p' build-windows/generated/polyseg_version.h)
+    - >
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+      test "$CI_COMMIT_TAG" = "v$version" || { echo "tag $CI_COMMIT_TAG does not match project version $version"; exit 1; };
+      else echo "trial run without a tag: version check skipped"; fi
+    - tools/build_windows_zip.sh build-windows "$QT_WIN_DIR/$QT_VERSION/mingw_64" release
+    # Smoke test of the unpacked zip. Wine is not Windows: this only shows that
+    # the program loads with the packaged DLLs.
+    - unzip -q release/PolySeg-$version-win64.zip -d smoke-windows
+    - tools/smoke_test_windows.sh "smoke-windows/PolySeg-$version-win64" "$version"
+    - (cd release && sha256sum PolySeg-$version-win64.zip > PolySeg-$version-win64.zip.sha256)
+  artifacts:
+    name: "PolySeg-$CI_COMMIT_TAG-win64"
+    expire_in: never
+    paths:
+      - release/PolySeg-*-win64.zip
+      - release/PolySeg-*-win64.zip.sha256
+
+# Trial run of the Windows package from a branch or merge request pipeline,
+# started by hand.
+release-windows-trial:
+  extends: release-windows
+  rules:
+    - if: $CI_COMMIT_BRANCH || $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+  artifacts:
+    name: "PolySeg-$CI_COMMIT_SHORT_SHA-win64"
+    expire_in: 1 week
+
+# GitLab Release of the tag: both packages with their SHA-256 files, notes
+# from CHANGELOG.md. The files are copied to the generic package registry,
+# because job artifacts disappear with their pipeline and have no address that
+# names the version. Uses only the job token of this pipeline.
+publish-release:
+  image: ubuntu:24.04
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  needs:
+    - release-appimage
+    - release-windows
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates python3
+  script:
+    - python3 -I tools/publish_gitlab_release.py "$CI_COMMIT_TAG" release/PolySeg-*

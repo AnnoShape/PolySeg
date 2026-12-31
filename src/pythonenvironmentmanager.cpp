@@ -8,6 +8,8 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 
+#include "plugincommand.h"
+
 // PythonInfo implementation
 
 PythonInfo::PythonInfo()
@@ -198,7 +200,8 @@ void PythonEnvironmentManager::CreateProjectVenv(const QString& project_dir, con
   QString interpreter = python;
   if (interpreter.isEmpty())
   {
-    interpreter = python_info_.is_valid ? python_info_.path : QStringLiteral("python3");
+    interpreter =
+        python_info_.is_valid ? python_info_.path : plugincommand::PythonCommands().first();
   }
   current_venv_path_ = venv_path;
   venv_existed_ = QFileInfo::exists(venv_path);
@@ -360,8 +363,8 @@ void PythonEnvironmentManager::OnProcessOutput()
   {
     return;
   }
-  const QString out = QString::fromLocal8Bit(current_process_->readAllStandardOutput());
-  const QString err = QString::fromLocal8Bit(current_process_->readAllStandardError());
+  const QString out = QString::fromUtf8(current_process_->readAllStandardOutput());
+  const QString err = QString::fromUtf8(current_process_->readAllStandardError());
   // pip prints a lot; the error message needs only the end of stderr.
   constexpr qsizetype kMaxKept = 16 * 1024;
   stdout_text_ = (stdout_text_ + out).right(kMaxKept);
@@ -461,7 +464,7 @@ void PythonEnvironmentManager::FinishOperation(bool success, const QString& erro
           QRegularExpression("Successfully installed (.+)").match(stdout_text_);
       if (success && match.hasMatch())
       {
-        result.installed_packages = match.captured(1).split(' ', Qt::SkipEmptyParts);
+        result.installed_packages = match.captured(1).trimmed().split(' ', Qt::SkipEmptyParts);
       }
       emit installationFinished(result);
       break;

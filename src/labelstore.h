@@ -221,12 +221,19 @@ class LabelStore
   // file. The naming rule stays as it is (existing projects open unchanged);
   // callers refuse to create such images and refuse to save labels for them.
   //
-  //
   // Case-only collisions (X.png / x.png) use separate label files on a
   // case-sensitive file system, but not once the project is copied to a
   // case-insensitive one; Qt::CaseSensitive finds only the exact-stem
   // collisions that share a file on every system.
-  //
+
+  // Case rule of the platform's usual file system: which images share one
+  // label file here.
+#if defined(Q_OS_WIN)
+  static constexpr Qt::CaseSensitivity kLabelFileCase = Qt::CaseInsensitive;
+#else
+  static constexpr Qt::CaseSensitivity kLabelFileCase = Qt::CaseSensitive;
+#endif
+
   // Base name, case-folded for Qt::CaseInsensitive: two images collide when
   // their keys are equal.
   static QString LabelStemKey(const QString& image, Qt::CaseSensitivity cs = Qt::CaseInsensitive);

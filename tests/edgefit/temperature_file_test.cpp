@@ -1,6 +1,9 @@
 #include <edgefit/temperature_file.h>
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+
 using edgefit::GrayToTemperature;
 using edgefit::ParseTemperatureText;
 
@@ -358,6 +361,23 @@ TEST(TemperatureFileTest, TwoColumnIntegerCsvWithoutSizeIsAmbiguous)
   std::string err;
   EXPECT_FALSE(ParseTemperatureText("20,21\n23,24\n", 0, 0, &err).IsValid());
   EXPECT_NE(err.find("ambiguous"), std::string::npos) << err;
+}
+
+// UTF-8 path, as QString::toStdString() gives it (Windows: not the ANSI code page).
+TEST(TemperatureFileTest, LoadsAFileWithANonAsciiName)
+{
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                     std::filesystem::u8path(u8"polyseg_\u0141\u00f3d\u017a.txt");
+  {
+    std::ofstream out(path);
+    out << "1.5 2.5\n3.5 4.5\n";
+    ASSERT_TRUE(out.good());
+  }
+  const auto m = edgefit::LoadTemperatureFile(path.u8string());
+  std::filesystem::remove(path);
+  ASSERT_TRUE(m.IsValid());
+  EXPECT_EQ(m.width, 2);
+  EXPECT_FLOAT_EQ(m.values[3], 4.5f);
 }
 
 TEST(CropTemperatureTest, CopiesTheRequestedWindow)

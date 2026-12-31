@@ -1,0 +1,44 @@
+# Changelog
+
+User-visible changes of each release. Versions follow [Semantic Versioning](https://semver.org).
+The section of a version is also the text of its release page.
+
+## 1.0.0
+
+First release: an offline tool for polygon annotation of ordinary images and of images whose pixels
+are measurements.
+
+**Annotation**
+
+- Polygons with several classes per image, sub-pixel coordinates, undo/redo, copy and paste, zoom
+  to the cursor; the class of a drawn polygon can be changed.
+- Labels are saved after each change as normalized text (`class_id x1 y1 ...`). Edits by other
+  programs are detected, and lines PolySeg cannot read are backed up before a file is rewritten.
+- Projects with class guidelines and example images, an image list, train/val/test splits and
+  statistics. A project folder can be moved to another place or computer.
+
+**Measurement images**
+
+- Temperature matrices (TXT, CSV, ASC) are annotated in place or imported as images with a colour
+  palette; the temperatures inside a polygon are shown while you edit it.
+- One-band TIFF images with uint16, int16 or float32 values, such as NDVI or surface temperature,
+  with scale, offset, unit and NoData.
+- Edge Assist: isotherms, snapping to edges of the values, livewire drawing, fitting a polygon to the
+  edges, temperature statistics as CSV. Show Edges (Canny) also works on ordinary images.
+
+**Import and export**
+
+- Import of COCO, YOLO segmentation and LabelMe labels; export as YOLO polygons, YOLO boxes or
+  COCO JSON.
+
+**AI plugins**
+
+- Any program can propose polygons, once per image or as a running process. Batch detection works
+  in the background, and a person approves or rejects each result.
+- PolySeg asks before it runs the plugin command of a project for the first time.
+- Example plugins for SMP and Detectron2 with a setup wizard; training can be started from PolySeg.
+
+**Packages**
+
+- Linux: AppImage for x86_64 (Ubuntu 22.04 or newer). Windows: zip for 64-bit Windows 10 and 11
+  that runs without installation.

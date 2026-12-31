@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QUuid>
 
 #include "classguidelines.h"
@@ -38,6 +39,13 @@ QString NameError(const QString& name)
       return "The project name must not contain control characters.";
     }
   }
+#ifdef Q_OS_WIN
+  if (!IsValidWindowsFileName(name))
+  {
+    return "Windows does not allow this name: it must not contain < > : \" | ? *, end with a "
+           "dot or be a device name such as CON or NUL.";
+  }
+#endif
   return {};
 }
 
@@ -65,6 +73,15 @@ bool IsPathInside(const QString& value, const QString& directory)
 }
 
 }  // namespace
+
+bool IsValidWindowsFileName(const QString& name)
+{
+  static const QRegularExpression kForbidden(QStringLiteral("[<>:\"/\\\\|?*]|[. ]$"));
+  static const QRegularExpression kDevice(
+      QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$"),
+      QRegularExpression::CaseInsensitiveOption);
+  return !name.isEmpty() && !name.contains(kForbidden) && !name.contains(kDevice);
+}
 
 ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_project_dir)
 {

@@ -48,6 +48,16 @@ int main(int argc, char* argv[])
   }
 #endif
 
+#ifdef Q_OS_WIN
+  // Plugins, venv and pip inherit this: Python reads and writes its standard
+  // streams in UTF-8, as PolySeg does, instead of the ANSI code page, so paths
+  // with non-ASCII characters survive.
+  if (!qEnvironmentVariableIsSet("PYTHONUTF8"))
+  {
+    qputenv("PYTHONUTF8", "1");
+  }
+#endif
+
   QApplication a(argc, argv);
   QApplication::setApplicationName("PolySeg");
   QApplication::setApplicationVersion(POLYSEG_VERSION_DISPLAY);

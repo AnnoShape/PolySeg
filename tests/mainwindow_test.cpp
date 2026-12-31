@@ -49,6 +49,7 @@
 #include "projectsettingstab.h"
 #include "settingsdialog.h"
 #include "shortcutssettingstab.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -508,7 +509,7 @@ TEST_F(MainWindowProjectStateTest, OpenProjectShowsWhyItFailed)
   EXPECT_EQ(message_boxes_, QStringList{"Error"});
   ASSERT_EQ(message_texts_.size(), 1);
   EXPECT_TRUE(message_texts_.first().contains(
-      "Invalid JSON in " + QDir::toNativeSeparators(broken_dir) + "/Broken.polyseg at line 3"))
+      "Invalid JSON in " + QDir::toNativeSeparators(broken_dir + "/Broken.polyseg") + " at line 3"))
       << message_texts_.first().toStdString();
   EXPECT_TRUE(OtherWindows(window_.get()).isEmpty());
 }
@@ -1655,6 +1656,7 @@ AIPluginManager* UseSleepingTrainer(MainWindow* window, const bool* answer, QStr
 // AI Tools > Stop Training, after a question.
 TEST_F(MainWindowProjectStateTest, TrainingIndicatorAndStopAction)
 {
+  SKIP_ON_WINDOWS("runs sleep as the trainer");
   bool answer = true;
   QStringList questions;
   AIPluginManager* manager = UseSleepingTrainer(window_.get(), &answer, &questions);
@@ -1687,6 +1689,7 @@ TEST_F(MainWindowProjectStateTest, TrainingIndicatorAndStopAction)
 // training and the plugins.
 TEST_F(MainWindowProjectStateTest, ClosingWindowWithTrainingAsks)
 {
+  SKIP_ON_WINDOWS("runs sleep as the trainer");
   bool answer = true;
   QStringList questions;
   AIPluginManager* manager = UseSleepingTrainer(window_.get(), &answer, &questions);
@@ -1729,7 +1732,9 @@ int main(int argc, char** argv)
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings_dir.path());
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
   QApplication app(argc, argv);
-  if (!QSettings("PolySeg", "PolySeg").fileName().startsWith(settings_dir.path()))
+  // POLYSEG_TEST_WINE: a throw-away Wine prefix, whose registry holds no user settings.
+  if (!QSettings("PolySeg", "PolySeg").fileName().startsWith(settings_dir.path()) &&
+      !qEnvironmentVariableIsSet("POLYSEG_TEST_WINE"))
   {
     std::puts("mainwindow_tests: QSettings cannot be redirected here, tests not run");
     return kSkipped;

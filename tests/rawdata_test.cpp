@@ -14,6 +14,7 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "edgeassist.h"
+#include "skiponwindows.h"
 #include "tifffixture.h"
 
 // Raw data files as project images, without widgets.
@@ -77,6 +78,7 @@ TEST_F(RawDataTest, ListsDataFilesButNotTemperatureSources)
 // Saving labels/a.txt would replace the data file images/a.txt.
 TEST_F(RawDataTest, NoDataFilesWhenLabelsAreInTheImageFolder)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   Write("images/a.txt", kFrame);
   ASSERT_TRUE(QDir(Project()).rmdir("labels"));
   ASSERT_TRUE(QFile::link("images", Project() + "/labels"));
@@ -161,6 +163,12 @@ TEST_F(RawDataTest, PluginsGetARenderedPng)
 // Training tools replace "/images/" by "/labels/" and the extension by ".txt".
 TEST_F(RawDataTest, SplitFilesListRenderedImagesWithReachableLabels)
 {
+#ifdef Q_OS_WIN
+  if (qEnvironmentVariableIsSet("POLYSEG_TEST_WINE"))
+  {
+    GTEST_SKIP() << "Wine has no directory junctions";
+  }
+#endif
   Write("images/a.txt", kFrame);
   WriteImage("b.png");
   Write("labels/a.txt", "0 0.1 0.1 0.9 0.1 0.9 0.9\n");
@@ -200,6 +208,7 @@ TEST_F(RawDataTest, ExportKnowsTheSize)
 
 TEST_F(RawDataTest, EdgeAssistReadsTheFileItself)
 {
+  SKIP_ON_WINDOWS("uses absolute paths without a drive");
   EXPECT_EQ(EdgeAssist::TemperatureFileCandidates("/p/images/a.dat", "").first(),
             "/p/images/a.dat");
   EXPECT_EQ(EdgeAssist::TemperatureFileCandidates("/p/images/a.png", "").first(),

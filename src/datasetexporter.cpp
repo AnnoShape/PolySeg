@@ -19,11 +19,10 @@
 namespace
 {
 
-// Writes the whole file or nothing (QSaveFile commits by rename). Text mode
-// converts '\n' like LabelStore::WriteLabelText does.
+// Writes the whole file or nothing (QSaveFile commits by rename). Lines end with
+// '\n' on every platform, like LabelStore::WriteLabelText.
 // TODO: use atomicfile::WriteFile.
-bool WriteFileAtomically(const QString& path, const QByteArray& bytes, bool text_mode,
-                         QString* error)
+bool WriteFileAtomically(const QString& path, const QByteArray& bytes, QString* error)
 {
   if (!QDir().mkpath(QFileInfo(path).absolutePath()))
   {
@@ -31,10 +30,7 @@ bool WriteFileAtomically(const QString& path, const QByteArray& bytes, bool text
     return false;
   }
   QSaveFile file(path);
-  QIODevice::OpenMode mode = QIODevice::WriteOnly;
-  if (text_mode)
-    mode |= QIODevice::Text;
-  if (!file.open(mode) || file.write(bytes) != bytes.size() || !file.commit())
+  if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
   {
     *error = QString("Cannot write %1: %2").arg(path, file.errorString());
     return false;
@@ -251,7 +247,7 @@ bool ExportText(const DatasetExportRequest& request, const std::vector<LabeledIm
             : segcore::SegmentsToNormalizedFormat(img.segments, img.width, img.height,
                                                   request.options.precision);
     const QString path = output.LabelPath(img.file);
-    if (!WriteFileAtomically(path, QByteArray::fromStdString(text), true, &result->error))
+    if (!WriteFileAtomically(path, QByteArray::fromStdString(text), &result->error))
     {
       return false;
     }
@@ -292,7 +288,7 @@ bool ExportCoco(const DatasetExportRequest& request, const std::vector<LabeledIm
     const std::vector<segcore::CocoImage>& group_images = groups[group];
     const std::string json =
         segcore::ToCocoJson(group_images, categories, request.description.toStdString());
-    if (!WriteFileAtomically(path, QByteArray::fromStdString(json), false, &result->error))
+    if (!WriteFileAtomically(path, QByteArray::fromStdString(json), &result->error))
     {
       return false;
     }

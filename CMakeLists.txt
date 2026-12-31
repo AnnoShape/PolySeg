@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 # Single source of the application version: bump it here to cut a release
-# (DEVELOPMENT.md, "Cutting a Release"); polyseg_version.h is generated from it.
+# (DEVELOPMENT.md, "Cutting a release"); polyseg_version.h is generated from it.
 project(PolySeg
     VERSION 1.0.0
     DESCRIPTION "Secure offline polygon annotation tool for instance segmentation datasets"
@@ -275,6 +275,11 @@ set(POLYSEG_RESOURCES
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
+# Cross-compiling uses the rcc of the host Qt, which may compress with zstd
+# although the target Qt (the Windows packages) cannot read it.
+if(NOT QT_FEATURE_zstd)
+    set(CMAKE_AUTORCC_OPTIONS --no-zstd)
+endif()
 
 # spdlog for structured logging: by default the pinned release is fetched and
 # statically compiled into PolySeg_lib, so every build uses the same version.
@@ -456,6 +461,17 @@ target_link_libraries(PolySeg_lib PUBLIC
 add_executable(PolySeg
     src/main.cpp
 )
+
+if(WIN32)
+    # GUI subsystem (no console window), icon and version information
+    set_target_properties(PolySeg PROPERTIES WIN32_EXECUTABLE ON)
+    if(MINGW)
+        enable_language(RC)
+    endif()
+    configure_file(resources/windows/polyseg.rc.in
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/polyseg.rc @ONLY)
+    target_sources(PolySeg PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/polyseg.rc)
+endif()
 
 # Link the library to the executable
 target_link_libraries(PolySeg PRIVATE
@@ -643,12 +659,22 @@ endif()
 # Installation rules (GNUInstallDirs layout; docs/building.md).
 # Documentation and licenses go to share/doc/PolySeg, example plugins to
 # share/PolySeg/examples/plugins, desktop integration to share/applications
-# and share/icons/hicolor.
-set(POLYSEG_DOC_DIR ${CMAKE_INSTALL_DATADIR}/doc/PolySeg)
+# and share/icons/hicolor. On Windows the prefix is the application folder:
+# PolySeg.exe at the top, next to doc/, examples/ and palettes/ (the Qt
+# libraries are added by tools/build_windows_zip.sh).
+if(WIN32)
+    set(POLYSEG_BIN_DIR .)
+    set(POLYSEG_DOC_DIR doc)
+    set(POLYSEG_DATA_DIR .)
+else()
+    set(POLYSEG_BIN_DIR ${CMAKE_INSTALL_BINDIR})
+    set(POLYSEG_DOC_DIR ${CMAKE_INSTALL_DATADIR}/doc/PolySeg)
+    set(POLYSEG_DATA_DIR ${CMAKE_INSTALL_DATADIR}/PolySeg)
+endif()
 
-if(UNIX AND NOT ANDROID)
+if(WIN32 OR (UNIX AND NOT ANDROID))
     install(TARGETS PolySeg
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        RUNTIME DESTINATION ${POLYSEG_BIN_DIR}
     )
 endif()
 
@@ -666,7 +692,7 @@ install(DIRECTORY docs/
 )
 
 install(DIRECTORY examples/plugins/
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/PolySeg/examples/plugins
+    DESTINATION ${POLYSEG_DATA_DIR}/examples/plugins
     FILES_MATCHING
         PATTERN "*.py"
         PATTERN "*.txt"
@@ -676,7 +702,7 @@ install(DIRECTORY examples/plugins/
 
 # Built-in palettes (also compiled in), as templates for user and project palette files
 install(DIRECTORY resources/palettes/
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/PolySeg/palettes
+    DESTINATION ${POLYSEG_DATA_DIR}/palettes
     FILES_MATCHING PATTERN "*.json"
 )
 

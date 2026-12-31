@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 
 #include "projectconfig.h"
+#include "skiponwindows.h"
 
 #ifdef Q_OS_UNIX
 #include <sys/stat.h>
@@ -163,6 +164,7 @@ TEST_F(PluginTrustTest, FingerprintCoversCodeFilesNextToScript)
 
 TEST_F(PluginTrustTest, FingerprintFollowsSymlinkChain)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   QTemporaryDir system;
   ASSERT_TRUE(system.isValid());
   const QString system_python = system.path() + "/python3";
@@ -201,7 +203,11 @@ TEST_F(PluginTrustTest, FingerprintResolvesBareProgramInPath)
   ASSERT_TRUE(first.isValid() && second.isValid());
   for (const QString& dir : {first.path(), second.path()})
   {
+#ifdef Q_OS_WIN
+    QFile tool(dir + "/polyseg-trust-tool.exe");
+#else
     QFile tool(dir + "/polyseg-trust-tool");
+#endif
     ASSERT_TRUE(tool.open(QIODevice::WriteOnly));
     tool.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
   }

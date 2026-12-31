@@ -8,7 +8,8 @@ Failed saves are reported in the status bar and the log.
 ## AI plugin does not run
 
 - **Enable AI Plugin** is checked and the trust dialog was answered with **Run and trust**.
-- Command or Interpreter exists (`python3` vs `python`, venv path relative to the project).
+- Command or Interpreter exists (`python3` on Linux, `python` on Windows, venv path relative to the
+  project).
 - Script Path exists (relative to the project directory).
 - All `{keys}` used in the arguments exist in Plugin Settings.
 

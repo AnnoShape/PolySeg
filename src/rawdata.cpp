@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QProcess>
 #include <QSet>
 #include <QTextStream>
 
@@ -302,6 +303,35 @@ QString PluginImagePath(const QString& project_directory, const QString& path,
   return datafileimport::SaveImageAtomically(image, rendered, error) ? rendered : QString();
 }
 
+namespace
+{
+
+// Makes `link` lead to the folder labels/ next to its parent folder.
+bool CreateLabelsLink(const QString& project_directory, const QString& link)
+{
+#ifdef Q_OS_WIN
+  // A junction: symbolic links need special rights, and QFile::link() makes a .lnk file that
+  // training tools do not follow. Its target is absolute, so after the project was moved the
+  // old junction is replaced; rmdir removes the junction, never the labels.
+  if (QFileInfo(link).isJunction())
+    QDir().rmdir(link);
+  QProcess process;
+  process.setProgram("cmd.exe");
+  process.setNativeArguments(QString("/d /c mklink /J \"%1\" \"%2\"")
+                                 .arg(QDir::toNativeSeparators(link),
+                                      QDir::toNativeSeparators(project_directory + "/labels")));
+  process.start();
+  return process.waitForFinished() && process.exitStatus() == QProcess::NormalExit &&
+         process.exitCode() == 0;
+#else
+  Q_UNUSED(project_directory);
+  // A relative target keeps the link valid when the project is moved
+  return QFile::link("../labels", link);
+#endif
+}
+
+}  // namespace
+
 bool LinkRenderedLabels(const QString& project_directory, QString* error)
 {
   const QString link = project_directory + "/rendered/labels";
@@ -309,9 +339,9 @@ bool LinkRenderedLabels(const QString& project_directory, QString* error)
   if (info.exists() &&
       info.canonicalFilePath() == QFileInfo(project_directory + "/labels").canonicalFilePath())
     return true;
-  // A relative target keeps the link valid when the project is moved
-  if (!info.isSymLink() && !info.exists() && QDir().mkpath(project_directory + "/rendered") &&
-      QFile::link("../labels", link) && QFileInfo::exists(link))
+  if (!info.isSymLink() && (!info.exists() || info.isJunction()) &&
+      QDir().mkpath(project_directory + "/rendered") && CreateLabelsLink(project_directory, link) &&
+      QFileInfo::exists(link))
     return true;
   *error = QString("Cannot link %1 to the labels folder").arg(link);
   return false;

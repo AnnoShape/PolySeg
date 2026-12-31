@@ -29,6 +29,7 @@
 #include "mainwindow.h"
 #include "metadataimportsettingsdialog.h"
 #include "polygoncanvas.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -858,6 +859,7 @@ TEST_F(MainWindowNavigationTest, ImportDataFilesRefusesSharedLabelFileNames)
 // Images refuses them and says why, also within one batch.
 TEST_F(MainWindowNavigationTest, AddImagesRefusesSharedLabelFileNames)
 {
+  SKIP_ON_WINDOWS("A.png and a.png are one file");
   const QString png = ImportImage("x.png");
   const QString jpg = ImportImage("x.jpg");
   const QString upper = ImportImage("A.png");

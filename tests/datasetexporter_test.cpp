@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "labelstore.h"
+#include "skiponwindows.h"
 
 namespace
 {
@@ -212,6 +213,7 @@ TEST_F(DatasetExporterTest, EveryFormatRefusesProjectDirectory)
 // cleaned up as a previous export, even with replace_previous.
 TEST_F(DatasetExporterTest, SymlinkedLabelsDirectoryIsRefused)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   const QByteArray label_a = ReadFile(project_ + "/labels/a.txt");
   ASSERT_TRUE(QDir().mkpath(output_));
   ASSERT_TRUE(QFile::link(project_ + "/labels", output_ + "/labels"));
@@ -229,6 +231,7 @@ TEST_F(DatasetExporterTest, SymlinkedLabelsDirectoryIsRefused)
 
 TEST_F(DatasetExporterTest, SymlinkedOutputDirectoryToProjectIsRefused)
 {
+  SKIP_ON_WINDOWS("needs symbolic links");
   const QString link = output_dir_.path() + "/link";
   ASSERT_TRUE(QFile::link(project_, link));
   request_.output_directory = link;

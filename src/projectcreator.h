@@ -42,6 +42,11 @@ struct InputCheck
 // (kAlreadyExists, reported as name_error).
 InputCheck CheckInput(const QString& location, const QString& name);
 
+// True when Windows accepts `name` as a file or directory name: none of
+// < > : " / \ | ? *, no trailing dot or space, not a device name (CON, NUL,
+// COM1, also with an extension). CheckInput applies it on Windows only.
+bool IsValidWindowsFileName(const QString& name);
+
 struct NewProject
 {
   Status status = Status::kInvalidInput;

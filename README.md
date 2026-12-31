@@ -21,6 +21,9 @@ project is a plain folder of images and text files.
   [Releases page](https://gitlab.com/lustachowicz/PolySeg/-/releases), then make it executable and
   start it. One file, no installation. Ubuntu 22.04 and 24.04 are supported; details, checksum and
   desktop menu entry: [Installing PolySeg](docs/installation.md).
+- **Windows 10/11 (64-bit):** get the `win64` zip from the same page, unpack it to a folder of your
+  choice and start `PolySeg.exe`. The program is not signed, so Windows may show a warning:
+  [Windows](docs/installation.md#windows).
 - **From source:** if the Releases page has no entry yet, or for your own build, see
   [Building from Source](docs/building.md).
 

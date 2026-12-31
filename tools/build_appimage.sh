@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds PolySeg-<version>-x86_64.AppImage from a configured and built
 # Release tree (used by the CI release job; DEVELOPMENT.md,
-# "Cutting a Release").
+# "Cutting a release").
 #   tools/build_appimage.sh <build dir> <Qt prefix> <output dir>
 # Downloads pinned linuxdeploy tools into $LINUXDEPLOY_DIR (default
 # <build dir>/linuxdeploy) unless they are already there.

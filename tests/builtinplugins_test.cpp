@@ -138,7 +138,13 @@ void ExpectScriptAccepts(const PluginConfig& config, const QString& action,
                          const QString& args_template)
 {
   SCOPED_TRACE((config.plugin_id + " " + action).toStdString());
-  const QString python = QStandardPaths::findExecutable("python3");
+  const QString python = QStandardPaths::findExecutable(plugincommand::PythonCommands().first());
+#ifdef Q_OS_WIN
+  if (python.isEmpty())
+  {
+    GTEST_SKIP() << "no Python on this computer";
+  }
+#endif
   ASSERT_FALSE(python.isEmpty()) << "python3 is needed to check the example plugin scripts";
 
   QMap<QString, QString> vars = config.settings;
@@ -205,7 +211,7 @@ TEST(BuiltinPluginsTest, SmpArgumentsMatchTheScriptOptions)
   selection.class_count = 3;
   const PluginConfig config = Configured("smp", "imagenet", selection);
 
-  EXPECT_EQ(config.command, "python3");
+  EXPECT_EQ(config.command, plugincommand::PythonCommands().first());
   EXPECT_EQ(config.script_path, "plugin/smp_plugin.py");
   EXPECT_EQ(config.settings["architecture"], "UnetPlusPlus");
   EXPECT_EQ(config.settings["encoder"], "efficientnet-b3");
