@@ -3,6 +3,12 @@
 User-visible changes of each release. Versions follow [Semantic Versioning](https://semver.org).
 The section of a version is also the text of its release page.
 
+## Unreleased
+
+- Move a whole polygon with `Alt+Drag` or `Alt+Arrows` (10 pixels with `Shift`).
+- Objects panel: the polygons of the shown image with class, points and area; select, hide or
+  delete them from the list.
+
 ## 1.0.0
 
 First release: an offline tool for polygon annotation of ordinary images and of images whose pixels

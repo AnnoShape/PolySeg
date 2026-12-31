@@ -75,6 +75,7 @@ void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
 void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 {
   annotation_set_ = set;
+  hidden_ids_.clear();  // ids are per annotation set
   ResetDrag();
   DeselectIfHidden();
   // The previewed paths, target and pending move belong to the previous set's polygon
@@ -340,6 +341,8 @@ void PolygonCanvas::UpdatePanCursor()
     setCursor(Qt::ClosedHandCursor);
   else if (space_held_)
     setCursor(Qt::OpenHandCursor);
+  else if (move_active_)
+    setCursor(Qt::SizeAllCursor);
   else
     unsetCursor();
 }
@@ -392,7 +395,8 @@ void PolygonCanvas::SetCurrentClassOnly(bool current_class_only)
 
 bool PolygonCanvas::IsSegmentVisible(const segcore::Segment& seg) const
 {
-  if (polygons_hidden_) return false;
+  if (polygons_hidden_ || hidden_ids_.contains(seg.id))
+    return false;
   if (current_class_only_ && visible_class_id_ >= 0) return seg.class_id == visible_class_id_;
   return true;
 }
@@ -403,7 +407,11 @@ void PolygonCanvas::DeselectIfHidden()
   const auto sel_id = annotation_set_->GetSelectedSegmentId();
   if (sel_id == segcore::kInvalidSegmentId) return;
   const segcore::Segment* seg = annotation_set_->GetSegment(sel_id);
-  if (seg != nullptr && !IsSegmentVisible(*seg)) annotation_set_->DeselectAll();
+  if (seg != nullptr && !IsSegmentVisible(*seg))
+  {
+    annotation_set_->DeselectAll();
+    emit SelectionChanged();
+  }
 }
 
 void PolygonCanvas::StartNewPolygon(int class_id, QColor color)
@@ -463,6 +471,19 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   }
   cursor_pos_ = WidgetToImage(ev->position());
   cursor_on_canvas_ = true;
+
+  if (move_segment_id_ != segcore::kInvalidSegmentId)
+  {
+    if (!move_active_ && (ev->pos() - drag_press_pos_).manhattanLength() >= DRAG_START_DISTANCE)
+    {
+      move_active_ = true;
+      UpdatePanCursor();
+    }
+    if (move_active_)
+      move_delta_ = MoveDelta(cursor_pos_);
+    update();
+    return;
+  }
 
   UpdateVertexHighlights(ev->modifiers());
 
@@ -536,6 +557,9 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   const float drawing_tolerance =
       static_cast<float>(view_.ViewToImageDistance(DRAWING_POINT_TOLERANCE));
 
+  if (ev->modifiers() == Qt::AltModifier && StartMove(pos, ev->pos()))
+    return;
+
   // Check in-progress segment for drag
   const auto* ip = annotation_set_->GetInProgress();
   if (ip != nullptr)
@@ -594,6 +618,19 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
   if (annotation_set_ == nullptr) return;
   if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
+  if (move_segment_id_ != segcore::kInvalidSegmentId)
+  {
+    if (ev->button() != Qt::LeftButton)
+      return;
+    const segcore::SegmentId id = move_segment_id_;
+    const bool moved = move_active_;
+    const segcore::Point2D delta = moved ? MoveDelta(pos) : segcore::Point2D{};
+    ResetDrag();
+    if (moved)
+      MovePolygon(id, delta);
+    repaint();
+    return;
+  }
   // Releasing another button while a vertex press is pending leaves the drag untouched
   if (drag_segment_id_ != segcore::kInvalidSegmentId && ev->button() != Qt::LeftButton) return;
 
@@ -723,7 +760,8 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     QLabel::keyPressEvent(ev);
     return;
   }
-  if (drag_segment_id_ != segcore::kInvalidSegmentId)
+  if (drag_segment_id_ != segcore::kInvalidSegmentId ||
+      move_segment_id_ != segcore::kInvalidSegmentId)
   {
     // Escape cancels only the drag. Edits change point indices, so the pending drag is dropped
     // before them and the later release does not move a stale vertex.
@@ -948,7 +986,7 @@ bool PolygonCanvas::AddPolygonFromNormalized(const QVector<QPointF>& normalized,
 segcore::SegmentId PolygonCanvas::VisibleSegmentAt(const QPointF& pos) const
 {
   const auto& all = annotation_set_->GetSegments();
-  if (!polygons_hidden_ && !current_class_only_)
+  if (!polygons_hidden_ && !current_class_only_ && hidden_ids_.isEmpty())
     return segcore::HitTestSegment(all, qt_adapter::FromQPointF(pos));
   std::vector<segcore::Segment> visible;
   std::copy_if(all.begin(), all.end(), std::back_inserter(visible),
@@ -970,13 +1008,65 @@ void PolygonCanvas::SelectPolygon(const QPointF& pos)
   {
     spdlog::info("Deselected all");
   }
+  emit SelectionChanged();
   repaint();
 }
 
 void PolygonCanvas::DeselectAll()
 {
   if (annotation_set_ != nullptr) annotation_set_->DeselectAll();
+  emit SelectionChanged();
   repaint();
+}
+
+void PolygonCanvas::SelectObject(segcore::SegmentId id)
+{
+  if (annotation_set_ == nullptr)
+    return;
+  ResetDrag();
+  annotation_set_->DeselectAll();
+  const segcore::Segment* seg = annotation_set_->GetSegment(id);
+  if (seg != nullptr && IsSegmentVisible(*seg))
+    annotation_set_->SelectSegment(id);
+  emit SelectionChanged();
+  repaint();
+}
+
+void PolygonCanvas::SetObjectHidden(segcore::SegmentId id, bool hidden)
+{
+  if (hidden)
+    hidden_ids_.insert(id);
+  else
+    hidden_ids_.remove(id);
+  DeselectIfHidden();
+  emit SelectionChanged();
+  update();
+}
+
+bool PolygonCanvas::MovePolygon(segcore::SegmentId id, segcore::Point2D delta)
+{
+  const segcore::Segment* seg = annotation_set_->GetSegment(id);
+  if (seg == nullptr)
+    return false;
+  const QSize size = GetOriginalImageSize();
+  delta = segcore::ClampTranslation(seg->points, delta, size.width(), size.height());
+  if (delta == segcore::Point2D{})
+    return false;
+  annotation_set_->ReplacePoints({{id, segcore::Translated(seg->points, delta)}});
+  emit PolygonsChanged();
+  return true;
+}
+
+bool PolygonCanvas::MoveSelectedPolygon(const QPointF& delta)
+{
+  if (annotation_set_ == nullptr || read_only_)
+    return false;
+  ResetDrag();
+  DeselectIfHidden();
+  if (!MovePolygon(annotation_set_->GetSelectedSegmentId(), qt_adapter::FromQPointF(delta)))
+    return false;
+  update();
+  return true;
 }
 
 void PolygonCanvas::SetReadOnly(bool read_only)
@@ -1286,11 +1376,52 @@ void PolygonCanvas::ResetDrag()
   drag_point_index_ = -1;
   drag_active_ = false;
   press_consumed_ = false;
+  move_segment_id_ = segcore::kInvalidSegmentId;
+  move_delta_ = {};
+  if (std::exchange(move_active_, false))
+    UpdatePanCursor();
+}
+
+bool PolygonCanvas::StartMove(const QPointF& pos, const QPoint& widget_pos)
+{
+  // While a polygon is being drawn, Alt+click places a point like a plain click
+  const segcore::Segment* ip = annotation_set_->GetInProgress();
+  if (ip != nullptr && !ip->points.empty())
+    return false;
+  // The selected polygon first: it may lie under another one
+  const segcore::Segment* seg =
+      annotation_set_->GetSegment(annotation_set_->GetSelectedSegmentId());
+  segcore::SegmentId id = segcore::kInvalidSegmentId;
+  if (seg != nullptr && IsSegmentVisible(*seg) &&
+      segcore::PointInPolygon(seg->points, qt_adapter::FromQPointF(pos)))
+    id = seg->id;
+  else
+    id = VisibleSegmentAt(pos);
+  if (id == segcore::kInvalidSegmentId)
+    return false;
+  SelectObject(id);
+  move_segment_id_ = id;
+  move_press_pos_ = pos;
+  drag_press_pos_ = widget_pos;
+  return true;
+}
+
+segcore::Point2D PolygonCanvas::MoveDelta(const QPointF& pos) const
+{
+  const segcore::Segment* seg = annotation_set_->GetSegment(move_segment_id_);
+  if (seg == nullptr)
+    return {};
+  const QSize size = GetOriginalImageSize();
+  return segcore::ClampTranslation(seg->points, qt_adapter::FromQPointF(pos - move_press_pos_),
+                                   size.width(), size.height());
 }
 
 QPointF PolygonCanvas::VertexView(const segcore::Segment& seg, int index) const
 {
-  return ToView(qt_adapter::ToQPointF(seg.points[static_cast<size_t>(index)]));
+  QPointF point = qt_adapter::ToQPointF(seg.points[static_cast<size_t>(index)]);
+  if (move_active_ && move_segment_id_ == seg.id)
+    point += qt_adapter::ToQPointF(move_delta_);
+  return ToView(point);
 }
 
 QPointF PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) const

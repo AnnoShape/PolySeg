@@ -43,6 +43,14 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Paste Polygon"] = "Ctrl+V";
   defaults["Delete Selected"] = "Del";
   defaults["Change Class of Selected"] = "Shift+C";
+  for (const char* direction : {"Left", "Right", "Up", "Down"})
+  {
+    // The arrow keys alone change the image
+    defaults[QStringLiteral("Move Polygon %1").arg(direction)] =
+        QStringLiteral("Alt+%1").arg(direction);
+    defaults[QStringLiteral("Move Polygon %1 10 px").arg(direction)] =
+        QStringLiteral("Alt+Shift+%1").arg(direction);
+  }
   defaults["Zoom In"] = "Ctrl+=";
   defaults["Zoom Out"] = "Ctrl+-";
   defaults["Reset Zoom"] = "Ctrl+0";

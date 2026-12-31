@@ -367,6 +367,8 @@ set_tests_properties(ui_smoke_tests PROPERTIES
 add_executable(mainwindow_tests
     mainwindow_test.cpp
     mainwindow_imagelist_test.cpp
+    mainwindow_objectlist_test.cpp
+    objectlist_test.cpp
     mainwindow_navigation_test.cpp
     mainwindow_review_test.cpp
     mainwindow_external_change_test.cpp

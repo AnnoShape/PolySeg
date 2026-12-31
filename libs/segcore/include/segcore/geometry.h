@@ -46,6 +46,12 @@ BoundingBox PolygonBoundingBox(const std::vector<Point2D>& pts);
 // area.
 double PolygonDoubleArea(const std::vector<Point2D>& pts);
 
+// The part of `delta` by which pts can move without leaving the image area [0, width] x
+// [0, height]. Vertices already outside do not have to come back, but cannot go further out.
+Point2D ClampTranslation(const std::vector<Point2D>& pts, Point2D delta, double width,
+                         double height);
+std::vector<Point2D> Translated(const std::vector<Point2D>& pts, Point2D delta);
+
 }  // namespace segcore
 
 #endif  // POLYSEG_SEGCORE_GEOMETRY_H

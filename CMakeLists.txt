@@ -123,6 +123,7 @@ set(POLYSEG_SOURCES
     src/imagelistmodel.cpp
     src/imageresume.cpp
     src/imagelistdock.cpp
+    src/objectlist.cpp
     src/pluginwizard.cpp
     src/builtinplugins.cpp
     src/plugincommand.cpp
@@ -193,6 +194,7 @@ set(POLYSEG_HEADERS
     src/imagelistmodel.h
     src/imageresume.h
     src/imagelistdock.h
+    src/objectlist.h
     src/pluginwizard.h
     src/builtinplugins.h
     src/plugincommand.h

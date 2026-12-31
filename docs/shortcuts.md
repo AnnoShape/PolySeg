@@ -18,6 +18,8 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Del` | Delete selected polygon |
 | | `Ctrl+Click` | Insert or delete vertex |
 | | `Ctrl+Shift+Click` | Move the nearest vertex here |
+| | `Alt+Drag` | Move a whole polygon |
+| | `Alt+Arrows` / `Alt+Shift+Arrows` | Move the selected polygon by 1 / 10 image pixels |
 | Edit | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | | `Ctrl+C` / `Ctrl+V` | Copy / paste polygon |
 | Navigation | `Right` / `Left` | Next / previous image |
