@@ -91,6 +91,13 @@ ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_proj
   {
     config.RemoveModelVersion(0);
   }
+  if (old_project_dir.isEmpty())
+  {
+    // Not a default of RawDataConfig, because projects without the setting must stay as they are
+    RawDataConfig raw = config.GetRawDataConfig();
+    raw.flir_jpeg = true;
+    config.SetRawDataConfig(raw);
+  }
   config.GetSplitConfig().hash_salt = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
   QMap<QString, QString>& settings = config.GetPluginConfig().settings;

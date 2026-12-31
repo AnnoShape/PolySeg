@@ -3,8 +3,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <segcore/annotation_set.h>
+#include <segcore/geometry.h>
 #include <segcore/iannotation_set.h>
 #include <segcore/normalized_format_serializer.h>
+#include <segcore/rings.h>
 #include <segcore/segment.h>
 #include <segcore/types.h>
 
@@ -12,6 +14,8 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QScrollArea>
@@ -43,6 +47,10 @@ class MockAnnotationSet : public segcore::IAnnotationSet
   MOCK_METHOD(void, MovePoint, (segcore::SegmentId, int, segcore::Point2D), (override));
   MOCK_METHOD(void, RemovePoint, (segcore::SegmentId, int), (override));
   MOCK_METHOD(void, ReplacePoints, (const std::vector<segcore::PointsUpdate>&), (override));
+  MOCK_METHOD(bool, RegroupSegments,
+              (segcore::SegmentId, const std::vector<std::vector<segcore::Point2D>>&,
+               const std::vector<segcore::SegmentId>&),
+              (override));
   MOCK_METHOD(bool, CommitSegment, (segcore::SegmentId), (override));
   MOCK_METHOD(bool, CommitSegmentWithPoints,
               (segcore::SegmentId, const std::vector<segcore::Point2D>&), (override));
@@ -3138,13 +3146,13 @@ TEST_F(PolygonMoveTest, EscapeCancelsTheMove)
   EXPECT_EQ(First(a_), (segcore::Point2D{20, 20}));
 }
 
-TEST_F(PolygonMoveTest, AltClickWhileDrawingAddsAPoint)
+TEST_F(PolygonMoveTest, AltClickWhileDrawingMovesNoPolygon)
 {
   canvas_.StartNewPolygon(0, Qt::red);
   QTest::mouseClick(&canvas_, Qt::LeftButton, Qt::NoModifier, {150, 150});
   ASSERT_NE(set_.GetInProgress(), nullptr);
   Drag({40, 40}, {40, 40});
-  EXPECT_EQ(set_.GetInProgress()->points.size(), 2u);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
   EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
 }
 
@@ -3179,4 +3187,419 @@ TEST_F(PolygonMoveTest, HiddenObjectIsNeitherSelectedNorHit)
   canvas_.SetObjectHidden(b_, true);
   canvas_.SetAnnotationSet(&set_);
   EXPECT_FALSE(canvas_.IsObjectHidden(b_));
+}
+
+class SharedEdgeTest : public PolygonMoveTest
+{
+ protected:
+  // Neighbours with the common edge x = 80 between y = 20 and 80
+  void SetUp() override
+  {
+    PolygonMoveTest::SetUp();
+    set_.ClearAll();
+    left_ = set_.AddSegment(0, {{20, 20}, {80, 20}, {80, 80}, {20, 80}});
+    right_ = set_.AddSegment(0, {{80, 20}, {140, 20}, {140, 80}, {80, 80}});
+  }
+  void Click(const QPoint& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    QTest::mouseClick(&canvas_, Qt::LeftButton, modifiers, pos);
+  }
+  void DragVertex(const QPoint& from, const QPoint& to)
+  {
+    Send(QEvent::MouseButtonPress, from, Qt::NoModifier);
+    Send(QEvent::MouseMove, to, Qt::NoModifier);
+    Send(QEvent::MouseButtonRelease, to, Qt::NoModifier);
+  }
+  using Points = std::vector<segcore::Point2D>;
+
+  segcore::SegmentId left_ = 0;
+  segcore::SegmentId right_ = 0;
+};
+
+TEST_F(SharedEdgeTest, PlacedPointsSnapToOtherPolygons)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({23, 84});  // snapping is off
+  canvas_.SetSnapToPolygons(true);
+  Click({50, 84});    // edge
+  Click({138, 83});   // vertex
+  Click({100, 150});  // nothing near
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{23, 84}, {50, 80}, {140, 80}, {100, 150}}));
+}
+
+TEST_F(SharedEdgeTest, HiddenPolygonsAreNotSnapTargets)
+{
+  canvas_.SetSnapToPolygons(true);
+  canvas_.SetObjectHidden(left_, true);
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({50, 84});
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{50, 84}}));
+}
+
+TEST_F(SharedEdgeTest, AltClickFollowsTheNeighbour)
+{
+  canvas_.SetSnapToPolygons(true);
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({20, 50});
+  Click({50, 82}, Qt::AltModifier);
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{20, 50}, {20, 80}, {50, 80}}));
+  canvas_.Undo();  // one step
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{20, 50}}));
+  Click({50, 80}, Qt::AltModifier | Qt::ShiftModifier);
+  EXPECT_EQ(set_.GetInProgress()->points,
+            (Points{{20, 50}, {20, 20}, {80, 20}, {80, 80}, {50, 80}}));
+}
+
+TEST_F(SharedEdgeTest, TraceConnectsALastPointBesideTheOutline)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({16, 50});
+  Click({50, 80}, Qt::AltModifier);
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{16, 50}, {20, 50}, {20, 80}, {50, 80}}));
+}
+
+TEST_F(SharedEdgeTest, TraceAwayFromAnOutlineOnlyExplains)
+{
+  QSignalSpy message(&canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({20, 50});
+  Click({50, 150}, Qt::AltModifier);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
+  EXPECT_EQ(message.count(), 1);
+}
+
+TEST_F(SharedEdgeTest, TracePathIsShownWhileAltIsHeld)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({20, 50});
+  Send(QEvent::MouseMove, {50, 80}, Qt::NoModifier);
+  const QImage before = canvas_.grab().toImage();
+  QTest::keyPress(&canvas_, Qt::Key_Alt);
+  const QImage held = canvas_.grab().toImage();
+  EXPECT_NE(before, held);
+  QTest::keyRelease(&canvas_, Qt::Key_Alt);
+  EXPECT_EQ(canvas_.grab().toImage(), before);
+}
+
+TEST_F(SharedEdgeTest, SharedPointMovesInBothPolygonsAsOneStep)
+{
+  canvas_.SetMoveSharedPoints(true);
+  canvas_.SetSnapToPolygons(true);  // the old place of the neighbour must not hold the point
+  canvas_.SelectObject(left_);
+  DragVertex({80, 80}, {84, 84});
+  EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{84, 84}));
+  EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{84, 84}));
+  canvas_.Undo();
+  EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{80, 80}));
+  EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{80, 80}));
+}
+
+TEST_F(SharedEdgeTest, OnlyTheDraggedPolygonChangesByDefault)
+{
+  canvas_.SelectObject(left_);
+  DragVertex({80, 80}, {90, 90});
+  EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{90, 90}));
+  EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{80, 80}));
+}
+
+// Objects with holes and parts: a_ is a square 20..160 with b_, 60..100, inside it.
+class ObjectRingsTest : public PolygonMoveTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonMoveTest::SetUp();
+    set_.LoadSegments({});
+    a_ = set_.AddSegment(1, {{20, 20}, {160, 20}, {160, 160}, {20, 160}});
+    b_ = set_.AddSegment(0, {{60, 60}, {100, 60}, {100, 100}, {60, 100}});
+  }
+  void Click(const QPoint& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    QTest::mouseClick(&canvas_, Qt::LeftButton, modifiers, pos);
+  }
+  std::vector<segcore::Outline> Rings() const
+  {
+    return segcore::SplitRings(set_.GetSegment(a_)->points);
+  }
+  void JoinBoth()
+  {
+    canvas_.SelectObject(a_);
+    canvas_.StartJoin();
+    Click({80, 80});
+  }
+};
+
+TEST_F(ObjectRingsTest, InnerPolygonBecomesAHole)
+{
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  JoinBoth();
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 1);
+  EXPECT_EQ(segcore::PolygonDoubleArea(set_.GetSegments()[0].points) / 2.0, 18000.0);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+
+  Click({80, 80});  // through the hole
+  EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+  Click({40, 80});
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  canvas_.Undo();
+  EXPECT_EQ(set_.GetSegments().size(), 2u);
+}
+
+TEST_F(ObjectRingsTest, TheInnerPolygonCanBeTheSelectedOne)
+{
+  canvas_.SelectObject(b_);
+  canvas_.StartJoin();
+  Click({40, 80});
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 0);
+  EXPECT_FALSE(segcore::PointInPolygon(set_.GetSegments()[0].points, {80, 80}));
+}
+
+TEST_F(ObjectRingsTest, JoinCanFailOrBeCancelled)
+{
+  QSignalSpy message(&canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_.StartJoin();  // nothing selected
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  canvas_.SelectObject(a_);
+  canvas_.StartJoin();
+  Click({180, 180});  // no polygon there
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  canvas_.StartJoin();
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_FALSE(canvas_.IsJoinPending());
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+  set_.AddSegment(0, {{150, 150}, {190, 150}, {190, 190}});
+  canvas_.StartJoin();
+  Click({182, 155});  // crosses a_
+  EXPECT_EQ(set_.GetSegments().size(), 3u);
+  EXPECT_EQ(message.count(), 7);
+  canvas_.SetReadOnly(true);
+  canvas_.StartJoin();
+  EXPECT_FALSE(canvas_.IsJoinPending());
+}
+
+TEST_F(ObjectRingsTest, EveryVertexCanBeEdited)
+{
+  JoinBoth();
+  // The ends of the bridge as well as the others
+  for (const QPoint& from : {QPoint(20, 20), QPoint(60, 60), QPoint(100, 100)})
+  {
+    Send(QEvent::MouseButtonPress, from, Qt::NoModifier);
+    Send(QEvent::MouseMove, from + QPoint(5, 5), Qt::NoModifier);
+    Send(QEvent::MouseButtonRelease, from + QPoint(5, 5), Qt::NoModifier);
+    ASSERT_EQ(Rings().size(), 2u) << from.x();
+  }
+  Click({130, 20}, Qt::ControlModifier);  // insert
+  Click({65, 65}, Qt::ControlModifier);   // delete an end of the bridge
+  ASSERT_EQ(Rings().size(), 2u);
+  EXPECT_EQ(Rings()[0].size(), 5u);
+  EXPECT_EQ(Rings()[1].size(), 3u);
+}
+
+TEST_F(ObjectRingsTest, BridgesAreNotDrawn)
+{
+  const QImage before = canvas_.grab().toImage();
+  canvas_.SetFillPolygons(true);
+  JoinBoth();
+  canvas_.DeselectAll();
+  const QImage after = canvas_.grab().toImage();
+  EXPECT_EQ(after.pixelColor(80, 80), before.pixelColor(80, 80));  // the hole is not filled
+  EXPECT_NE(after.pixelColor(130, 80), before.pixelColor(130, 80));
+  EXPECT_EQ(after.pixelColor(40, 40), after.pixelColor(130, 80));  // on the bridge
+}
+
+TEST_F(ObjectRingsTest, SplitMakesPolygonsAgain)
+{
+  canvas_.SelectObject(a_);
+  EXPECT_FALSE(canvas_.SplitSelectedPolygon());
+  JoinBoth();
+  EXPECT_TRUE(canvas_.SplitSelectedPolygon());
+  ASSERT_EQ(set_.GetSegments().size(), 2u);
+  EXPECT_EQ(set_.GetSegments()[0].points.size(), 4u);
+  EXPECT_EQ(set_.GetSegments()[1].points.size(), 4u);
+  EXPECT_EQ(set_.GetSelectedSegmentId(), a_);
+}
+
+TEST_F(ObjectRingsTest, LabelFileKeepsTheObject)
+{
+  JoinBoth();
+  QTemporaryDir dir;
+  const QString path = dir.filePath("a.txt");
+  QString error;
+  ASSERT_TRUE(canvas_.ExportAnnotations(path, 0, &error)) << error.toStdString();
+  QFile file(path);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_EQ(file.readAll().count('\n'), 1);  // one line
+  canvas_.LoadAnnotations(path, {Qt::red, Qt::green});
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(segcore::SplitRings(set_.GetSegments()[0].points).size(), 2u);
+}
+
+// Click to Mask on a 200 x 200 image; the test answers the prompts itself.
+class ClickToMaskTest : public PolygonMoveTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonMoveTest::SetUp();
+    canvas_.SetClassColors({Qt::red, Qt::green});
+    canvas_.StartNewPolygon(1, Qt::green);
+    canvas_.SetClickToMask(true);
+  }
+  void Click(const QPoint& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    QTest::mouseClick(&canvas_, Qt::LeftButton, modifiers, pos);
+  }
+  QJsonObject Prompt() const { return prompts_.last()[1].toJsonObject(); }
+  void Answer(int offset = 0)
+  {
+    canvas_.SetPromptOutline(prompts_.last()[0].toInt() + offset,
+                             {{0.5, 0.5}, {0.75, 0.5}, {0.75, 0.75}});
+  }
+  size_t Count() const { return set_.GetSegments().size(); }
+
+  QSignalSpy prompts_{&canvas_, &PolygonCanvas::PromptChanged};
+  QSignalSpy message_{&canvas_, &PolygonCanvas::EdgeAssistMessage};
+  QSignalSpy mode_{&canvas_, &PolygonCanvas::ClickToMaskChanged};
+};
+
+TEST_F(ClickToMaskTest, ClicksDescribeTheObjectAndEnterAddsIt)
+{
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  Click({180, 20}, Qt::ShiftModifier);  // nothing to remove from yet
+  EXPECT_EQ(prompts_.count(), 0);
+  Click({100, 50});  // on a polygon: not selected, no point drawn
+  EXPECT_EQ(Prompt(), (QJsonObject{{"points", QJsonArray{QJsonArray{0.5, 0.25, 1}}}}));
+  Click({150, 50}, Qt::ShiftModifier);
+  EXPECT_EQ(Prompt()["points"].toArray()[1].toArray(), (QJsonArray{0.75, 0.25, 0}));
+  EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+
+  QTest::keyClick(&canvas_, Qt::Key_Return);  // not computed yet
+  EXPECT_EQ(Count(), 2u);
+  Answer(-1);  // of the first click
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  const QImage before = canvas_.grab().toImage();
+  Answer();
+  EXPECT_EQ(canvas_.PromptOutline().size(), 3u);
+  EXPECT_NE(canvas_.grab().toImage(), before);
+  EXPECT_EQ(changed.count(), 0);
+
+  QTest::keyClick(&canvas_, Qt::Key_Return);
+  ASSERT_EQ(Count(), 3u);
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_EQ(set_.GetSegments()[2].class_id, 1);
+  EXPECT_EQ(set_.GetSegments()[2].points[0], (segcore::Point2D{100, 100}));
+  EXPECT_TRUE(set_.GetSegments()[2].selected);
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  QTest::keyClick(&canvas_, Qt::Key_Return);  // nothing left to add
+  EXPECT_EQ(Count(), 3u);
+  EXPECT_TRUE(canvas_.IsClickToMask());
+  canvas_.Undo();
+  EXPECT_EQ(Count(), 2u);
+}
+
+TEST_F(ClickToMaskTest, DraggingGivesABoxAndRightClickAccepts)
+{
+  Click({10, 10});
+  Send(QEvent::MouseButtonPress, {160, 140}, Qt::NoModifier);
+  Send(QEvent::MouseMove, {100, 100}, Qt::NoModifier);
+  canvas_.grab();
+  Send(QEvent::MouseButtonRelease, {100, 100}, Qt::NoModifier);
+  EXPECT_EQ(Prompt(), (QJsonObject{{"box", QJsonArray{0.5, 0.5, 0.8, 0.7}}}));
+  Click({110, 110}, Qt::ShiftModifier);
+  EXPECT_TRUE(Prompt().contains("box") && Prompt().contains("points"));
+  Answer();
+  canvas_.grab();
+  QTest::mouseClick(&canvas_, Qt::RightButton, Qt::NoModifier, {5, 5});
+  EXPECT_EQ(Count(), 3u);
+}
+
+TEST_F(ClickToMaskTest, UndoTakesBackClicksFirst)
+{
+  Send(QEvent::MouseButtonPress, {100, 100}, Qt::NoModifier);
+  Send(QEvent::MouseMove, {160, 140}, Qt::NoModifier);
+  Send(QEvent::MouseButtonRelease, {160, 140}, Qt::NoModifier);
+  Click({110, 110});
+  canvas_.Undo();
+  EXPECT_FALSE(Prompt().contains("points"));
+  EXPECT_EQ(prompts_.count(), 3);
+  Answer();
+  canvas_.Undo();
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_EQ(prompts_.count(), 3);
+  EXPECT_EQ(Count(), 2u);
+}
+
+TEST_F(ClickToMaskTest, EscapeDropsTheClicksThenLeaves)
+{
+  Click({100, 100});
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_TRUE(canvas_.IsClickToMask());
+  Answer();  // too late
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_FALSE(canvas_.IsClickToMask());
+  EXPECT_EQ(mode_.count(), 2);
+  Click({150, 150});  // draws again
+  ASSERT_NE(set_.GetInProgress(), nullptr);
+
+  canvas_.SetClickToMask(true);  // refused while drawing
+  EXPECT_FALSE(canvas_.IsClickToMask());
+  EXPECT_FALSE(mode_.last()[0].toBool());
+}
+
+TEST_F(ClickToMaskTest, LeavingDuringAPressAddsNoPoint)
+{
+  Send(QEvent::MouseButtonPress, {150, 150}, Qt::NoModifier);
+  canvas_.SetClickToMask(false);
+  Send(QEvent::MouseButtonRelease, {150, 150}, Qt::NoModifier);
+  EXPECT_EQ(set_.GetInProgress(), nullptr);
+  EXPECT_EQ(prompts_.count(), 0);
+}
+
+TEST_F(ClickToMaskTest, AnotherImageAndReadOnlyDropTheClicks)
+{
+  Click({100, 100});
+  segcore::AnnotationSet other;
+  canvas_.SetAnnotationSet(&other);
+  Answer();
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  canvas_.SetAnnotationSet(&set_);
+
+  Click({100, 100});
+  canvas_.SetReadOnly(true);
+  Answer();
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  Click({100, 100});
+  EXPECT_EQ(prompts_.count(), 2);
+  canvas_.SetClickToMask(false);
+  canvas_.SetClickToMask(true);
+  EXPECT_FALSE(canvas_.IsClickToMask());
+}
+
+TEST(ClickToMaskClassTest, NeedsAClass)
+{
+  segcore::AnnotationSet set;
+  PolygonCanvas canvas;
+  canvas.setPixmap(GrayPixmap(200, 200));
+  canvas.SetAnnotationSet(&set);
+  canvas.show();
+  canvas.SetClickToMask(true);
+  QSignalSpy prompts(&canvas, &PolygonCanvas::PromptChanged);
+  QSignalSpy message(&canvas, &PolygonCanvas::EdgeAssistMessage);
+  QTest::mouseClick(&canvas, Qt::LeftButton, Qt::NoModifier, {100, 100});
+  ASSERT_EQ(prompts.count(), 1);
+  canvas.SetPromptOutline(prompts[0][0].toInt(), {{0.5, 0.5}, {0.75, 0.5}, {0.75, 0.75}});
+  QTest::keyClick(&canvas, Qt::Key_Return);
+  EXPECT_TRUE(set.GetSegments().empty());
+  EXPECT_TRUE(message.last()[0].toString().contains("class"));
+  EXPECT_FALSE(canvas.PromptOutline().empty());  // kept until a class is chosen
+  canvas.StartNewPolygon(0, Qt::red);
+  QTest::keyClick(&canvas, Qt::Key_Return);
+  EXPECT_EQ(set.GetSegments().size(), 1u);
+  canvas.SetAnnotationSet(nullptr);
 }

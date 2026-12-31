@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <segcore/coco_serializer.h>
 #include <segcore/normalized_format_serializer.h>
+#include <segcore/rings.h>
 
 using namespace segcore;
 
@@ -65,6 +66,26 @@ TEST(CocoSerializerTest, GoldenDocument)
             "    {\"id\": 2, \"name\": \"other\", \"supercategory\": \"\"}\n"
             "  ]\n"
             "}\n");
+}
+
+TEST(CocoSerializerTest, PartsAreSeparatePolygonsWithTheirHoles)
+{
+  const Outline outer = {{0, 0}, {100, 0}, {100, 100}, {0, 100}};
+  const Outline hole = {{40, 40}, {60, 40}, {60, 60}, {40, 60}};
+  const Outline part = {{200, 0}, {210, 0}, {210, 10}, {200, 10}};
+  CocoImage image;
+  image.id = 1;
+  image.width = 320;
+  image.height = 240;
+  image.segments = {MakeSegment(0, JoinRings({outer, hole, part}))};
+  const std::string json = ToCocoJson({image}, {{0, "leg"}});
+  EXPECT_NE(json.find("\"bbox\": [0, 0, 210, 100], \"area\": 9700.0"), std::string::npos) << json;
+  const size_t start = json.find("\"segmentation\": [[");
+  const size_t next = json.find("], [", start);
+  ASSERT_NE(next, std::string::npos) << json;
+  EXPECT_NE(json.find("40, 40", start), std::string::npos);
+  EXPECT_LT(json.find("40, 40", start), next);  // the hole belongs to the first part
+  EXPECT_GT(json.find("210, 10", start), next);
 }
 
 TEST(CocoSerializerTest, AnnotationIdsContinueAcrossImagesAndSkipDegenerate)

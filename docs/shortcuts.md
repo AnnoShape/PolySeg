@@ -18,8 +18,11 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Del` | Delete selected polygon |
 | | `Ctrl+Click` | Insert or delete vertex |
 | | `Ctrl+Shift+Click` | Move the nearest vertex here |
+| | `Alt+Click` / `Alt+Shift+Click` | While drawing: follow the outline of a neighbour to here, the shorter / longer way |
 | | `Alt+Drag` | Move a whole polygon |
 | | `Alt+Arrows` / `Alt+Shift+Arrows` | Move the selected polygon by 1 / 10 image pixels |
+| | `Ctrl+Shift+J` | Join the selected polygon with the one clicked next (hole or part) |
+| | `Ctrl+Shift+K` | Split an object into its parts and holes |
 | Edit | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | | `Ctrl+C` / `Ctrl+V` | Copy / paste polygon |
 | Navigation | `Right` / `Left` | Next / previous image |
@@ -42,6 +45,9 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `F2` | Class guideline |
 | AI | `Ctrl+D` | Auto-detect current image |
 | | `Ctrl+Shift+D` | Batch detect all |
+| | `M` | Click to Mask (toggle) |
+| | `Click` / `Shift+Click` / drag | In Click to Mask: include / exclude this place / box around the object |
+| | `Enter` or right click / `Esc` | In Click to Mask: accept the mask / start over, then leave |
 | | `Ctrl+U` | Next unreviewed |
 | | `Ctrl+Enter` | Approve & save |
 | | `Ctrl+Backspace` | Reject & clear |
@@ -49,6 +55,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Ctrl+Shift+I` | Show edges (overlay of the edge map) |
 | | `Ctrl+G` | Snap to thermal edge (toggle) |
 | | `Shift+Click` / `Shift+Drag` | Snap this vertex (inverts the toggle) |
+| | `Ctrl+Shift+G` | Snap to other polygons (toggle) |
 | | `Ctrl+W` | Livewire (toggle) |
 | | `Ctrl+Shift+F` | Fit selected polygon to edges |
 | Help | `F1` | Keyboard shortcuts |

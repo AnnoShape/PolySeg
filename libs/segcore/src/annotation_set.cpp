@@ -1,4 +1,5 @@
 #include <segcore/annotation_set.h>
+#include <segcore/rings.h>
 
 #include <algorithm>
 
@@ -122,6 +123,11 @@ void AnnotationSet::MovePoint(SegmentId id, int index, Point2D new_pos)
   {
     return;
   }
+  if (RingIndices(seg->points).size() > 1)
+  {
+    ReplacePoints({{id, WithMovedVertex(seg->points, index, new_pos)}});
+    return;
+  }
   Point2D old_pos = seg->points[index];
   undo_stack_.Push({[this, id, index, old_pos]()
                     {
@@ -162,6 +168,11 @@ void AnnotationSet::RemovePoint(SegmentId id, int index)
   const bool committed = !(has_in_progress_ && in_progress_.id == id);
   if (committed && static_cast<int>(seg->points.size()) <= kMinPolygonPoints)
   {
+    return;
+  }
+  if (committed && RingIndices(seg->points).size() > 1)
+  {
+    ReplacePoints({{id, WithoutVertex(seg->points, index)}});
     return;
   }
   Point2D removed = seg->points[index];
@@ -229,6 +240,45 @@ void AnnotationSet::ReplacePoints(const std::vector<PointsUpdate>& updates)
     }
   };
   undo_stack_.Push({[apply, before]() { apply(before); }, [apply, after]() { apply(after); }});
+}
+
+bool AnnotationSet::RegroupSegments(SegmentId id, const std::vector<std::vector<Point2D>>& outlines,
+                                    const std::vector<SegmentId>& removed)
+{
+  const bool valid =
+      !outlines.empty() &&
+      std::all_of(outlines.begin(), outlines.end(), [](const std::vector<Point2D>& outline)
+                  { return outline.size() >= static_cast<size_t>(kMinPolygonPoints); });
+  if (!valid || FindSegment(id) == nullptr)
+  {
+    return false;
+  }
+  std::vector<Segment> after;
+  for (const Segment& seg : segments_)
+  {
+    if (seg.id != id)
+    {
+      if (std::find(removed.begin(), removed.end(), seg.id) == removed.end())
+      {
+        after.push_back(seg);
+      }
+      continue;
+    }
+    for (size_t i = 0; i < outlines.size(); ++i)
+    {
+      Segment part = seg;
+      part.points = outlines[i];
+      if (i > 0)
+      {
+        part.id = next_id_++;
+      }
+      after.push_back(std::move(part));
+    }
+  }
+  undo_stack_.Push({[this, before = segments_]() { segments_ = before; },
+                    [this, after = std::move(after)]() { segments_ = after; }});
+  SyncSelection();
+  return true;
 }
 
 bool AnnotationSet::CommitSegment(SegmentId id)

@@ -2,9 +2,15 @@
 import numpy as np
 
 IMREAD_COLOR = 1
+INTER_LINEAR = 1
+INTER_AREA = 3
 COLOR_BGR2RGB = 4
 RETR_EXTERNAL = 0
 CHAIN_APPROX_SIMPLE = 2
+
+
+class error(Exception):
+    pass
 
 
 def fake_image_size(data):
@@ -26,7 +32,7 @@ def cvtColor(image, code):
     return image[..., ::-1].copy()
 
 
-def resize(image, size):
+def resize(image, size, interpolation=INTER_LINEAR):
     width, height = size
     rows = np.arange(height) * image.shape[0] // height
     cols = np.arange(width) * image.shape[1] // width

@@ -521,3 +521,22 @@ TEST_F(BatchDetectControllerTest, EmptyListFinishesAtOnce)
   EXPECT_EQ(summaries_[0].total, 0);
   EXPECT_TRUE(summaries_[0].stop_reason.isEmpty());
 }
+
+TEST_F(BatchDetectControllerTest, PromptGoesToPluginsThatAnswerPromptsOnly)
+{
+  BatchDetectController::Hooks hooks = MakeHooks();
+  hooks.prompt = []() { return QJsonObject{{"box", QJsonArray{0, 0, 1, 1}}}; };
+  ASSERT_TRUE(controller_.Start(&session_, {"a.png"}, hooks));
+  EXPECT_TRUE(session_.requests.isEmpty());
+  ASSERT_EQ(summaries_.size(), 1);
+  EXPECT_EQ(summaries_[0].stop_reason, BatchDetectController::kNoPrompts);
+
+  session_.supports_prompts = true;
+  session_.Stop();
+  ASSERT_TRUE(controller_.Start(&session_, {"a.png"}, hooks));
+  ASSERT_EQ(session_.requests.size(), 1);
+  EXPECT_EQ(session_.requests[0].prompt, hooks.prompt());
+  session_.EmitResult(OneDetection());
+  ASSERT_TRUE(Run({"b.png"}));  // a batch after it has no prompt
+  EXPECT_TRUE(session_.requests.last().prompt.isEmpty());
+}

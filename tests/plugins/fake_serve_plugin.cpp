@@ -4,6 +4,7 @@
 //
 // Usage: fake_serve_plugin <mode> [state_file]
 //   ok                 ready, then one detection per request
+//   prompts            like ok, and announces that it answers prompts
 //   slow_start         sleeps far longer than any test timeout before ready
 //   exit_before_ready  writes a reason to stderr and exits with code 1
 //   noisy_exit         writes 30 stderr lines, one of 100 KiB, the reason and an unfinished
@@ -21,8 +22,8 @@
 //                      it and exits with code 0
 //   ignore_shutdown    records "shutdown" but keeps running until end of stdin
 //   close_stdin        closes its stdin after ready and never answers
-// The optional state file gets one line per event: "pid <pid>", "detect <image> <w>x<h>",
-// "shutdown" or "eof".
+// The optional state file gets one line per event: "pid <pid>", "detect <image> <w>x<h>" (then
+// " prompt" if the request has one), "shutdown" or "eof".
 
 #include <unistd.h>
 
@@ -124,7 +125,8 @@ int main(int argc, char** argv)
   Send(QJsonObject{{"type", "ready"},
                    {"protocol", mode == "bad_protocol" ? 2 : 1},
                    {"name", "fake"},
-                   {"classes", QJsonArray{"leg"}}});
+                   {"classes", QJsonArray{"leg"}},
+                   {"prompts", mode == "prompts"}});
   if (mode == "close_stdin")
   {
     close(STDIN_FILENO);
@@ -152,7 +154,8 @@ int main(int argc, char** argv)
     }
     RecordState("detect " + request.value("image").toString().toStdString() + " " +
                 std::to_string(request.value("width").toInt()) + "x" +
-                std::to_string(request.value("height").toInt()));
+                std::to_string(request.value("height").toInt()) +
+                (request.contains("prompt") ? " prompt" : ""));
     const QJsonValue id = request.value("id");
     if (mode == "hang_on_image")
     {

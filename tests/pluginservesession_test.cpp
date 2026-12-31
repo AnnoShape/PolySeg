@@ -494,3 +494,19 @@ TEST_F(PluginServeSessionTest, EmptyProgramFailsFromEventLoop)
   EXPECT_EQ(probe_->failures[0], "Failed to start plugin: no program given");
   EXPECT_EQ(session_->GetState(), IPluginServeSession::State::kStopped);
 }
+
+TEST_F(PluginServeSessionTest, PromptIsSentOnceToAPluginThatAnswersPrompts)
+{
+  ASSERT_TRUE(StartAndWaitReady("prompts"));
+  EXPECT_TRUE(session_->SupportsPrompts());
+  session_->SetPrompt({{"box", QJsonArray{0.1, 0.1, 0.5, 0.5}}});
+  session_->Detect("a.png", 32, 24, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(1));
+  session_->Detect("b.png", 32, 24, kWaitLimitMs);
+  ASSERT_TRUE(WaitForResults(2));
+  EXPECT_TRUE(StateLines().contains("detect a.png 32x24 prompt"));
+  EXPECT_TRUE(StateLines().contains("detect b.png 32x24"));
+
+  ASSERT_TRUE(StartAndWaitReady("ok"));
+  EXPECT_FALSE(session_->SupportsPrompts());
+}

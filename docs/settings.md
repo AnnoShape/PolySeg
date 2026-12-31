@@ -66,11 +66,13 @@ measurements are always handled as [numeric TIFF](numeric-tiff.md).
 
 Data files in `images/` that are annotated in place, without a PNG copy: temperature matrices (first
 line `width height`, then the values, or an ASC export) and [numeric TIFF](numeric-tiff.md) files
-(one band, uint16, int16 or float32).
+(one band, uint16, int16 or float32). JPEG files of FLIR cameras can be shown as the temperatures they
+contain.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Extensions | `txt, tif, tiff` | Data files listed as images; an empty field turns this off |
+| Show the temperatures of FLIR JPEG files | on in new projects | See [FLIR JPEG Files](thermal-data.md#flir-jpeg-files) |
 | Automatic grey range | on | Black and white at the 1st and 99th percentile of each file |
 | Black at / White at | 10 / 40 | The same range for all files, when the automatic range is off |
 | Scale, Offset | 1, 0 | Numeric TIFF: pixel value = stored value * scale + offset |

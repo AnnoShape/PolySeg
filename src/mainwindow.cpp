@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <segcore/geometry.h>
+#include <segcore/rings.h>
 
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
@@ -291,6 +292,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
           &PolygonCanvas::SetGradientSnapEnabled);
   connect(ui->actionLiveWire, &QAction::toggled, ui->label, &PolygonCanvas::SetLiveWireEnabled);
+  connect(ui->actionSnapToPolygons, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetSnapToPolygons);
+  connect(ui->actionMoveSharedPoints, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetMoveSharedPoints);
   connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
           [this]() { FitPolygonsToEdges(true); });
   connect(ui->actionFitAllToEdges, &QAction::triggered, this,
@@ -340,6 +345,9 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionDelete, &QAction::triggered, [this]() { ui->label->DeleteSelectedPolygon(); });
   connect(ui->actionChangeSelectedClass, &QAction::triggered, this,
           &MainWindow::ChangeSelectedClassToCurrent);
+  connect(ui->actionJoinPolygons, &QAction::triggered, ui->label, &PolygonCanvas::StartJoin);
+  connect(ui->actionSplitPolygon, &QAction::triggered, ui->label,
+          &PolygonCanvas::SplitSelectedPolygon);
 
   // Connect polygon canvas signal to auto-save and status update
   connect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
@@ -360,6 +368,23 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
 
   connect(ui->actionPluginWizard, &QAction::triggered, this, &MainWindow::ShowPluginWizard);
   connect(ui->actionAutoDetect, &QAction::triggered, this, &MainWindow::RunAutoDetect);
+  connect(ui->actionClickToMask, &QAction::toggled, this,
+          [this](bool on)
+          {
+            if (on && !ui->label->IsClickToMask() && !ai_plugin_manager_->EnsurePromptsPossible())
+              ui->actionClickToMask->setChecked(false);
+            else
+              ui->label->SetClickToMask(on);
+          });
+  connect(ui->label, &PolygonCanvas::ClickToMaskChanged, ui->actionClickToMask,
+          &QAction::setChecked);
+  connect(ui->label, &PolygonCanvas::PromptChanged, this,
+          [this](int sequence, const QJsonObject& prompt)
+          { ai_plugin_manager_->SegmentPrompt(current_image_path_, prompt, sequence); });
+  connect(ai_plugin_manager_, &AIPluginManager::PromptResult, ui->label,
+          &PolygonCanvas::SetPromptOutline);
+  connect(ai_plugin_manager_, &AIPluginManager::PromptsUnavailable, ui->label,
+          [this]() { ui->label->SetClickToMask(false); });
   connect(ui->actionBatchDetect, &QAction::triggered, this, &MainWindow::RunBatchDetect);
   connect(ui->actionTrainModel, &QAction::triggered, this, &MainWindow::RunTrainModel);
   connect(ui->actionStopTraining, &QAction::triggered, this, &MainWindow::StopTraining);
@@ -1671,7 +1696,9 @@ void MainWindow::SetupObjectListDock()
   object_list_dock_ = new ObjectListDock(object_list_model_, this);
   addDockWidget(Qt::LeftDockWidgetArea, object_list_dock_);
   ui->menuView->insertAction(go_to_image_action_, object_list_dock_->toggleViewAction());
-  object_list_dock_->View()->addAction(ui->actionDelete);  // its context menu
+  // Its context menu
+  object_list_dock_->View()->addActions(
+      {ui->actionDelete, ui->actionJoinPolygons, ui->actionSplitPolygon});
   connect(object_list_dock_, &ObjectListDock::ObjectActivated, ui->label,
           &PolygonCanvas::SelectObject);
   connect(object_list_model_, &ObjectListModel::VisibilityEdited, this,
@@ -1693,8 +1720,11 @@ void MainWindow::RefreshObjectList()
     for (const segcore::Segment& seg : set->GetSegments())
     {
       const QString name = names.value(seg.class_id);
+      int points = 0;  // without the ends of bridges, which are there twice
+      for (const std::vector<int>& ring : segcore::RingIndices(seg.points))
+        points += static_cast<int>(ring.size());
       objects.append({seg.id, name.isEmpty() ? QString("class %1").arg(seg.class_id) : name,
-                      colors.value(seg.class_id, Qt::red), static_cast<int>(seg.points.size()),
+                      colors.value(seg.class_id, Qt::red), points,
                       segcore::PolygonDoubleArea(seg.points) / 2.0,
                       !ui->label->IsObjectHidden(seg.id)});
     }
@@ -2390,7 +2420,8 @@ void MainWindow::ShowBatchProgress(int done, int total, const QString& image_pat
             [this]()
             {
               const AIPluginManager* manager = ai_plugin_manager_;
-              if (manager->IsBatchRunning() && !manager->IsAutoDetectRunning())
+              if (manager->IsBatchRunning() && !manager->IsAutoDetectRunning() &&
+                  !manager->IsPromptRunning())
               {
                 ai_plugin_manager_->CancelBatch();
               }
@@ -3498,6 +3529,8 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Paste Polygon"] = ui->actionPaste;
   action_map["Delete Selected"] = ui->actionDelete;
   action_map["Change Class of Selected"] = ui->actionChangeSelectedClass;
+  action_map["Join With Polygon"] = ui->actionJoinPolygons;
+  action_map["Split Into Polygons"] = ui->actionSplitPolygon;
   action_map["Move Polygon Left"] = move_polygon_actions_.value("Move Polygon Left");
   action_map["Move Polygon Left 10 px"] = move_polygon_actions_.value("Move Polygon Left 10 px");
   action_map["Move Polygon Right"] = move_polygon_actions_.value("Move Polygon Right");
@@ -3524,6 +3557,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Next Unlabeled"] = ui->actionNextUnlabeled;
   action_map["Previous Unlabeled"] = ui->actionPreviousUnlabeled;
   action_map["Auto Detect"] = ui->actionAutoDetect;
+  action_map["Click to Mask"] = ui->actionClickToMask;
   action_map["Batch Detect"] = ui->actionBatchDetect;
   action_map["Next Unreviewed"] = ui->actionNextUnreviewed;
   action_map["Approve & Save"] = ui->actionApproveAnnotations;
@@ -3533,6 +3567,8 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Show Edges"] = ui->actionShowEdges;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
+  action_map["Snap to Polygons"] = ui->actionSnapToPolygons;
+  action_map["Move Shared Points"] = ui->actionMoveSharedPoints;
   action_map["Livewire Edges"] = ui->actionLiveWire;
   action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
   action_map["Fit All Polygons to Edges"] = ui->actionFitAllToEdges;

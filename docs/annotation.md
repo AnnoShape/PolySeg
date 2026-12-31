@@ -32,6 +32,17 @@ on the screen, until another image is opened; the status bar shows the number), 
 - **Whole polygon**: `Alt+Drag` inside a polygon moves it, `Alt+Arrows` moves the selected one by
   1 pixel and `Alt+Shift+Arrows` by 10. It stops at the image border. If the window manager uses
   `Alt+Drag` to move windows, use the keys or change that setting of the desktop.
+- **Shared edges** of touching objects, without gaps or overlaps: turn on **Edge Assist > Snap to
+  Polygons** (`Ctrl+Shift+G`) and points land exactly on the points or edges of other polygons. To
+  reuse a whole stretch of a neighbour's outline, place a point on it and `Alt+Click` where the
+  common edge ends (`Alt+Shift+Click` takes the longer way round); a dashed line shows the path.
+  With **Move Shared Points Together**, dragging a point that several polygons have in common moves
+  it in all of them. Hidden polygons are left out.
+- **Holes and parts**: draw the hole as a polygon of its own, select the object, choose **Edit > Join
+  With Polygon** (`Ctrl+Shift+J`) and click the other polygon. One that lies inside becomes a hole,
+  one beside it another part of the same object, for example when something covers its middle. The
+  result has the class of the selected polygon. The outlines may touch but not cross. **Split Into
+  Polygons** (`Ctrl+Shift+K`) makes a polygon of every part and hole again.
 - **Undo/redo** (50 steps) and copy/paste of polygons between images.
 - **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
   outlines only, current class only.
@@ -39,6 +50,21 @@ on the screen, until another image is opened; the status bar shows the number), 
   annotate; they are edited in the [Project tab](settings.md#project-tab).
 
 All keys are listed in [Keyboard Shortcuts](shortcuts.md).
+
+## Click to Mask
+
+A plugin can outline the object you click, without any training. Set up the
+[Segment Anything plugin](example-plugins.md#segment-anything-click-to-mask) in the project first.
+
+1. Choose a class and turn on **AI Tools > Click to Mask** (`M`).
+2. Click the object, or drag a box around it. A dashed line shows the outline.
+3. Is a part missing? Click it. Is there too much? `Shift+Click` it. `Ctrl+Z` takes back the last
+   click.
+4. `Enter` or a right click makes it a polygon of the class, already selected for corrections or for
+   **Fit Selected Polygon to Edges**. `Esc` starts over; pressed again, it leaves Click to Mask.
+
+Images of measurements (temperatures, numeric TIFF) work too: the plugin gets them in the shades of
+grey PolySeg shows. Holes are not outlined; see "Holes and parts" above.
 
 ## Thermal Annotation
 

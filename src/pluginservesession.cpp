@@ -115,7 +115,8 @@ QString QProcessPluginServeSession::Detect(const QString& image_path, int width,
     return QString();
   }
   const QString id = QString::number(next_id_++);
-  const QByteArray request = serveprotocol::DetectRequest(id, image_path, width, height);
+  const QByteArray request =
+      serveprotocol::DetectRequest(id, image_path, width, height, TakePrompt());
   if (process_->write(request) != request.size())
   {
     // Nothing usable was sent: refuse the request, the failure follows from the event loop
@@ -232,6 +233,7 @@ void QProcessPluginServeSession::HandleReady(const serveprotocol::Message& messa
   }
   timer_.stop();
   state_ = State::kReady;
+  SetSupportsPrompts(message.prompts);
   emit Ready(message.name, message.classes);
 }
 

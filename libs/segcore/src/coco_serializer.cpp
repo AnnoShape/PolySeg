@@ -1,5 +1,6 @@
 #include <segcore/coco_serializer.h>
 #include <segcore/geometry.h>
+#include <segcore/rings.h>
 
 #include <algorithm>
 #include <array>
@@ -147,7 +148,7 @@ std::string ToCocoJson(const std::vector<CocoImage>& images,
       }
       out << (annotation_id == 1 ? "\n" : ",\n");
       out << "    {\"id\": " << annotation_id << ", \"image_id\": " << img.id
-          << ", \"category_id\": " << seg.class_id << ", \"segmentation\": [[";
+          << ", \"category_id\": " << seg.class_id << ", \"segmentation\": [";
       // Vertices read back from a label file carry its rounding noise (238.99992
       // for 239 at h = 240): round them to the resolution of the label file and
       // derive bbox and area from the rounded vertices.
@@ -159,16 +160,23 @@ std::string ToCocoJson(const std::vector<CocoImage>& images,
       {
         points.push_back({RoundToDecimals(p.x, dx), RoundToDecimals(p.y, dy)});
       }
-      for (size_t p = 0; p < points.size(); ++p)
+      // One polygon per part; its holes stay connected to it, as COCO polygons have none
+      const std::vector<Outline> parts = SplitParts(points);
+      for (size_t part = 0; part < parts.size(); ++part)
       {
-        if (p > 0)
-          out << ", ";
-        out << FormatNumber(points[p].x) << ", " << FormatNumber(points[p].y);
+        out << (part == 0 ? "[" : ", [");
+        for (size_t p = 0; p < parts[part].size(); ++p)
+        {
+          if (p > 0)
+            out << ", ";
+          out << FormatNumber(parts[part][p].x) << ", " << FormatNumber(parts[part][p].y);
+        }
+        out << "]";
       }
       const BoundingBox box = PolygonBoundingBox(points);
       const double double_area =
           RoundToDecimals(PolygonDoubleArea(points), dx < 0 || dy < 0 ? -1 : dx + dy);
-      out << "]], \"bbox\": [" << FormatNumber(box.x) << ", " << FormatNumber(box.y) << ", "
+      out << "], \"bbox\": [" << FormatNumber(box.x) << ", " << FormatNumber(box.y) << ", "
           << FormatNumber(RoundToDecimals(box.width, dx)) << ", "
           << FormatNumber(RoundToDecimals(box.height, dy))
           << "], \"area\": " << FormatArea(double_area) << ", \"iscrowd\": 0}";

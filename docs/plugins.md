@@ -132,7 +132,22 @@ Changing the plugin configuration or settings restarts the serve process before 
    The plugin exits with code 0. It must also exit when stdin reaches end of file.
 
 Settings such as the model path and confidence are fixed when the plugin starts (through the
-placeholders of its serve arguments); requests carry only `id`, `image`, `width` and `height`.
+placeholders of its serve arguments); requests carry only `id`, `image`, `width`, `height` and, for
+Click to Mask, `prompt`.
+
+**Prompts** (optional): a plugin that can outline one marked object says so in its first message, and
+then also gets requests with a `prompt`:
+
+```json
+{"type": "ready", "protocol": 1, "name": "sam", "prompts": true}
+{"type": "detect", "id": "8", "image": "/abs/path/img.png", "width": 640, "height": 480,
+ "prompt": {"points": [[0.41, 0.52, 1], [0.60, 0.48, 0]], "box": [0.3, 0.2, 0.7, 0.9]}}
+```
+
+(The request is one line; it is wrapped here.) A point is `[x, y, include]`: `1` lies on the object,
+`0` does not belong to it. The box is `[left, top, right, bottom]`. All coordinates are normalized;
+`points` or `box` may be missing, never both. The answer is a usual result, of which PolySeg takes the
+first detection and only its `points`. A plugin without `"prompts": true` never gets a prompt.
 
 **PolySeg behaviour:**
 - No `ready` line within the startup timeout, or the plugin exits before it: serve mode fails and

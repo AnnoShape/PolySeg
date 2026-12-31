@@ -26,6 +26,7 @@ PLUGIN_DOC = REPO / "docs" / "example-plugins.md"
 
 sys.path.insert(0, str(STUBS))
 
+import onnxruntime  # noqa: E402  (stub)
 import segmentation_models_pytorch  # noqa: E402  (stub)
 from detectron2 import engine  # noqa: E402  (stub)
 from torch.utils import data as torch_data  # noqa: E402  (stub)
@@ -293,6 +294,87 @@ class SmpPluginTest(unittest.TestCase):
                                       ["--weights", str(self.root / "missing.pt")], [])
         self.assertEqual(code, 1)
         self.assertEqual(replies, [])
+
+
+class SamPluginTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sam = load_plugin("sam_plugin")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.image = self.root / "img.png"
+        write_fake_image(self.image, 512, 256)
+        onnxruntime.sessions.clear()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def segment(self, segmenter, prompt):
+        detections = segmenter.segment(str(self.image), prompt)
+        if not detections:
+            return None
+        points = np.array(detections[0]["points"]) * [512, 256]
+        return [*points.min(axis=0), *points.max(axis=0)]
+
+    def test_documented_args(self):
+        args, settings = documented_config("## Segment Anything")
+        parsed = self.sam.build_parser().parse_args(
+            expand(args["Serve"], {**SYSTEM_VARS, **settings}))
+        self.assertEqual(parsed.action, "serve")
+        self.assertTrue(parsed.encoder.endswith("mobile_sam_image_encoder.onnx"))
+        self.assertTrue(parsed.decoder.endswith("sam_mask_decoder_single.onnx"))
+
+    def test_outline_is_in_image_coordinates(self):
+        segmenter = self.sam.Segmenter("e", "d")
+        np.testing.assert_allclose(
+            self.segment(segmenter, {"points": [[0.5, 0.5, 1]]}), [231, 115.5, 281, 140.5],
+            atol=1.0)
+        np.testing.assert_allclose(  # corners in any order
+            self.segment(segmenter, {"box": [0.75, 0.75, 0.25, 0.5]}), [128, 128, 384, 192],
+            atol=0.5)
+        self.assertIsNone(self.segment(segmenter, {"points": [[0, 0, 1]]}))
+        encoder, decoder = onnxruntime.sessions
+        self.assertEqual(len(encoder.feeds), 1)  # one image, encoded once
+        self.assertEqual(encoder.feeds[0]["input_image"].shape, (512, 1024, 3))
+        # The extra point only without a box
+        self.assertEqual(decoder.feeds[0]["point_labels"].tolist(), [[1, -1]])
+        self.assertEqual(decoder.feeds[1]["point_labels"].tolist(), [[2, 3]])
+
+    def test_changed_image_is_encoded_again(self):
+        segmenter = self.sam.Segmenter("e", "d")
+        self.segment(segmenter, {"points": [[0.5, 0.5, 1]]})
+        write_fake_image(self.image, 1024, 1024)
+        self.segment(segmenter, {"points": [[0.5, 0.5, 1]]})
+        self.assertEqual(len(onnxruntime.sessions[0].feeds), 2)
+
+    def test_bad_prompts(self):
+        for prompt in ({}, {"points": []}, {"points": [[float("nan"), 0, 1]]}):
+            with self.assertRaises(ValueError):
+                self.sam.prompt_arrays(prompt, 10, 10)
+
+    def test_serve(self):
+        for name in ("e.onnx", "d.onnx"):
+            (self.root / name).write_bytes(b"m")
+        args = ["--encoder", str(self.root / "e.onnx"), "--decoder", str(self.root / "d.onnx")]
+        prompt = {"points": [[0.5, 0.5, 1]]}
+        code, replies = serve_session("sam_plugin.py", args, [
+            {"type": "detect", "id": "1", "image": str(self.image), "prompt": prompt},
+            {"type": "detect", "id": "2", "image": str(self.image)},
+            {"type": "detect", "id": "3", "image": str(self.root / "no.png"), "prompt": prompt},
+            {"type": "news"},
+            {"type": "shutdown"}])
+        self.assertEqual(code, 0)
+        self.assertEqual(replies[0],
+                         {"type": "ready", "protocol": 1, "name": "sam", "prompts": True})
+        self.assertEqual([r["status"] for r in replies[1:]], ["success", "error", "error"])
+        self.assertEqual(replies[1]["detections"][0]["confidence"], 1.0)
+        self.assertIn("Click to Mask", replies[2]["message"])
+
+    def test_missing_model_exits_nonzero(self):
+        self.assertEqual(serve_session("sam_plugin.py", ["--encoder", "no", "--decoder", "no"], []),
+                         (1, []))
 
 
 class Detectron2PluginTest(unittest.TestCase):

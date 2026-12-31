@@ -1,9 +1,9 @@
 # Thermal Data
 
 A radiometric frame holds one temperature per pixel. This page is about frames in text files; for
-measurements in TIFF files see [Numeric TIFF Images](numeric-tiff.md). PolySeg uses a frame in two
-places: as the image you annotate, and as the temperature field behind Edge Assist and temperature
-statistics.
+measurements in TIFF files see [Numeric TIFF Images](numeric-tiff.md), for camera pictures
+[FLIR JPEG Files](#flir-jpeg-files). PolySeg uses a frame in two places: as the image you annotate,
+and as the temperature field behind Edge Assist and temperature statistics.
 
 ## Supported Temperature Files
 
@@ -51,6 +51,32 @@ every sampled pixel, small JPEG noise allowed): in a colour image, such as a cam
 an import with a palette, brightness does not follow the temperature and would produce false edges.
 For a colour image without a matrix Edge Assist stays off (no isotherms, snapping or livewire), the
 status bar says so once per image, and temperature statistics are not available.
+
+## FLIR JPEG Files
+
+JPEG files saved by FLIR cameras in radiometric mode hold the sensor data and the calibration next to
+the picture. With **Project Settings > Import/Export > Show the temperatures of FLIR JPEG files**
+PolySeg shows the temperatures instead of the picture; no export to TXT is needed. The value under
+the cursor, isotherms, snapping and statistics then work on these numbers, as on
+[numeric TIFF](numeric-tiff.md#edge-assist-and-statistics) images, always in °C.
+
+- The image has the size of the sensor and is drawn in grey levels. The palette, the texts, and the
+  visible-light outlines the camera draws into the picture are not shown.
+- Emissivity, distance, reflected and air temperature, humidity and the external window are the ones
+  stored in the file. They cannot be changed in PolySeg.
+- The grey range and the isoline step of the project apply; scale, offset, unit and NoData do not.
+- The project crop is not applied.
+- A JPEG without sensor data, for example one saved again by an image editor, is shown as
+  an ordinary picture.
+
+The setting is on in new projects, unless they take over the settings of an open project in which it
+is off. It is off in projects made by older versions, because labels drawn on a cropped picture would
+not fit the sensor image. Switch it on in a project before you draw labels.
+
+FLIR does not publish the file layout. PolySeg follows the descriptions of
+[ExifTool](https://exiftool.org/TagNames/FLIR.html) and the formula of the R package
+[Thermimage](https://github.com/gtatters/Thermimage). Compare a few values with your camera software
+before you rely on them.
 
 ## Import Data as Image
 

@@ -5,6 +5,7 @@ set(POLYSEG_TEST_SOURCES
     projectcreator_test.cpp
     metadataimporter_test.cpp
     datafileimport_test.cpp
+    flirimage_test.cpp
     numerictiff_test.cpp
     rawdata_test.cpp
     thermalpalette_test.cpp
@@ -65,6 +66,8 @@ add_executable(segcore_tests
     segcore/history_test.cpp
     segcore/types_test.cpp
     segcore/geometry_test.cpp
+    segcore/rings_test.cpp
+    segcore/shared_edges_test.cpp
     segcore/normalized_format_serializer_test.cpp
     segcore/coco_serializer_test.cpp
     segcore/display_test.cpp

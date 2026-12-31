@@ -1501,6 +1501,108 @@ TEST_F(AIPluginManagerRunnerTest, DetectionWhileAutoDetectRunsIsRefused)
   EXPECT_EQ(serve_->requests.size(), 1);
 }
 
+// --- Click to Mask ------------------------------------------------------------
+
+class PluginPromptTest : public AIPluginManagerRunnerTest
+{
+ protected:
+  void SetUp() override
+  {
+    AIPluginManagerRunnerTest::SetUp();
+    UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = "serve"; });
+    AttachCanvas();
+    serve_->supports_prompts = true;
+  }
+  static QJsonObject Prompt(double x) { return {{"points", QJsonArray{QJsonArray{x, 0.5, 1}}}}; }
+  void Segment(double x, int sequence) { manager_.SegmentPrompt(image_path_, Prompt(x), sequence); }
+
+  QSignalSpy results_{&manager_, &AIPluginManager::PromptResult};
+  QSignalSpy unavailable_{&manager_, &AIPluginManager::PromptsUnavailable};
+  QSignalSpy status_{&manager_, &AIPluginManager::StatusMessage};
+};
+
+TEST_F(PluginPromptTest, AnswersWithTheOutlineOfTheFirstDetection)
+{
+  QSignalSpy progress(&manager_, &AIPluginManager::BatchProgress);
+  EXPECT_TRUE(manager_.EnsurePromptsPossible());
+  Segment(0.25, 7);
+  EXPECT_TRUE(manager_.IsPromptRunning());
+  ASSERT_EQ(serve_->requests.size(), 1);
+  EXPECT_EQ(serve_->requests[0].prompt, Prompt(0.25));
+  serve_->EmitResult(Detections(kOneDetection));
+  EXPECT_FALSE(manager_.IsPromptRunning());
+  ASSERT_EQ(results_.count(), 1);
+  EXPECT_EQ(results_[0][0].toInt(), 7);
+  EXPECT_GE(results_[0][1].value<QVector<QPointF>>().size(), 3);
+
+  Segment(0.5, 8);
+  serve_->EmitResult();
+  ASSERT_EQ(results_.count(), 2);
+  EXPECT_TRUE(results_[1][1].value<QVector<QPointF>>().isEmpty());
+  EXPECT_TRUE(status_.last()[0].toString().contains("no object"));
+  Segment(0.5, 9);
+  serve_->EmitError("cannot read image");
+  EXPECT_EQ(results_.count(), 3);
+  EXPECT_TRUE(status_.last()[0].toString().contains("cannot read image"));
+
+  // Nothing is added or saved: that is up to the user
+  EXPECT_TRUE(annotations_.GetSegments().empty());
+  EXPECT_TRUE(QDir(project_ + "/labels").isEmpty());
+  EXPECT_EQ(progress.count() + batch_finished_->count() + unavailable_.count(), 0);
+  EXPECT_EQ(serve_->starts.size(), 1);
+}
+
+TEST_F(PluginPromptTest, OnlyTheLatestWaitingPromptRuns)
+{
+  Segment(0.1, 1);
+  Segment(0.2, 2);
+  Segment(0.3, 3);
+  EXPECT_EQ(serve_->requests.size(), 1);
+  manager_.RunAutoDetect(image_path_);
+  EXPECT_TRUE(status_.last()[0].toString().contains("mask"));
+  serve_->EmitResult();
+  ASSERT_TRUE(QTest::qWaitFor([&]() { return serve_->requests.size() == 2; }, 60000));
+  EXPECT_EQ(serve_->requests[1].prompt, Prompt(0.3));
+  serve_->EmitResult();
+  EXPECT_EQ(results_.last()[0].toInt(), 3);
+
+  // A cancelled one is over without a further request
+  Segment(0.4, 4);
+  Segment(0.5, 5);
+  manager_.StopPlugins();
+  QTest::qWait(1);
+  EXPECT_FALSE(manager_.IsPromptRunning());
+  EXPECT_EQ(serve_->requests.size(), 3);
+}
+
+TEST_F(PluginPromptTest, WaitsForARunningDetection)
+{
+  manager_.RunAutoDetect(image_path_);
+  Segment(0.1, 1);
+  EXPECT_FALSE(manager_.IsPromptRunning());
+  EXPECT_EQ(serve_->requests.size(), 1);
+  ASSERT_EQ(results_.count(), 1);
+  EXPECT_TRUE(status_.last()[0].toString().contains("Detection is running"));
+}
+
+TEST_F(PluginPromptTest, SaysWhyItCannotWork)
+{
+  serve_->supports_prompts = false;
+  Segment(0.1, 1);
+  EXPECT_EQ(unavailable_.count(), 1);
+  ASSERT_TRUE(QTest::qWaitFor([]() { return NonModalBox("Click to Mask") != nullptr; }, 60000));
+  QMessageBox* box = NonModalBox("Click to Mask");
+  EXPECT_EQ(box->text(), BatchDetectController::kNoPrompts);
+  box->close();
+
+  modals_.Expect();
+  UpdatePlugin([](PluginConfig& plugin) { plugin.serve_args = " "; });
+  EXPECT_FALSE(manager_.EnsurePromptsPossible());
+  UpdatePlugin([](PluginConfig& plugin) { plugin.enabled = false; });
+  EXPECT_FALSE(manager_.EnsurePromptsPossible());
+  EXPECT_EQ(modals_.titles, QStringList({"Click to Mask", "Plugin Not Available"}));
+}
+
 TEST_F(AIPluginManagerRunnerTest, ProjectChangeStopsServePlugin)
 {
   manager_.SetProjectDirectory(project_ + "/other");

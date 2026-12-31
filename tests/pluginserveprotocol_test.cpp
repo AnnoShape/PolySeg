@@ -215,3 +215,19 @@ TEST(LineSplitterTest, TakesOverlongLineInParts)
   EXPECT_EQ(line, "next");
   EXPECT_FALSE(lines.Next(&line));
 }
+
+TEST(ServeProtocolTest, PromptsAreOptional)
+{
+  EXPECT_FALSE(Parse(R"({"type": "ready", "protocol": 1})").prompts);
+  EXPECT_FALSE(Parse(R"({"type": "ready", "protocol": 1, "prompts": "yes"})").prompts);
+  EXPECT_TRUE(Parse(R"({"type": "ready", "protocol": 1, "prompts": true})").prompts);
+
+  const auto request = [](const QJsonObject& prompt)
+  {
+    return QJsonDocument::fromJson(serveprotocol::DetectRequest("1", "a.png", 1, 1, prompt))
+        .object();
+  };
+  EXPECT_FALSE(request({}).contains("prompt"));
+  const QJsonObject prompt{{"points", QJsonArray{QJsonArray{0.5, 0.25, 1}}}};
+  EXPECT_EQ(request(prompt).value("prompt").toObject(), prompt);
+}

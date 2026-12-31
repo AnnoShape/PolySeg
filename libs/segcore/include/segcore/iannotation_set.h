@@ -29,6 +29,13 @@ class IAnnotationSet
   // as a single undoable step. Updates that would leave a committed segment with
   // fewer than kMinPolygonPoints vertices, and updates for unknown ids, are skipped.
   virtual void ReplacePoints(const std::vector<PointsUpdate>& updates) = 0;
+  // Gives a committed segment the first of `outlines`, adds one segment of the same class right
+  // after it for each further one, and deletes `removed`, as a single undoable step: joining
+  // polygons into one object (rings.h) and splitting it again. Returns false and changes
+  // nothing for an unknown id, no outlines or an outline with fewer than kMinPolygonPoints
+  // vertices.
+  virtual bool RegroupSegments(SegmentId id, const std::vector<std::vector<Point2D>>& outlines,
+                               const std::vector<SegmentId>& removed) = 0;
   virtual bool CommitSegment(SegmentId id) = 0;
   // Commits the segment being drawn with final_points as its outline (e.g. a
   // traced closing edge) in one undoable step: undo returns the in-progress

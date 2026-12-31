@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include <segcore/annotation_set.h>
+#include <segcore/rings.h>
+
+#include <algorithm>
 
 using namespace segcore;
 
@@ -575,4 +578,46 @@ TEST_F(AnnotationSetTest, CommitSegmentWithPointsRejectsTooFewPoints)
   set_.AddPoint(id, {10, 10});
   EXPECT_FALSE(set_.CommitSegmentWithPoints(id, {{0, 0}, {1, 1}}));
   EXPECT_NE(set_.GetInProgress(), nullptr);
+}
+
+TEST(AnnotationSetRegroupTest, RegroupIsOneUndoStep)
+{
+  AnnotationSet set;
+  const std::vector<Point2D> outer = {{0, 0}, {100, 0}, {100, 100}, {0, 100}};
+  const std::vector<Point2D> hole = {{40, 40}, {60, 40}, {60, 60}, {40, 60}};
+  const SegmentId a = set.AddSegment(1, outer);
+  const SegmentId b = set.AddSegment(2, hole);
+  const auto joined = JoinOutlines(outer, hole);
+  ASSERT_TRUE(joined.has_value());
+  EXPECT_FALSE(set.RegroupSegments(99, {*joined}, {b}));
+  EXPECT_FALSE(set.RegroupSegments(a, {}, {b}));
+  EXPECT_FALSE(set.RegroupSegments(a, {{{0, 0}, {1, 1}}}, {b}));
+  set.SelectSegment(b);
+  ASSERT_TRUE(set.RegroupSegments(a, {*joined}, {b}));
+  ASSERT_EQ(set.GetSegments().size(), 1u);
+  EXPECT_EQ(set.GetSelectedSegmentId(), kInvalidSegmentId);
+  EXPECT_EQ(set.GetSegments()[0].class_id, 1);
+  set.Undo();
+  ASSERT_EQ(set.GetSegments().size(), 2u);
+  EXPECT_EQ(set.GetSegments()[1].points, hole);
+  set.Redo();
+
+  // Edits of a bridge end move both of its copies
+  const int end =
+      static_cast<int>(std::find(joined->begin(), joined->end(), hole[0]) - joined->begin());
+  set.MovePoint(a, end, {30, 30});
+  EXPECT_EQ(SplitRings(set.GetSegments()[0].points).size(), 2u);
+  set.RemovePoint(a, end);
+  EXPECT_EQ(SplitRings(set.GetSegments()[0].points)[1].size(), 3u);
+  set.Undo();
+  set.Undo();
+  EXPECT_EQ(set.GetSegments()[0].points, *joined);
+
+  set.SelectSegment(a);
+  ASSERT_TRUE(set.RegroupSegments(a, SplitRings(*joined), {}));
+  ASSERT_EQ(set.GetSegments().size(), 2u);
+  EXPECT_EQ(set.GetSegments()[1].class_id, 1);
+  EXPECT_NE(set.GetSegments()[1].id, a);
+  EXPECT_FALSE(set.GetSegments()[1].selected);
+  EXPECT_EQ(set.GetSelectedSegmentId(), a);
 }

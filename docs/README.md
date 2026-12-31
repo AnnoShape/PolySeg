@@ -16,7 +16,7 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 
 | Page | Content |
 |------|---------|
-| [Thermal Data](thermal-data.md) | Temperature matrices (TXT, ASC): supported files, matching them to images, Import Data as Image, palettes |
+| [Thermal Data](thermal-data.md) | Temperature matrices (TXT, ASC): supported files, matching them to images, Import Data as Image, FLIR JPEG, palettes |
 | [Numeric TIFF Images](numeric-tiff.md) | One-band uint16, int16 and float32 TIFF: supported files, scale, offset, unit, NoData |
 | [Edge Assist](edge-assist.md) | Isotherms and isolines, snapping, livewire, fitting polygons to edges, temperature statistics, edge maps |
 
@@ -24,7 +24,7 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 
 | Page | Content |
 |------|---------|
-| [Label Format](label-format.md) | The label files, coordinate convention, unreadable lines |
+| [Label Format](label-format.md) | The label files, coordinate convention, holes and parts, unreadable lines |
 | [Label Import and Dataset Export](import-export.md) | COCO JSON, YOLO segmentation and LabelMe import; polygon, bounding box and COCO export |
 
 ## AI Plugins
@@ -32,7 +32,7 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 | Page | Content |
 |------|---------|
 | [AI Plugin System](plugins.md) | Protocol (one-shot and serve mode), deployment, writing a plugin, licensing |
-| [Example Plugins](example-plugins.md) | Setup of the Detectron2 and SMP plugins |
+| [Example Plugins](example-plugins.md) | Setup of the Detectron2, SMP and Segment Anything plugins |
 | [Batch Detection and Review](review.md) | Detection on a whole project, approving and rejecting proposals |
 | [Training](training.md) | Starting a training run, split files, `data.yaml` |
 

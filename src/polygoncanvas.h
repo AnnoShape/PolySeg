@@ -3,6 +3,7 @@
 
 #include <QColor>
 #include <QImage>
+#include <QJsonObject>
 #include <QLabel>
 #include <QPoint>
 #include <QSet>
@@ -83,6 +84,22 @@ class PolygonCanvas : public QLabel
   // Returns false (nothing changed) without a visible selected polygon or if it already has
   // class_id.
   bool SetSelectedPolygonClass(int class_id);
+  // Waits for a click on the polygon to join with the selected one (segcore/rings.h): a polygon
+  // inside the other becomes a hole, one beside it another part. Esc cancels.
+  void StartJoin();
+  bool IsJoinPending() const { return join_segment_id_ != segcore::kInvalidSegmentId; }
+  // Makes a polygon of every part and hole of the selected object. False when it has only one.
+  bool SplitSelectedPolygon();
+  // Click to Mask: clicks and dragged boxes do not edit polygons but describe an object
+  // (PromptChanged), whose outline comes back through SetPromptOutline. Enter or a right click
+  // makes it a polygon of the current class; Esc drops the clicks, then leaves the mode.
+  // Turning it on is refused while a polygon is being drawn or the canvas is read-only.
+  void SetClickToMask(bool enabled);
+  bool IsClickToMask() const { return click_to_mask_; }
+  // Outline in normalized coordinates (empty: nothing found). Ignored unless `sequence` is that
+  // of the last PromptChanged.
+  void SetPromptOutline(int sequence, const QVector<QPointF>& outline);
+  const std::vector<segcore::Point2D>& PromptOutline() const { return prompt_outline_; }
   // Moves the selected polygon by delta image pixels, stopped at the image border, as one
   // undoable step and emits PolygonsChanged. Returns false if nothing moved.
   bool MoveSelectedPolygon(const QPointF& delta);
@@ -134,6 +151,12 @@ class PolygonCanvas : public QLabel
   void SetIsothermsVisible(bool visible);
   void SetGradientSnapEnabled(bool enabled);
   void SetLiveWireEnabled(bool enabled);
+
+  // Boundaries shared with other polygons (off by default). Placed and dragged vertices snap to
+  // the vertices, else the edges, of other visible polygons near the cursor.
+  void SetSnapToPolygons(bool enabled);
+  // Dragging a vertex also moves the vertices of other visible polygons at the same place.
+  void SetMoveSharedPoints(bool enabled);
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   // Numbers of the next image given to LoadArtifact (numeric TIFF); that call takes them.
@@ -173,6 +196,9 @@ class PolygonCanvas : public QLabel
   // changes made by an edit are reported by PolygonsChanged alone.
   void SelectionChanged();
   void CurrentClassChanged(int class_id);
+  // The clicks of Click to Mask changed; `prompt` as in docs/plugins.md, "Prompts".
+  void PromptChanged(int sequence, const QJsonObject& prompt);
+  void ClickToMaskChanged(bool enabled);
   void EdgeAssistMessage(const QString& message);
   // Temperature under the cursor while isotherms are shown; empty when there is none. The value
   // of a numeric TIFF is always shown.
@@ -256,6 +282,24 @@ class PolygonCanvas : public QLabel
   std::optional<QPointF> DrawingNormal(const QPointF& raw_pos) const;
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
   void AddDrawingPoint(const QPointF& pos, Qt::KeyboardModifiers modifiers);
+  std::vector<segcore::Segment> VisibleSegments() const;
+  // The same with one entry per ring; the rings of a segment have the same id.
+  std::vector<segcore::Segment> VisibleRings() const;
+  void CancelJoin();
+  // Drops the clicks and their outline; a result still to come is ignored.
+  void ClearPrompt();
+  void FinishPromptPress(const QPointF& pos, bool exclude);
+  void EmitPrompt();
+  void AcceptPrompt();
+  void DrawPrompt(QPainter& painter);
+  void JoinWith(const QPointF& pos);
+  // Nearest point of another polygon for a vertex at pos (Snap to Polygons), if there is one
+  std::optional<QPointF> PolygonSnap(const QPointF& pos) const;
+  // Alt+click while drawing: the points that continue the polygon being drawn along the outline
+  // of a neighbour up to `pos`. Empty unless the last point and pos are on the same outline.
+  std::vector<segcore::Point2D> TracePath(const QPointF& pos, bool longer) const;
+  void AddTracedPoints(const QPointF& pos, bool longer);
+  void MoveVertex(segcore::SegmentId id, int index, const QPointF& target);
   // Commits the polygon being drawn (traced closing edge included in livewire
   // mode) as one undo step and selects it. Returns false if it has < 3 points.
   bool CommitInProgress();
@@ -314,11 +358,27 @@ class PolygonCanvas : public QLabel
   bool press_consumed_ = false;
   QPoint drag_press_pos_;  // widget coordinates of the press
   QPointF drag_target_;    // image coordinates where the dragged vertex will land (after snaps)
+  // Place of the dragged vertex before the drag, while shared points move together
+  std::optional<segcore::Point2D> drag_shared_origin_;
   // Polygon pressed with Alt. Like a vertex it moves only after DRAG_START_DISTANCE.
   segcore::SegmentId move_segment_id_ = segcore::kInvalidSegmentId;
+  segcore::SegmentId join_segment_id_ = segcore::kInvalidSegmentId;  // see StartJoin
   bool move_active_ = false;
-  QPointF move_press_pos_;       // image coordinates of the press
-  segcore::Point2D move_delta_;  // shown while moving, applied on release
+  struct PromptPoint
+  {
+    QPointF pos;  // image coordinates
+    bool include = true;
+  };
+  bool click_to_mask_ = false;  // see SetClickToMask
+  QVector<PromptPoint> prompt_points_;
+  std::optional<QRectF> prompt_box_;              // image coordinates
+  std::optional<QPointF> prompt_press_;           // where the left button went down
+  bool prompt_dragging_ = false;                  // the press became a box
+  int prompt_sequence_ = 0;                       // of the last PromptChanged
+  bool prompt_pending_ = false;                   // its outline has not come yet
+  std::vector<segcore::Point2D> prompt_outline_;  // image coordinates
+  QPointF move_press_pos_;                        // image coordinates of the press
+  segcore::Point2D move_delta_;                   // shown while moving, applied on release
   QVector<QColor> class_colors_;
   int drawing_class_id_ = -1;
 
@@ -389,6 +449,9 @@ class PolygonCanvas : public QLabel
   QTimer livewire_timer_;                  // throttles the livewire preview
   bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
   std::optional<QPointF> snap_preview_;
+  bool snap_to_polygons_ = false;
+  bool move_shared_points_ = false;
+  std::vector<segcore::Point2D> trace_preview_;  // TracePath() for the cursor while Alt is held
 };
 
 #endif  // POLYGONCANVAS_H

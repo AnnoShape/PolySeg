@@ -121,6 +121,8 @@
     <addaction name="separator"/>
     <addaction name="actionDelete"/>
     <addaction name="actionChangeSelectedClass"/>
+    <addaction name="actionJoinPolygons"/>
+    <addaction name="actionSplitPolygon"/>
    </widget>
    <widget class="QMenu" name="menuTools">
     <property name="title">
@@ -129,6 +131,7 @@
     <addaction name="actionPluginWizard"/>
     <addaction name="separator"/>
     <addaction name="actionAutoDetect"/>
+    <addaction name="actionClickToMask"/>
     <addaction name="actionBatchDetect"/>
     <addaction name="separator"/>
     <addaction name="actionTrainModel"/>
@@ -153,6 +156,9 @@
     <addaction name="actionShowEdges"/>
     <addaction name="actionGradientSnap"/>
     <addaction name="actionLiveWire"/>
+    <addaction name="separator"/>
+    <addaction name="actionSnapToPolygons"/>
+    <addaction name="actionMoveSharedPoints"/>
     <addaction name="separator"/>
     <addaction name="actionFitSelectedToEdges"/>
     <addaction name="actionFitAllToEdges"/>
@@ -268,6 +274,53 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+E</string>
+   </property>
+  </action>
+  <action name="actionSnapToPolygons">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Snap to Polygons</string>
+   </property>
+   <property name="toolTip">
+    <string>Snap points to the points and edges of other polygons</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+G</string>
+   </property>
+  </action>
+  <action name="actionJoinPolygons">
+   <property name="text">
+    <string>Join With Polygon...</string>
+   </property>
+   <property name="toolTip">
+    <string>Make one object of the selected polygon and the one clicked next; a polygon inside the other becomes a hole</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+J</string>
+   </property>
+  </action>
+  <action name="actionSplitPolygon">
+   <property name="text">
+    <string>Split Into Polygons</string>
+   </property>
+   <property name="toolTip">
+    <string>Make a separate polygon of every part and hole of the selected object</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+K</string>
+   </property>
+  </action>
+  <action name="actionMoveSharedPoints">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Move Shared Points Together</string>
+   </property>
+   <property name="toolTip">
+    <string>Dragging a point also moves the points of other polygons at the same place</string>
    </property>
   </action>
   <action name="actionSnapToEdges">
@@ -459,6 +512,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+D</string>
+   </property>
+  </action>
+  <action name="actionClickToMask">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Click to Mask</string>
+   </property>
+   <property name="toolTip">
+    <string>Click to Mask (M) - The plugin outlines the object you click</string>
+   </property>
+   <property name="shortcut">
+    <string>M</string>
    </property>
   </action>
   <action name="actionBatchDetect">

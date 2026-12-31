@@ -416,6 +416,7 @@ TEST(ImportExportSettingsTabTest, NumericTiffFields)
   raw.unit = "K";
   raw.nodata = 0.0;
   raw.isoline_step = 0.25;
+  raw.flir_jpeg = true;
   config.SetRawDataConfig(raw);
   ImportExportSettingsTab tab(config);
   tab.LoadFromConfig(config);

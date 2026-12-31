@@ -2,11 +2,15 @@
 
 #include <segcore/geometry.h>
 #include <segcore/normalized_format_serializer.h>
+#include <segcore/rings.h>
+#include <segcore/shared_edges.h>
 
 #include <QAbstractScrollArea>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QLayout>
 #include <QMouseEvent>
@@ -76,6 +80,8 @@ void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 {
   annotation_set_ = set;
   hidden_ids_.clear();  // ids are per annotation set
+  CancelJoin();
+  ClearPrompt();
   ResetDrag();
   DeselectIfHidden();
   // The previewed paths, target and pending move belong to the previous set's polygon
@@ -84,6 +90,8 @@ void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 
 void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
 {
+  CancelJoin();
+  ClearPrompt();
   ResetDrag();
   display_frame_ = segcore::NormaliseForDisplay(artifact);
   QLabel::setPixmap(
@@ -343,6 +351,10 @@ void PolygonCanvas::UpdatePanCursor()
     setCursor(Qt::OpenHandCursor);
   else if (move_active_)
     setCursor(Qt::SizeAllCursor);
+  else if (IsJoinPending())
+    setCursor(Qt::PointingHandCursor);
+  else if (click_to_mask_)
+    setCursor(Qt::CrossCursor);
   else
     unsetCursor();
 }
@@ -472,6 +484,17 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   cursor_pos_ = WidgetToImage(ev->position());
   cursor_on_canvas_ = true;
 
+  if (click_to_mask_ && !IsJoinPending())
+  {
+    if (prompt_press_ &&
+        (ev->pos() - drag_press_pos_).manhattanLength() >= QApplication::startDragDistance())
+      prompt_dragging_ = true;
+    UpdateCursorTemperature(QPoint(qFloor(view_.ViewToImageDistance(ev->position().x())),
+                                   qFloor(view_.ViewToImageDistance(ev->position().y()))));
+    update();
+    return;
+  }
+
   if (move_segment_id_ != segcore::kInvalidSegmentId)
   {
     if (!move_active_ && (ev->pos() - drag_press_pos_).manhattanLength() >= DRAG_START_DISTANCE)
@@ -527,6 +550,19 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   // Only the left button starts a drag; other presses must not cancel one in progress
   if (ev->button() != Qt::LeftButton) return;
   ResetDrag();
+  if (join_segment_id_ != segcore::kInvalidSegmentId)
+  {
+    press_consumed_ = true;
+    JoinWith(pos);
+    return;
+  }
+  if (click_to_mask_)
+  {
+    prompt_press_ = pos;
+    prompt_dragging_ = false;
+    drag_press_pos_ = ev->pos();
+    return;
+  }
 
   bool ctrl  = ev->modifiers().testFlag(Qt::ControlModifier);
   bool shift = ev->modifiers().testFlag(Qt::ShiftModifier);
@@ -546,7 +582,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
         emit EdgeAssistMessage("Ctrl+Shift+click: no vertex close enough to move");
         return;
       }
-      annotation_set_->MovePoint(seg->id, idx, qt_adapter::FromQPointF(pos));
+      MoveVertex(seg->id, idx, pos);
       emit PolygonsChanged();
       repaint();
     }
@@ -590,6 +626,8 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
           drag_segment_id_ = sel_id;
           drag_point_index_ = i;
           drag_press_pos_ = ev->pos();
+          if (move_shared_points_)
+            drag_shared_origin_ = seg->points[static_cast<size_t>(i)];
           return;
         }
       }
@@ -618,6 +656,14 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
   if (annotation_set_ == nullptr) return;
   if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
+  if (click_to_mask_ && !press_consumed_)
+  {
+    if (ev->button() == Qt::RightButton)
+      AcceptPrompt();
+    else if (prompt_press_)
+      FinishPromptPress(pos, ev->modifiers().testFlag(Qt::ShiftModifier));
+    return;
+  }
   if (move_segment_id_ != segcore::kInvalidSegmentId)
   {
     if (ev->button() != Qt::LeftButton)
@@ -662,7 +708,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
     }
     if (moved)
     {
-      annotation_set_->MovePoint(seg_id, index, qt_adapter::FromQPointF(target));
+      MoveVertex(seg_id, index, target);
       emit PolygonsChanged();
       repaint();
       return;
@@ -722,6 +768,11 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   // Drawing mode: add point to in-progress
   if (drawing_class_id_ >= 0)
   {
+    if (ev->modifiers().testFlag(Qt::AltModifier))
+    {
+      AddTracedPoints(raw_pos, shift);
+      return;
+    }
     AddDrawingPoint(raw_pos, ev->modifiers());
     repaint();
     return;
@@ -730,6 +781,27 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
   // Not drawing: try to select a polygon
   SelectPolygon(pos);
 }
+
+namespace
+{
+
+// The modifier of a key that changes what the next click does.
+std::optional<Qt::KeyboardModifier> PreviewModifier(int key)
+{
+  switch (key)
+  {
+    case Qt::Key_Shift:
+      return Qt::ShiftModifier;
+    case Qt::Key_Control:
+      return Qt::ControlModifier;
+    case Qt::Key_Alt:
+      return Qt::AltModifier;
+    default:
+      return std::nullopt;
+  }
+}
+
+}  // namespace
 
 void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
 {
@@ -743,12 +815,11 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     ev->accept();
     return;
   }
-  if (ev->key() == Qt::Key_Shift || ev->key() == Qt::Key_Control)
+  if (const auto modifier = PreviewModifier(ev->key()))
   {
-    // The snap preview depends on Shift/Ctrl; refresh it without waiting for a mouse move
+    // The previews depend on Shift/Ctrl/Alt; refresh them without waiting for a mouse move
     Qt::KeyboardModifiers modifiers = ev->modifiers();
-    modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
-                      true);
+    modifiers.setFlag(*modifier, true);
     UpdateEdgeAssistPreview(modifiers);
     // Outside the canvas cursor_pos_ is where the mouse left it: no rings there
     UpdateVertexHighlights(underMouse() ? modifiers : Qt::NoModifier);
@@ -758,6 +829,25 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
   if (read_only_ && !ev->matches(QKeySequence::Copy))
   {
     QLabel::keyPressEvent(ev);
+    return;
+  }
+  if (ev->key() == Qt::Key_Escape && join_segment_id_ != segcore::kInvalidSegmentId)
+  {
+    CancelJoin();
+    emit EdgeAssistMessage("Join cancelled");
+    return;
+  }
+  if (click_to_mask_ && ev->key() == Qt::Key_Escape)
+  {
+    if (prompt_points_.isEmpty() && !prompt_box_ && !prompt_press_)
+      SetClickToMask(false);
+    else
+      ClearPrompt();
+    return;
+  }
+  if (click_to_mask_ && (ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter))
+  {
+    AcceptPrompt();
     return;
   }
   if (drag_segment_id_ != segcore::kInvalidSegmentId ||
@@ -830,12 +920,11 @@ void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
     ev->accept();
     return;
   }
-  if (ev->key() == Qt::Key_Shift || ev->key() == Qt::Key_Control)
+  if (const auto modifier = PreviewModifier(ev->key()))
   {
     // Modifier state reported with the event may still include the released key
     Qt::KeyboardModifiers modifiers = ev->modifiers();
-    modifiers.setFlag(ev->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier,
-                      false);
+    modifiers.setFlag(*modifier, false);
     UpdateEdgeAssistPreview(modifiers);
     UpdateVertexHighlights(underMouse() ? modifiers : Qt::NoModifier);
     update();
@@ -847,6 +936,7 @@ void PolygonCanvas::leaveEvent(QEvent* ev)
 {
   cursor_on_canvas_ = false;
   snap_preview_.reset();
+  trace_preview_.clear();
   UpdateVertexHighlights(Qt::NoModifier);
   update();
   QLabel::leaveEvent(ev);
@@ -855,6 +945,7 @@ void PolygonCanvas::leaveEvent(QEvent* ev)
 void PolygonCanvas::focusOutEvent(QFocusEvent* ev)
 {
   // Key releases go to the new focus widget, so rings for held modifiers would stay
+  trace_preview_.clear();
   UpdateVertexHighlights(Qt::NoModifier);
   // The space release may be delivered elsewhere; never leave the canvas stuck in pan mode.
   // The pan button may still be held: its release must not act as a click.
@@ -876,6 +967,7 @@ void PolygonCanvas::paintEvent(QPaintEvent*)
   DrawCompletedSegments(painter);
   DrawInProgressSegment(painter);
   DrawEdgeAssistPreview(painter);
+  DrawPrompt(painter);
   if (!polygon_stats_timer_.isActive())
     polygon_stats_timer_.start();
 }
@@ -988,10 +1080,30 @@ segcore::SegmentId PolygonCanvas::VisibleSegmentAt(const QPointF& pos) const
   const auto& all = annotation_set_->GetSegments();
   if (!polygons_hidden_ && !current_class_only_ && hidden_ids_.isEmpty())
     return segcore::HitTestSegment(all, qt_adapter::FromQPointF(pos));
+  return segcore::HitTestSegment(VisibleSegments(), qt_adapter::FromQPointF(pos));
+}
+
+std::vector<segcore::Segment> PolygonCanvas::VisibleSegments() const
+{
+  const auto& all = annotation_set_->GetSegments();
   std::vector<segcore::Segment> visible;
   std::copy_if(all.begin(), all.end(), std::back_inserter(visible),
                [this](const segcore::Segment& seg) { return IsSegmentVisible(seg); });
-  return segcore::HitTestSegment(visible, qt_adapter::FromQPointF(pos));
+  return visible;
+}
+
+std::vector<segcore::Segment> PolygonCanvas::VisibleRings() const
+{
+  std::vector<segcore::Segment> rings;
+  for (segcore::Segment& seg : VisibleSegments())
+  {
+    for (segcore::Outline& ring : segcore::SplitRings(seg.points))
+    {
+      seg.points = std::move(ring);
+      rings.push_back(seg);
+    }
+  }
+  return rings;
 }
 
 void PolygonCanvas::SelectPolygon(const QPointF& pos)
@@ -1073,7 +1185,11 @@ void PolygonCanvas::SetReadOnly(bool read_only)
 {
   read_only_ = read_only;
   if (read_only_)
+  {
+    CancelJoin();
+    ClearPrompt();
     ResetDrag();
+  }
 }
 
 void PolygonCanvas::DeleteSelectedPolygon()
@@ -1107,6 +1223,249 @@ bool PolygonCanvas::SetSelectedPolygonClass(int class_id)
   return true;
 }
 
+void PolygonCanvas::StartJoin()
+{
+  if (annotation_set_ == nullptr || read_only_)
+    return;
+  DeselectIfHidden();
+  const auto id = annotation_set_->GetSelectedSegmentId();
+  const segcore::Segment* ip = annotation_set_->GetInProgress();
+  if (id == segcore::kInvalidSegmentId || (ip != nullptr && !ip->points.empty()))
+  {
+    emit EdgeAssistMessage("Select a polygon first, then the one to join it with");
+    return;
+  }
+  join_segment_id_ = id;
+  UpdatePanCursor();
+  emit EdgeAssistMessage("Click the polygon to join with the selected one (Esc cancels)");
+}
+
+void PolygonCanvas::CancelJoin()
+{
+  if (std::exchange(join_segment_id_, segcore::kInvalidSegmentId) != segcore::kInvalidSegmentId)
+    UpdatePanCursor();
+}
+
+void PolygonCanvas::JoinWith(const QPointF& pos)
+{
+  const segcore::SegmentId id = join_segment_id_;
+  CancelJoin();
+  // Undo or a deletion may have removed the polygon in the meantime
+  const segcore::Segment* seg = annotation_set_->GetSegment(id);
+  if (seg == nullptr)
+    return;
+  // One of the two may lie inside the other, so the selected one is left out of the search
+  std::vector<segcore::Segment> others = VisibleSegments();
+  others.erase(std::remove_if(others.begin(), others.end(),
+                              [id](const segcore::Segment& other) { return other.id == id; }),
+               others.end());
+  const segcore::Segment* other =
+      annotation_set_->GetSegment(segcore::HitTestSegment(others, qt_adapter::FromQPointF(pos)));
+  if (other == nullptr)
+  {
+    emit EdgeAssistMessage("Nothing joined: there is no other polygon at this place");
+    return;
+  }
+  const auto joined = segcore::JoinOutlines(seg->points, other->points);
+  if (!joined.has_value())
+  {
+    emit EdgeAssistMessage("Nothing joined: the outlines cross each other");
+    return;
+  }
+  annotation_set_->RegroupSegments(id, {*joined}, {other->id});
+  emit PolygonsChanged();
+  emit SelectionChanged();
+  repaint();
+}
+
+void PolygonCanvas::SetClickToMask(bool enabled)
+{
+  const segcore::Segment* ip =
+      annotation_set_ != nullptr ? annotation_set_->GetInProgress() : nullptr;
+  if (enabled && (read_only_ || (ip != nullptr && !ip->points.empty())))
+  {
+    emit EdgeAssistMessage(read_only_ ? "The polygons of this image cannot be changed"
+                                      : "Finish or cancel the polygon being drawn first");
+    emit ClickToMaskChanged(false);
+    return;
+  }
+  if (enabled == click_to_mask_)
+    return;
+  CancelJoin();
+  // The button may still be down: its release must not add a point
+  if (prompt_press_)
+    swallowed_buttons_.setFlag(Qt::LeftButton, true);
+  ClearPrompt();
+  ResetDrag();
+  ClearLiveWirePreview();
+  snap_preview_.reset();
+  UpdateVertexHighlights(Qt::NoModifier);
+  click_to_mask_ = enabled;
+  UpdatePanCursor();
+  if (enabled)
+    emit EdgeAssistMessage("Click an object or drag a box around it (Esc leaves Click to Mask)");
+  emit ClickToMaskChanged(enabled);
+}
+
+void PolygonCanvas::ClearPrompt()
+{
+  prompt_points_.clear();
+  prompt_box_.reset();
+  prompt_press_.reset();
+  prompt_dragging_ = false;
+  prompt_outline_.clear();
+  prompt_pending_ = false;
+  ++prompt_sequence_;
+  update();
+}
+
+void PolygonCanvas::FinishPromptPress(const QPointF& pos, bool exclude)
+{
+  const QPointF start = *std::exchange(prompt_press_, std::nullopt);
+  const QRectF box = QRectF(start, pos).normalized();
+  if (std::exchange(prompt_dragging_, false))
+  {
+    update();
+    if (box.isEmpty())
+      return;
+    // A box starts the next object description over
+    prompt_points_.clear();
+    prompt_box_ = box;
+  }
+  else if (exclude && prompt_points_.isEmpty() && !prompt_box_)
+  {
+    emit EdgeAssistMessage("Click the object first; Shift+click then removes a part of the mask");
+    return;
+  }
+  else
+  {
+    prompt_points_.append({start, !exclude});
+  }
+  EmitPrompt();
+}
+
+void PolygonCanvas::EmitPrompt()
+{
+  const QSize size = GetOriginalImageSize();
+  const bool described =
+      prompt_box_ || std::any_of(prompt_points_.cbegin(), prompt_points_.cend(),
+                                 [](const PromptPoint& point) { return point.include; });
+  if (!described || size.isEmpty())
+  {
+    ClearPrompt();
+    return;
+  }
+  QJsonObject prompt;
+  QJsonArray points;
+  for (const PromptPoint& point : std::as_const(prompt_points_))
+  {
+    points.append(QJsonArray{point.pos.x() / size.width(), point.pos.y() / size.height(),
+                             point.include ? 1 : 0});
+  }
+  if (!points.isEmpty())
+    prompt.insert("points", points);
+  if (prompt_box_)
+  {
+    prompt.insert(
+        "box",
+        QJsonArray{prompt_box_->left() / size.width(), prompt_box_->top() / size.height(),
+                   prompt_box_->right() / size.width(), prompt_box_->bottom() / size.height()});
+  }
+  prompt_pending_ = true;
+  update();
+  emit PromptChanged(++prompt_sequence_, prompt);
+}
+
+void PolygonCanvas::SetPromptOutline(int sequence, const QVector<QPointF>& outline)
+{
+  if (sequence != prompt_sequence_ || !prompt_pending_)
+    return;
+  prompt_pending_ = false;
+  const QSize size = GetOriginalImageSize();
+  prompt_outline_ = plugin_points::NormalizedToImagePolygon(outline, size.width(), size.height());
+  update();
+}
+
+void PolygonCanvas::AcceptPrompt()
+{
+  if (prompt_pending_)
+  {
+    emit EdgeAssistMessage("The mask is still being computed");
+    return;
+  }
+  if (prompt_outline_.empty() || annotation_set_ == nullptr)
+    return;
+  const int class_id = drawing_class_id_ >= 0 ? drawing_class_id_ : visible_class_id_;
+  if (class_id < 0 || class_id >= class_colors_.size())
+  {
+    emit EdgeAssistMessage("Choose a class first, then press Enter to accept the mask");
+    return;
+  }
+  const segcore::SegmentId id = annotation_set_->AddSegment(class_id, prompt_outline_);
+  ClearPrompt();
+  if (id == segcore::kInvalidSegmentId)
+    return;
+  annotation_set_->SelectSegment(id);
+  DeselectIfHidden();
+  emit PolygonsChanged();
+}
+
+void PolygonCanvas::DrawPrompt(QPainter& painter)
+{
+  if (!click_to_mask_)
+    return;
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setBrush(Qt::NoBrush);
+  // A dark line below the bright one, so that it shows on any image
+  const auto stroke = [&painter](const auto& draw)
+  {
+    painter.setPen(QPen(QColor(0, 0, 0, 160), 3));
+    draw();
+    painter.setPen(QPen(QColor(0, 220, 255), 1.5, Qt::DashLine));
+    draw();
+  };
+  if (!prompt_outline_.empty())
+  {
+    QPolygonF outline;
+    for (const segcore::Point2D& point : prompt_outline_)
+      outline.append(ToView(qt_adapter::ToQPointF(point)));
+    stroke([&]() { painter.drawPolygon(outline); });
+  }
+  std::optional<QRectF> box = prompt_box_;
+  if (prompt_dragging_ && prompt_press_)
+    box = QRectF(*prompt_press_, cursor_pos_).normalized();
+  if (box)
+    stroke([&]() { painter.drawRect(QRectF(ToView(box->topLeft()), ToView(box->bottomRight()))); });
+  painter.setPen(QPen(Qt::black, 1));
+  for (const PromptPoint& point : std::as_const(prompt_points_))
+  {
+    painter.setBrush(point.include ? QColor(0, 200, 0) : QColor(230, 0, 0));
+    painter.drawEllipse(ToView(point.pos), POINT_DRAW_SIZE, POINT_DRAW_SIZE);
+  }
+  painter.restore();
+}
+
+bool PolygonCanvas::SplitSelectedPolygon()
+{
+  if (annotation_set_ == nullptr || read_only_)
+    return false;
+  DeselectIfHidden();
+  const segcore::Segment* seg =
+      annotation_set_->GetSegment(annotation_set_->GetSelectedSegmentId());
+  const std::vector<segcore::Outline> rings =
+      seg != nullptr ? segcore::SplitRings(seg->points) : std::vector<segcore::Outline>();
+  if (seg == nullptr || rings.size() < 2)
+  {
+    emit EdgeAssistMessage("Select an object with holes or several parts to split it");
+    return false;
+  }
+  annotation_set_->RegroupSegments(seg->id, rings, {});
+  emit PolygonsChanged();
+  repaint();
+  return true;
+}
+
 int PolygonCanvas::GetSelectedPolygonIndex() const
 {
   if (annotation_set_ == nullptr) return -1;
@@ -1126,6 +1485,16 @@ int PolygonCanvas::GetAnnotationCount() const
 
 void PolygonCanvas::Undo()
 {
+  // First the clicks not accepted yet, the last one first
+  if (!prompt_points_.isEmpty() || prompt_box_)
+  {
+    if (prompt_points_.isEmpty())
+      prompt_box_.reset();
+    else
+      prompt_points_.removeLast();
+    EmitPrompt();
+    return;
+  }
   if (annotation_set_ == nullptr || read_only_ || !annotation_set_->CanUndo())
     return;
   annotation_set_->Undo();
@@ -1375,6 +1744,7 @@ void PolygonCanvas::ResetDrag()
   drag_segment_id_ = segcore::kInvalidSegmentId;
   drag_point_index_ = -1;
   drag_active_ = false;
+  drag_shared_origin_.reset();
   press_consumed_ = false;
   move_segment_id_ = segcore::kInvalidSegmentId;
   move_delta_ = {};
@@ -1384,7 +1754,7 @@ void PolygonCanvas::ResetDrag()
 
 bool PolygonCanvas::StartMove(const QPointF& pos, const QPoint& widget_pos)
 {
-  // While a polygon is being drawn, Alt+click places a point like a plain click
+  // While a polygon is being drawn, Alt+click follows a neighbour (AddTracedPoints)
   const segcore::Segment* ip = annotation_set_->GetInProgress();
   if (ip != nullptr && !ip->points.empty())
     return false;
@@ -1431,6 +1801,13 @@ QPointF PolygonCanvas::DisplayPoint(const segcore::Segment& seg, int index) cons
   {
     return ToView(drag_target_);
   }
+  if (drag_active_ && drag_shared_origin_.has_value() && IsSegmentVisible(seg))
+  {
+    const segcore::Point2D& p = seg.points[static_cast<size_t>(index)];
+    if (std::hypot(p.x - drag_shared_origin_->x, p.y - drag_shared_origin_->y) <
+        segcore::kSharedVertexDistance)
+      return ToView(drag_target_);
+  }
   return VertexView(seg, index);
 }
 
@@ -1441,13 +1818,19 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
   {
     if (seg.points.size() < 2 || !IsSegmentVisible(seg)) continue;
     QColor color = class_colors_.value(seg.class_id, Qt::red);
-    const int n = static_cast<int>(seg.points.size());
-    if (fill_polygons_ && n >= 3)
+    // Holes and parts are drawn as rings of their own, without the bridges between them
+    const std::vector<std::vector<int>> rings = segcore::RingIndices(seg.points);
+    if (fill_polygons_ && seg.points.size() >= 3)
     {
       QPainterPath path;
-      path.moveTo(DisplayPoint(seg, 0));
-      for (int i = 1; i < n; ++i) path.lineTo(DisplayPoint(seg, i));
-      path.closeSubpath();
+      path.setFillRule(Qt::OddEvenFill);
+      for (const std::vector<int>& ring : rings)
+      {
+        path.moveTo(DisplayPoint(seg, ring.front()));
+        for (size_t i = 1; i < ring.size(); ++i)
+          path.lineTo(DisplayPoint(seg, ring[i]));
+        path.closeSubpath();
+      }
       QColor fill = color;
       fill.setAlphaF(static_cast<float>(fill_opacity_));
       painter.fillPath(path, fill);
@@ -1462,21 +1845,21 @@ void PolygonCanvas::DrawCompletedSegments(QPainter& painter)
     {
       color.setAlpha(180);
     }
-    QPen pen(color, line_width);
-    painter.setPen(pen);
-    // Outlines-only mode hides vertex markers, except on the selected polygon (for editing)
-    for (int i = 0; i < n && (!outlines_only_ || seg.selected); ++i)
+    for (const std::vector<int>& ring : rings)
     {
-      const QPoint sp = DisplayPoint(seg, i).toPoint();
-      painter.fillRect(sp.x() - POINT_DRAW_SIZE / 2, sp.y() - POINT_DRAW_SIZE / 2,
-                       POINT_DRAW_SIZE, POINT_DRAW_SIZE, color);
+      painter.setPen(QPen(color, line_width));
+      // Outlines-only mode hides vertex markers, except on the selected polygon (for editing)
+      for (size_t i = 0; i < ring.size() && (!outlines_only_ || seg.selected); ++i)
+      {
+        const QPoint sp = DisplayPoint(seg, ring[i]).toPoint();
+        painter.fillRect(sp.x() - POINT_DRAW_SIZE / 2, sp.y() - POINT_DRAW_SIZE / 2,
+                         POINT_DRAW_SIZE, POINT_DRAW_SIZE, color);
+      }
+      for (size_t i = 1; i < ring.size(); ++i)
+        painter.drawLine(DisplayPoint(seg, ring[i - 1]), DisplayPoint(seg, ring[i]));
+      painter.setPen(QPen(color.darker(120), line_width));
+      painter.drawLine(DisplayPoint(seg, ring.front()), DisplayPoint(seg, ring.back()));
     }
-    for (int i = 1; i < n; ++i)
-    {
-      painter.drawLine(DisplayPoint(seg, i - 1), DisplayPoint(seg, i));
-    }
-    painter.setPen(QPen(color.darker(120), line_width));
-    painter.drawLine(DisplayPoint(seg, 0), DisplayPoint(seg, n - 1));
 
     if (snap_highlight_segment_id_ == seg.id && snap_highlight_point_index_ >= 0
         && snap_highlight_point_index_ < static_cast<int>(seg.points.size()))
@@ -1835,6 +2218,9 @@ bool PolygonCanvas::GradientSnapActive(Qt::KeyboardModifiers modifiers) const
 QPointF PolygonCanvas::ResolveSnap(const QPointF& raw_pos, std::optional<QPointF> normal,
                                    Qt::KeyboardModifiers modifiers)
 {
+  // The outline of a neighbour is exact, an edge of the image is not
+  if (const auto neighbour = PolygonSnap(raw_pos))
+    return *neighbour;
   // Both snaps searching in turn disagree on thermal images, so only one of them runs
   if (GradientSnapActive(modifiers) && edge_assist_.HasImage())
     return edge_assist_.Snap(raw_pos, normal);
@@ -1867,6 +2253,21 @@ std::optional<QPointF> PolygonCanvas::VertexNormal(segcore::SegmentId id, int in
   // The canvas draws an in-progress polygon closed once it has 3 points, so its ends use the
   // closing neighbour too; only a 2-point polyline uses the single neighbour at each end.
   const bool closed = (seg != ip) || n >= 3;
+  if (seg != ip)
+  {
+    // The neighbours in the ring of the vertex, not the other end of a bridge
+    for (const std::vector<int>& ring : segcore::RingIndices(seg->points))
+    {
+      const auto at = std::find(ring.begin(), ring.end(), index);
+      if (at == ring.end() || ring.size() == seg->points.size())
+        continue;
+      const size_t k = static_cast<size_t>(at - ring.begin());
+      const size_t count = ring.size();
+      const auto& before = seg->points[static_cast<size_t>(ring[(k + count - 1) % count])];
+      const auto& after = seg->points[static_cast<size_t>(ring[(k + 1) % count])];
+      return QPointF(before.y - after.y, after.x - before.x);
+    }
+  }
   segcore::Point2D prev = seg->points[static_cast<size_t>(index)];
   segcore::Point2D next = prev;
   if (index > 0 || closed) prev = seg->points[static_cast<size_t>((index - 1 + n) % n)];
@@ -1874,6 +2275,96 @@ std::optional<QPointF> PolygonCanvas::VertexNormal(segcore::SegmentId id, int in
   const QPointF tangent(next.x - prev.x, next.y - prev.y);
   if (tangent.isNull()) return std::nullopt;
   return QPointF(-tangent.y(), tangent.x());
+}
+
+void PolygonCanvas::SetSnapToPolygons(bool enabled)
+{
+  snap_to_polygons_ = enabled;
+  UpdateEdgeAssistPreview(QGuiApplication::keyboardModifiers());
+  update();
+}
+
+void PolygonCanvas::SetMoveSharedPoints(bool enabled)
+{
+  move_shared_points_ = enabled;
+}
+
+std::optional<QPointF> PolygonCanvas::PolygonSnap(const QPointF& pos) const
+{
+  if (!snap_to_polygons_ || annotation_set_ == nullptr)
+    return std::nullopt;
+  const std::vector<segcore::Segment> segments = VisibleRings();
+  std::vector<segcore::SegmentId> skip = {drag_segment_id_};
+  if (drag_shared_origin_.has_value())
+  {
+    // These move with the vertex; their old place must not hold it back
+    const auto linked =
+        segcore::SegmentsSharingVertex(segments, drag_segment_id_, *drag_shared_origin_);
+    skip.insert(skip.end(), linked.begin(), linked.end());
+  }
+  const auto hit =
+      segcore::NearestBoundaryPoint(segments, qt_adapter::FromQPointF(pos), PickTolerance(), skip);
+  if (!hit)
+    return std::nullopt;
+  return qt_adapter::ToQPointF(hit->pos);
+}
+
+std::vector<segcore::Point2D> PolygonCanvas::TracePath(const QPointF& pos, bool longer) const
+{
+  const segcore::Segment* ip = annotation_set_->GetInProgress();
+  if (ip == nullptr || ip->points.empty())
+    return {};
+  const segcore::Point2D last = ip->points.back();
+  const double tolerance = PickTolerance();
+  std::vector<segcore::Point2D> path;
+  double best = std::numeric_limits<double>::max();
+  for (const segcore::Segment& seg : VisibleRings())
+  {
+    const auto from = segcore::NearestBoundaryPoint(seg, last, tolerance);
+    const auto to = segcore::NearestBoundaryPoint(seg, qt_adapter::FromQPointF(pos), tolerance);
+    if (!from || !to || from->pos == to->pos || from->distance + to->distance >= best)
+      continue;
+    best = from->distance + to->distance;
+    path = segcore::BoundaryPath(seg.points, *from, *to, longer);
+    // A last point placed beside the outline is connected to it first
+    if (from->distance > segcore::kSharedVertexDistance)
+      path.insert(path.begin(), from->pos);
+    path.push_back(to->pos);
+  }
+  return path;
+}
+
+void PolygonCanvas::AddTracedPoints(const QPointF& pos, bool longer)
+{
+  const std::vector<segcore::Point2D> path = TracePath(pos, longer);
+  if (path.empty())
+  {
+    emit EdgeAssistMessage(
+        "Alt+click follows a neighbour: the last point and this one must be on its outline");
+    return;
+  }
+  const segcore::Segment* ip = annotation_set_->GetInProgress();
+  std::vector<segcore::Point2D> points = ip->points;
+  points.insert(points.end(), path.begin(), path.end());
+  annotation_set_->ReplacePoints({{ip->id, points}});
+  trace_preview_.clear();
+  ClearLiveWirePreview();
+  repaint();
+}
+
+void PolygonCanvas::MoveVertex(segcore::SegmentId id, int index, const QPointF& target)
+{
+  const segcore::Point2D to = qt_adapter::FromQPointF(target);
+  if (move_shared_points_)
+  {
+    const auto updates = segcore::SharedVertexMove(VisibleSegments(), id, index, to);
+    if (updates.size() > 1)
+    {
+      annotation_set_->ReplacePoints(updates);
+      return;
+    }
+  }
+  annotation_set_->MovePoint(id, index, to);
 }
 
 void PolygonCanvas::AddDrawingPoint(const QPointF& raw_pos, Qt::KeyboardModifiers modifiers)
@@ -1959,16 +2450,25 @@ void PolygonCanvas::UpdatePreviewTargets(Qt::KeyboardModifiers modifiers)
 {
   livewire_target_.reset();
   snap_preview_.reset();
+  trace_preview_.clear();
+  if (annotation_set_ != nullptr && drawing_class_id_ >= 0 && modifiers.testFlag(Qt::AltModifier) &&
+      !modifiers.testFlag(Qt::ControlModifier))
+  {
+    trace_preview_ = TracePath(cursor_pos_, modifiers.testFlag(Qt::ShiftModifier));
+    return;
+  }
   if (annotation_set_ == nullptr || !edge_assist_.HasImage()) return;
   if (drag_segment_id_ != segcore::kInvalidSegmentId) return;
   if (modifiers.testFlag(Qt::ControlModifier)) return;
 
   const bool snap = GradientSnapActive(modifiers);
-  if (drawing_class_id_ < 0 || (!snap && !livewire_enabled_)) return;
+  if (drawing_class_id_ < 0 || (!snap && !livewire_enabled_ && !snap_to_polygons_))
+    return;
 
   // Same function as the click, so the cross shows exactly where the point will land
   const QPointF target = ResolveSnap(cursor_pos_, DrawingNormal(cursor_pos_), modifiers);
-  if (snap) snap_preview_ = target;
+  if (snap || (snap_to_polygons_ && target != cursor_pos_))
+    snap_preview_ = target;
   const auto* ip = annotation_set_->GetInProgress();
   if (livewire_enabled_ && ip != nullptr && !ip->points.empty())
     livewire_target_ = target;
@@ -2075,6 +2575,17 @@ void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
   for (const QVector<QPointF>* path : {&livewire_preview_, &livewire_closing_preview_})
     for (qsizetype i = 1; i < path->size(); ++i)
       painter.drawLine(ToView((*path)[i - 1]), ToView((*path)[i]));
+  if (!trace_preview_.empty() && annotation_set_ != nullptr)
+  {
+    const segcore::Segment* ip = annotation_set_->GetInProgress();
+    QPolygonF line;
+    if (ip != nullptr && !ip->points.empty())
+      line << ToView(qt_adapter::ToQPointF(ip->points.back()));
+    for (const segcore::Point2D& p : trace_preview_)
+      line << ToView(qt_adapter::ToQPointF(p));
+    painter.setPen(QPen(QColor(0, 255, 0), 2, Qt::DashLine));
+    painter.drawPolyline(line);
+  }
   painter.restore();
   if (snap_preview_.has_value())
   {
@@ -2107,7 +2618,11 @@ PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
     if (seg.points.size() < 3) continue;
     proposal.ids.push_back(seg.id);
     proposal.before.push_back(seg.points);
-    proposal.after.push_back(edge_assist_.FitPolygon(seg.points, snap_vertices));
+    const std::vector<segcore::Outline> rings = segcore::SplitRings(seg.points);
+    std::vector<segcore::Outline> fitted;
+    for (const segcore::Outline& ring : rings)
+      fitted.push_back(edge_assist_.FitPolygon(ring, snap_vertices));
+    proposal.after.push_back(fitted == rings ? seg.points : segcore::JoinRings(std::move(fitted)));
   }
   return proposal;
 }

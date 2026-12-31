@@ -83,6 +83,7 @@ QList<Section> FixedSections()
         {"Enter / Right Click", "Finish the polygon"},
         {"Esc", "Cancel drawing / deselect"},
         {"Drag a vertex", "Move the vertex"},
+        {"Alt+Click", "Follow the outline of a neighbour to here (Alt+Shift: the longer way)"},
         {"Alt+Drag", "Move the whole polygon"},
         {"Ctrl+Click", "Insert or delete a vertex"},
         {"Ctrl+Shift+Click", "Move the nearest vertex here (drawn or selected polygon)"},

@@ -178,7 +178,7 @@ MaskPolygons TraceMask(const std::vector<uint8_t>& mask, int width, int height)
         if (signed_area > 0.0)
           result.outer.push_back(std::move(points));
         else
-          ++result.hole_count;
+          result.holes.push_back(std::move(points));
       }
     }
   }

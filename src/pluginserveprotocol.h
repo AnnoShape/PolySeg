@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
@@ -48,6 +49,7 @@ struct Message
   QString protocol_text;
   QString name;
   QStringList classes;
+  bool prompts = false;  // The plugin answers requests with a prompt.
 
   // kResult
   PluginServeResult result;
@@ -56,8 +58,10 @@ struct Message
 // Decodes one plugin stdout line (without the newline).
 Message Parse(const QByteArray& line);
 
-// Requests from PolySeg, each one line including the newline.
-QByteArray DetectRequest(const QString& id, const QString& image_path, int width, int height);
+// Requests from PolySeg, each one line including the newline. A non-empty `prompt` (points or a
+// box, docs/plugins.md, "Prompts") asks for the one object it marks.
+QByteArray DetectRequest(const QString& id, const QString& image_path, int width, int height,
+                         const QJsonObject& prompt = {});
 QByteArray ShutdownRequest();
 
 // Splits a byte stream into lines without keeping more than `max_line_bytes`

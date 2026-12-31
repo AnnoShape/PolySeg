@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "datafileimport.h"
+#include "flirimage.h"
 #include "imageextensions.h"
 #include "importedimagename.h"
 #include "metadataimporter.h"
@@ -51,7 +52,7 @@ QString RenderKey(const QString& path, const RawDataConfig& config)
                           .arg(info.size())
                           .arg(info.lastModified().toMSecsSinceEpoch())
                           .arg(range);
-  if (!numerictiff::HasTiffSuffix(path))
+  if (!numerictiff::HasTiffSuffix(path) && !flirimage::HasJpegSuffix(path))
     return key;
   const auto exact = [](double value) { return QString::number(value, 'g', 17); };
   return QString("%1|%2..%3|%4|%5|%6")
@@ -119,18 +120,11 @@ void ApplyScale(const RawDataConfig& config, const numerictiff::Header& header,
   }
 }
 
-QImage LoadNumericTiff(const QString& path, const numerictiff::Header& header,
-                       const RawDataConfig& config, QString* error,
-                       std::shared_ptr<const PixelValues>* values)
+// The grey picture of the values, NaN in kNoDataColor. Sets the isoline step of `pixels` and
+// hands it over to `values`, which may be null.
+QImage Render(std::shared_ptr<PixelValues> pixels, const RawDataConfig& config, QString* error,
+              std::shared_ptr<const PixelValues>* values)
 {
-  auto pixels = std::make_shared<PixelValues>();
-  pixels->values = numerictiff::ReadValues(path, header, error);
-  if (pixels->values.empty())
-    return {};
-  pixels->width = header.size.width();
-  pixels->height = header.size.height();
-  pixels->unit = config.unit;
-  ApplyScale(config, header, &pixels->values);
   const auto missing = std::count_if(pixels->values.begin(), pixels->values.end(),
                                      [](float v) { return std::isnan(v); });
   if (missing == static_cast<std::ptrdiff_t>(pixels->values.size()))
@@ -165,12 +159,48 @@ QImage LoadNumericTiff(const QString& path, const numerictiff::Header& header,
   return image;
 }
 
+QImage LoadNumericTiff(const QString& path, const numerictiff::Header& header,
+                       const RawDataConfig& config, QString* error,
+                       std::shared_ptr<const PixelValues>* values)
+{
+  auto pixels = std::make_shared<PixelValues>();
+  pixels->values = numerictiff::ReadValues(path, header, error);
+  if (pixels->values.empty())
+    return {};
+  pixels->width = header.size.width();
+  pixels->height = header.size.height();
+  pixels->unit = config.unit;
+  ApplyScale(config, header, &pixels->values);
+  return Render(std::move(pixels), config, error, values);
+}
+
+QImage LoadFlirImage(const flirimage::Frame& frame, const RawDataConfig& config, QString* error,
+                     std::shared_ptr<const PixelValues>* values)
+{
+  auto pixels = std::make_shared<PixelValues>();
+  pixels->values = flirimage::Temperatures(frame, error);
+  if (pixels->values.empty())
+    return {};
+  pixels->width = frame.size.width();
+  pixels->height = frame.size.height();
+  pixels->unit = QStringLiteral("\u00b0C");
+  return Render(std::move(pixels), config, error, values);
+}
+
+// The sensor data of a FLIR JPEG when the project shows it.
+std::optional<flirimage::Frame> FlirFrame(const QString& path, const RawDataConfig& config)
+{
+  return config.flir_jpeg ? flirimage::ReadFrame(path) : std::nullopt;
+}
+
 }  // namespace
 
 bool IsRawFile(const QString& path, const RawDataConfig& config)
 {
   if (numerictiff::HasTiffSuffix(path))
     return numerictiff::ReadHeader(path).kind != numerictiff::Kind::kOther;
+  if (flirimage::HasJpegSuffix(path))
+    return FlirFrame(path, config).has_value();
   return imageextensions::Matches(path, config.extensions);
 }
 
@@ -207,7 +237,7 @@ QString HeaderProblem(const QString& path, const RawDataConfig& config)
 {
   if (numerictiff::HasTiffSuffix(path))
     return numerictiff::ReadHeader(path).problem;
-  if (!IsRawFile(path, config))
+  if (flirimage::HasJpegSuffix(path) || !IsRawFile(path, config))
     return {};
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -238,6 +268,8 @@ QImage LoadImage(const QString& path, const RawDataConfig& config, QString* erro
   }
   if (header.kind == numerictiff::Kind::kNumeric)
     return LoadNumericTiff(path, header, config, error, values);
+  if (const auto frame = FlirFrame(path, config))
+    return LoadFlirImage(*frame, config, error, values);
   if (tiff || !IsRawFile(path, config))
   {
     QImageReader reader(path);
@@ -267,6 +299,8 @@ QSize ImageSize(const QString& path, const RawDataConfig& config)
       return {};
     return header.kind == numerictiff::Kind::kNumeric ? header.size : QImageReader(path).size();
   }
+  if (const auto frame = FlirFrame(path, config))
+    return frame->size;
   if (!IsRawFile(path, config))
     return QImageReader(path).size();
   int width = 0;

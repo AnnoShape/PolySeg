@@ -354,6 +354,7 @@ TEST(ProjectCreatorTemplateTest, GeneratesFreshHashSalt)
   const ProjectConfig current = ProjectWithData("/work/ProjectA");
 
   const ProjectConfig first = projectcreator::TemplateFrom(current, "/work/ProjectA");
+  EXPECT_FALSE(first.GetRawDataConfig().flir_jpeg);
   const ProjectConfig second = projectcreator::TemplateFrom(current, "/work/ProjectA");
 
   EXPECT_FALSE(first.GetSplitConfig().hash_salt.isEmpty());
@@ -395,6 +396,8 @@ TEST(ProjectCreatorTemplateTest, EmptyOldProjectDirKeepsAllPluginSettings)
   const ProjectConfig current = ProjectWithData("/work/ProjectA");
 
   const ProjectConfig base = projectcreator::TemplateFrom(current, QString());
+  // Without an open project the new one starts with this setting on
+  EXPECT_TRUE(base.GetRawDataConfig().flir_jpeg);
 
   EXPECT_EQ(base.GetPluginConfig().settings, current.GetPluginConfig().settings);
 }

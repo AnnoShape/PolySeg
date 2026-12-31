@@ -58,6 +58,7 @@ annotation tool that can be scripted.
   palette, or used together with the camera image
 - One-band uint16, int16 and float32 TIFF files, such as NDVI, surface temperature or 16-bit sensor
   data, with scale, offset, unit and NoData
+- FLIR JPEG files, shown as the temperatures they contain
 - Isotherms and isolines, snapping to edges of the measured values, livewire tracing, fitting
   existing polygons to edges
 - Minimum, maximum, mean, standard deviation and difference to the background per polygon, live in
@@ -72,7 +73,8 @@ annotation tool that can be scripted.
 **AI plugins** ([plugin system](docs/plugins.md))
 - Detection on one image, or in the background on the whole project with a review step
 - Training started from the editor
-- Example plugins for Detectron2 and Segmentation Models PyTorch
+- Click to Mask: click an object and the Segment Anything plugin outlines it
+- Example plugins for Detectron2, Segmentation Models PyTorch and Segment Anything
 - A plugin command from a shared project runs only after you have approved it
 
 ![Recording: isotherms are switched on, a hoof is outlined with livewire and snapping in seven clicks, the status bar shows its temperatures](docs/screenshots/trace-hoof.gif)

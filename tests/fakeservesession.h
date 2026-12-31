@@ -18,6 +18,7 @@ class FakeServeSession : public IPluginServeSession
     int width = 0;
     int height = 0;
     int timeout_ms = 0;
+    QJsonObject prompt;
   };
 
   void Start(const PluginServeStart& start) override
@@ -37,7 +38,7 @@ class FakeServeSession : public IPluginServeSession
       return QString();
     }
     const QString id = QString::number(requests.size() + 1);
-    requests.append({id, image_path, width, height, timeout_ms});
+    requests.append({id, image_path, width, height, timeout_ms, TakePrompt()});
     state_ = State::kBusy;
     return id;
   }
@@ -53,6 +54,7 @@ class FakeServeSession : public IPluginServeSession
   void EmitReady()
   {
     state_ = State::kReady;
+    SetSupportsPrompts(supports_prompts);
     emit Ready("fake", {});
   }
 
@@ -87,6 +89,7 @@ class FakeServeSession : public IPluginServeSession
   QList<PluginServeStart> starts;
   QList<Request> requests;
   int stop_count = 0;
+  bool supports_prompts = false;  // What the plugin says when it is ready.
 
  private:
   State state_ = State::kStopped;
