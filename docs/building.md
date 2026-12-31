@@ -109,6 +109,7 @@ cmake --install build --prefix ~/.local     # or: sudo cmake --install build (pr
 |--------------|---------|
 | `bin/PolySeg` | the application |
 | `share/applications/polyseg.desktop` | desktop entry |
+| `share/metainfo/io.gitlab.lustachowicz.PolySeg.metainfo.xml` | AppStream description for software catalogues |
 | `share/icons/hicolor/{scalable,256x256}/apps/` | application icon |
 | `share/doc/PolySeg/` | LICENSE, NOTICE, THIRD-PARTY-LICENSES.md, README.md, this manual in `docs/`, `licenses/` (spdlog, {fmt}) |
 | `share/PolySeg/examples/plugins/` | example plugins and their `requirements/` |

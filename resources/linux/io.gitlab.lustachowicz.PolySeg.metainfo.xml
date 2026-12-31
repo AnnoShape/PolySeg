@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream data for software catalogues. The id is permanent: never change it. -->
+<component type="desktop-application">
+  <id>io.gitlab.lustachowicz.PolySeg</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>PolySeg</name>
+  <summary>Annotate images and measurement data with polygons</summary>
+  <developer id="io.gitlab.lustachowicz">
+    <name>Lukasz Stachowicz</name>
+  </developer>
+  <description>
+    <p>
+      PolySeg is an offline editor for instance segmentation datasets. It opens ordinary images and
+      also files whose pixels are measurements: temperature matrices and one-band TIFF images with
+      integer or floating-point values, such as NDVI or surface temperature.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Polygons with several classes per image, undo and redo, automatic saving</li>
+      <li>Isolines, snapping to edges of the measured values and statistics for each polygon</li>
+      <li>Import of COCO, YOLO segmentation and LabelMe labels</li>
+      <li>Export as YOLO polygons, YOLO boxes or COCO JSON</li>
+      <li>Optional AI plugins that propose polygons for a person to review</li>
+    </ul>
+    <p>A project is a plain folder of images and text files on your computer.</p>
+  </description>
+  <launchable type="desktop-id">polyseg.desktop</launchable>
+  <provides>
+    <binary>PolySeg</binary>
+  </provides>
+  <url type="homepage">https://gitlab.com/lustachowicz/PolySeg</url>
+  <url type="bugtracker">https://gitlab.com/lustachowicz/PolySeg/-/work_items</url>
+  <url type="help">https://gitlab.com/lustachowicz/PolySeg/-/blob/master/docs/README.md</url>
+  <url type="vcs-browser">https://gitlab.com/lustachowicz/PolySeg</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Outlining an animal in a thermal image</caption>
+      <image type="source" width="1280" height="800">https://gitlab.com/lustachowicz/PolySeg/-/raw/master/docs/screenshots/main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Isotherms drawn from the measured values</caption>
+      <image type="source" width="1280" height="800">https://gitlab.com/lustachowicz/PolySeg/-/raw/master/docs/screenshots/isotherms.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Temperature statistics of the polygons</caption>
+      <image type="source" width="1280" height="800">https://gitlab.com/lustachowicz/PolySeg/-/raw/master/docs/screenshots/temperature-statistics.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-31">
+      <url type="details">https://gitlab.com/lustachowicz/PolySeg/-/releases/v1.0.0</url>
+    </release>
+  </releases>
+</component>

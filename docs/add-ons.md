@@ -26,4 +26,4 @@ AnnoCeller and AnnoVault are not covered by the MIT license of PolySeg.
 is the supported platform for both add-ons.
 
 Bugs, questions and contributions for PolySeg itself belong in the
-[GitLab issues](https://gitlab.com/lustachowicz/PolySeg/-/issues).
+[GitLab issues](https://gitlab.com/lustachowicz/PolySeg/-/work_items).

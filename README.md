@@ -123,7 +123,7 @@ The [manual](docs/README.md) covers every feature. Frequently used pages:
 ## Contributing
 
 Bug reports and feature requests are welcome in the
-[GitLab issues](https://gitlab.com/lustachowicz/PolySeg/-/issues), and so are merge requests with
+[GitLab issues](https://gitlab.com/lustachowicz/PolySeg/-/work_items), and so are merge requests with
 fixes, plugins or documentation. [DEVELOPMENT.md](DEVELOPMENT.md) describes the build, code style,
 tests and commit conventions.
 

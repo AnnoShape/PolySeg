@@ -151,7 +151,7 @@ build-linux-release:
     - cmake --build build-release -j"$(nproc)"
     - (cd build-release && ctest --output-on-failure)
     # Install check: every file docs/building.md promises.
-    - apt-get install -y --no-install-recommends desktop-file-utils
+    - apt-get install -y --no-install-recommends desktop-file-utils appstream
     - cmake --install build-release --prefix "$CI_PROJECT_DIR/stage"
     - tools/check_install.sh "$CI_PROJECT_DIR/stage"
 

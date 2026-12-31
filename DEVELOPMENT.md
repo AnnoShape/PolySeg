@@ -261,7 +261,9 @@ The version has one source, `project(PolySeg VERSION X.Y.Z)` in `CMakeLists.txt`
 
 1. In a merge request, set the version and write the section `## X.Y.Z` in `CHANGELOG.md`; it
    becomes the text of the release page (the test `changelog_has_version` checks that it exists).
-   Preview: `tools/publish_gitlab_release.py vX.Y.Z --print-notes`.
+   Preview: `tools/publish_gitlab_release.py vX.Y.Z --print-notes`. Add the version with the release
+   date at the top of `<releases>` in `resources/linux/io.gitlab.lustachowicz.PolySeg.metainfo.xml`
+   (checked by the test `metainfo_has_version`).
 2. Start `release-appimage-trial` and `release-windows-trial` in its pipeline and try both packages,
    the zip on a real Windows computer.
 3. After the merge, tag the commit on `master` and push the tag:
