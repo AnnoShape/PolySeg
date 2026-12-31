@@ -10,6 +10,8 @@ The section of a version is also the text of its release page.
   delete them from the list.
 - Shared edges: points snap to other polygons, `Alt+Click` follows the outline of a neighbour, and
   points common to several polygons can be moved together.
+- FLIR JPEG files are shown as the temperatures they contain, in °C. On in new projects; in others see
+  Project Settings > Import/Export.
 
 ## 1.0.0
 

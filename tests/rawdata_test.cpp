@@ -14,6 +14,7 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "edgeassist.h"
+#include "flirfixture.h"
 #include "skiponwindows.h"
 #include "tifffixture.h"
 
@@ -540,4 +541,47 @@ TEST_F(RawDataTest, NumericTiffConfigRoundTrip)
   EXPECT_FALSE(fixed.nodata.has_value());
   EXPECT_EQ(fixed.isoline_step, 0.0);
   EXPECT_EQ(fixed.unit.size(), 32);
+}
+
+TEST_F(RawDataTest, FlirJpegIsShownAsTemperatures)
+{
+  const std::vector<quint16> counts = {16000, 16100, 16200, 16300, 18000, 18100,
+                                       18200, 18300, 19034, 19100, 19200, 25000};
+  Write("images/a.jpg", flirfixture::Jpeg({}, counts));
+  Write("images/b.jpg", flirfixture::Picture({}));
+  const QString flir = ImagePath("a.jpg");
+  std::shared_ptr<const PixelValues> values;
+
+  // Off, as in projects saved before the setting existed: the picture of the camera
+  EXPECT_FALSE(rawdata::IsRawFile(flir, raw_));
+  EXPECT_EQ(rawdata::LoadImage(flir, raw_, &error_, &values).size(), QSize(8, 6));
+  EXPECT_EQ(values, nullptr);
+  EXPECT_EQ(rawdata::ImageSize(flir, raw_), QSize(8, 6));
+  EXPECT_EQ(rawdata::PluginImagePath(Project(), flir, raw_, &error_), flir);
+
+  raw_.flir_jpeg = true;
+  raw_.scale = 2.0;  // of TIFF files, not used here
+  raw_.unit = "K";
+  config_.SetRawDataConfig(raw_);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"a.jpg", "b.jpg"}));
+  EXPECT_TRUE(rawdata::IsRawFile(flir, raw_));
+  EXPECT_TRUE(rawdata::HeaderProblem(flir, raw_).isEmpty());
+  EXPECT_EQ(rawdata::ImageSize(flir, raw_), QSize(4, 3));
+  const QImage image = rawdata::LoadImage(flir, raw_, &error_, &values);
+  EXPECT_EQ(image.size(), QSize(4, 3)) << error_.toStdString();
+  EXPECT_TRUE(image.allGray());
+  ASSERT_NE(values, nullptr);
+  EXPECT_NEAR(values->At(0, 0), 10.8735, 0.001);
+  EXPECT_EQ(values->UnitSuffix(), QString::fromUtf8(" \u00b0C"));
+  const QString rendered = rawdata::PluginImagePath(Project(), flir, raw_, &error_);
+  EXPECT_EQ(rendered, Project() + "/rendered/images/a.png");
+  EXPECT_EQ(QImage(rendered).size(), QSize(4, 3));
+
+  // Any other JPEG is not affected
+  EXPECT_FALSE(rawdata::IsRawFile(ImagePath("b.jpg"), raw_));
+  EXPECT_EQ(rawdata::LoadImage(ImagePath("b.jpg"), raw_, &error_, &values).size(), QSize(8, 6));
+  EXPECT_EQ(values, nullptr);
+
+  EXPECT_EQ(RawDataConfig::FromJson(raw_.ToJson()), raw_);
+  EXPECT_FALSE(RawDataConfig().ToJson().contains("flir_jpeg"));
 }

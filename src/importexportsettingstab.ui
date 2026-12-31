@@ -231,7 +231,7 @@
           <item>
            <widget class="QLabel" name="raw_title_label_">
             <property name="text">
-             <string>&lt;b&gt;Raw Data Files (thermal TXT, numeric TIFF)&lt;/b&gt;</string>
+             <string>&lt;b&gt;Raw Data Files (thermal TXT, numeric TIFF, FLIR JPEG)&lt;/b&gt;</string>
             </property>
             <property name="margin">
              <number>10</number>
@@ -245,6 +245,16 @@
             </property>
             <property name="toolTip">
              <string>Extensions of data files in the project's images folder that are listed as images and rendered when shown, separated by commas. A data file with the name of an image is its temperature source and is not listed. Add tif, tiff to list numeric TIFF files. An empty field turns this off.</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="raw_flir_checkbox_">
+            <property name="text">
+             <string>Show the temperatures of FLIR JPEG files</string>
+            </property>
+            <property name="toolTip">
+             <string>JPEG files of FLIR cameras contain the sensor data. When this is on, they are shown in grey levels of the temperature, without the palette, texts and crop of the picture. When it is off, the picture of the camera is shown. Other JPEG files are not affected.</string>
             </property>
            </widget>
           </item>
