@@ -1,6 +1,10 @@
 #include "settingsdialog.h"
 
+#include <QAbstractSpinBox>
+#include <QComboBox>
+#include <QEvent>
 #include <QMessageBox>
+#include <QSlider>
 
 #include "aimodelsettingstab.h"
 #include "importexportsettingstab.h"
@@ -16,6 +20,29 @@ SettingsDialog::SettingsDialog(ProjectConfig& config, const QString& project_dir
   SetupTabs();
   ConnectSignals();
   LoadAllTabs();
+
+  const QList<QWidget*> children = findChildren<QWidget*>();
+  for (QWidget* child : children)
+  {
+    if (qobject_cast<QComboBox*>(child) != nullptr ||
+        qobject_cast<QAbstractSpinBox*>(child) != nullptr ||
+        qobject_cast<QSlider*>(child) != nullptr)
+    {
+      child->setFocusPolicy(Qt::StrongFocus);  // not by the wheel
+      child->installEventFilter(this);
+    }
+  }
+}
+
+bool SettingsDialog::eventFilter(QObject* watched, QEvent* event)
+{
+  const auto* widget = qobject_cast<QWidget*>(watched);
+  if (event->type() == QEvent::Wheel && widget != nullptr && !widget->hasFocus())
+  {
+    event->ignore();  // goes on to the scroll area
+    return true;
+  }
+  return QDialog::eventFilter(watched, event);
 }
 
 SettingsDialog::~SettingsDialog()
