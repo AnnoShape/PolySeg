@@ -57,7 +57,8 @@ QString RenderKey(const QString& path, const RawDataConfig& config)
   const auto exact = [](double value) { return QString::number(value, 'g', 17); };
   return QString("%1|%2..%3|%4|%5|%6")
       .arg(key, exact(config.range_min), exact(config.range_max), exact(config.scale),
-           exact(config.offset), config.nodata ? exact(*config.nodata) : QString("file"));
+           exact(config.offset),
+           config.nodata ? exact(*config.nodata) + "+lowest" : QString("file"));
 }
 
 // True when the raw data extensions list the file and the content does not say otherwise.
@@ -106,12 +107,15 @@ void ApplyScale(const RawDataConfig& config, const numerictiff::Header& header,
     constexpr double kMax = std::numeric_limits<float>::max();
     nodata = static_cast<double>(static_cast<float>(std::clamp(*nodata, -kMax, kMax)));
   }
+  // Default float32 NoData of GDAL and QGIS: never a measurement, so a NoData value of the project
+  // that is meant for its other files does not turn it into one.
+  constexpr float kLowest = std::numeric_limits<float>::lowest();
   constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
   const bool scaled = config.scale != 1.0 || config.offset != 0.0;
   for (float& value : *values)
   {
     const auto stored = static_cast<double>(value);
-    if (!std::isfinite(value) || (nodata.has_value() && stored == *nodata))
+    if (!std::isfinite(value) || value == kLowest || (nodata.has_value() && stored == *nodata))
       value = kMissing;
     else if (scaled)
       value = static_cast<float>(stored * config.scale + config.offset);
