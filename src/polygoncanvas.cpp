@@ -1455,7 +1455,7 @@ bool PolygonCanvas::SplitSelectedPolygon()
       annotation_set_->GetSegment(annotation_set_->GetSelectedSegmentId());
   const std::vector<segcore::Outline> rings =
       seg != nullptr ? segcore::SplitRings(seg->points) : std::vector<segcore::Outline>();
-  if (rings.size() < 2)
+  if (seg == nullptr || rings.size() < 2)
   {
     emit EdgeAssistMessage("Select an object with holes or several parts to split it");
     return false;
