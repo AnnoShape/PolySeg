@@ -12,6 +12,8 @@ The section of a version is also the text of its release page.
   points common to several polygons can be moved together.
 - Objects with holes and with several parts: Edit > Join With Polygon and Split Into Polygons. They
   stay one line of the label file. COCO import and export keep them.
+- Click to Mask (AI Tools, `M`): click an object or drag a box around it and the plugin outlines it.
+  Needs a plugin that answers clicks; the new Segment Anything example runs on the CPU.
 - FLIR JPEG files are shown as the temperatures they contain, in °C. On in new projects; in others see
   Project Settings > Import/Export.
 

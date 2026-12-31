@@ -2,14 +2,18 @@
 #define AIPLUGINMANAGER_H
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QObject>
+#include <QPointF>
 #include <QProcess>
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "batchdetectcontroller.h"
 #include "labelstore.h"
@@ -79,13 +83,22 @@ class AIPluginManager : public QObject
   // plugin exits.
   void RunAutoDetect(const QString& current_image_path);
 
+  // Click to Mask: outline of the object a prompt marks (docs/plugins.md, "Prompts").
+  // Shows why it cannot work and returns false without an enabled plugin with serve mode.
+  bool EnsurePromptsPossible() const;
+  // Runs in the background through the serve session and ends in PromptResult with the same
+  // `sequence`. While a prompt runs only the latest further one is kept; the others are dropped
+  // without a result.
+  void SegmentPrompt(const QString& image_path, const QJsonObject& prompt, int sequence);
+
   // Batch detection: asks for confirmation, then runs in the background
   // (BatchProgress, BatchFinished); the plugin's serve mode is used when
   // serve_args is set.
   void RunBatchDetect();
-  // True while a batch or a serve auto-detect runs (they share the controller).
+  // True while a batch, a serve auto-detect or a prompt runs (they share the controller).
   bool IsBatchRunning() const { return batch_->IsRunning(); }
   bool IsAutoDetectRunning() const { return auto_detect_ && batch_->IsRunning(); }
+  bool IsPromptRunning() const { return prompting_ && batch_->IsRunning(); }
   void CancelBatch();
   // Stops every detection plugin process: a running batch or auto-detect is
   // cancelled and a loaded serve plugin is stopped. Training is not affected.
@@ -133,6 +146,10 @@ class AIPluginManager : public QObject
   void BatchFinished(const BatchDetectSummary& summary);
   // A serve auto-detect started (true) or ended (false), for a lasting indicator.
   void AutoDetectRunning(bool running);
+  // Outline (normalized, empty: none) for the prompt given with `sequence`.
+  void PromptResult(int sequence, const QVector<QPointF>& outline);
+  // The plugin cannot answer prompts at all (not started, not approved or not made for them).
+  void PromptsUnavailable();
   // A training started (true) or ended (false), for a lasting indicator.
   void TrainingRunning(bool running);
 
@@ -170,6 +187,7 @@ class AIPluginManager : public QObject
   // Auto-detect through the serve session, in the background.
   void RunServeAutoDetect(const QString& image_path);
   void OnServeAutoDetectFinished(const BatchDetectSummary& summary);
+  void OnPromptFinished(const BatchDetectSummary& summary);
   void OnBatchFinished(const BatchDetectSummary& summary);
   void OnTrainingFinished(const TrainingRun::Result& result);
   void ExecutePluginCommand(const plugincommand::Invocation& invocation);
@@ -198,6 +216,16 @@ class AIPluginManager : public QObject
   QJsonArray auto_detect_detections_;
   QString auto_detect_image_;  // Image the running auto-detect belongs to.
   std::function<QString()> current_image_source_;
+  struct Prompt
+  {
+    QString image_path;
+    QJsonObject prompt;
+    int sequence = 0;
+  };
+  bool prompting_ = false;  // The controller runs prompt_, not a batch.
+  Prompt prompt_;
+  QVector<QPointF> prompt_outline_;
+  std::optional<Prompt> next_prompt_;  // Came while prompt_ ran.
   QString last_failure_;  // Reason of the last failed image.
   // OnPluginConfigChanged() came while a batch ran: applied when it finishes.
   bool plugin_config_changed_ = false;

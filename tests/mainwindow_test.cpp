@@ -1742,3 +1742,36 @@ int main(int argc, char** argv)
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST_F(MainWindowProjectStateTest, ClickToMaskAsksThePluginAndEndsWhenItCannotAnswer)
+{
+  FakeServeSession* serve = nullptr;
+  FakeServeSession* one_shot = nullptr;
+  auto* manager = UseFakePlugin(window_.get(), true, &serve, &one_shot);
+  auto* action = window_->findChild<QAction*>("actionClickToMask");
+  auto* canvas = window_->findChild<PolygonCanvas*>();
+  ASSERT_TRUE(manager != nullptr && action != nullptr && canvas != nullptr);
+  serve->supports_prompts = true;
+  canvas->StartNewPolygon(0, Qt::red);
+  const int before = canvas->GetAnnotationCount();
+
+  action->trigger();
+  ASSERT_TRUE(canvas->IsClickToMask());
+  QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, canvas->rect().center());
+  ASSERT_EQ(serve->requests.size(), 1);
+  EXPECT_EQ(serve->requests[0].image_path, window_->CurrentImagePath());
+  const QJsonArray points{0.1, 0.1, 0.8, 0.1, 0.8, 0.8};
+  serve->EmitResult({QJsonObject{{"confidence", 0.9}, {"points", points}}});
+  QTest::keyClick(canvas, Qt::Key_Return);
+  EXPECT_EQ(canvas->GetAnnotationCount(), before + 1);
+
+  QTest::keyClick(canvas, Qt::Key_Escape);
+  EXPECT_FALSE(action->isChecked());
+  serve->Stop();
+  serve->supports_prompts = false;
+  action->trigger();
+  QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, canvas->rect().center());
+  EXPECT_FALSE(action->isChecked());
+  EXPECT_FALSE(canvas->IsClickToMask());
+  manager->StopPlugins();
+}

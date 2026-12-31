@@ -131,6 +131,7 @@
     <addaction name="actionPluginWizard"/>
     <addaction name="separator"/>
     <addaction name="actionAutoDetect"/>
+    <addaction name="actionClickToMask"/>
     <addaction name="actionBatchDetect"/>
     <addaction name="separator"/>
     <addaction name="actionTrainModel"/>
@@ -511,6 +512,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+D</string>
+   </property>
+  </action>
+  <action name="actionClickToMask">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Click to Mask</string>
+   </property>
+   <property name="toolTip">
+    <string>Click to Mask (M) - The plugin outlines the object you click</string>
+   </property>
+   <property name="shortcut">
+    <string>M</string>
    </property>
   </action>
   <action name="actionBatchDetect">

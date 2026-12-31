@@ -32,7 +32,7 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 | Page | Content |
 |------|---------|
 | [AI Plugin System](plugins.md) | Protocol (one-shot and serve mode), deployment, writing a plugin, licensing |
-| [Example Plugins](example-plugins.md) | Setup of the Detectron2 and SMP plugins |
+| [Example Plugins](example-plugins.md) | Setup of the Detectron2, SMP and Segment Anything plugins |
 | [Batch Detection and Review](review.md) | Detection on a whole project, approving and rejecting proposals |
 | [Training](training.md) | Starting a training run, split files, `data.yaml` |
 

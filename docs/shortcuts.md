@@ -45,6 +45,9 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `F2` | Class guideline |
 | AI | `Ctrl+D` | Auto-detect current image |
 | | `Ctrl+Shift+D` | Batch detect all |
+| | `M` | Click to Mask (toggle) |
+| | `Click` / `Shift+Click` / drag | In Click to Mask: include / exclude this place / box around the object |
+| | `Enter` or right click / `Esc` | In Click to Mask: accept the mask / start over, then leave |
 | | `Ctrl+U` | Next unreviewed |
 | | `Ctrl+Enter` | Approve & save |
 | | `Ctrl+Backspace` | Reject & clear |

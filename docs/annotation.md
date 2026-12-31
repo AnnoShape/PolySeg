@@ -51,6 +51,21 @@ on the screen, until another image is opened; the status bar shows the number), 
 
 All keys are listed in [Keyboard Shortcuts](shortcuts.md).
 
+## Click to Mask
+
+A plugin can outline the object you click, without any training. Set up the
+[Segment Anything plugin](example-plugins.md#segment-anything-click-to-mask) in the project first.
+
+1. Choose a class and turn on **AI Tools > Click to Mask** (`M`).
+2. Click the object, or drag a box around it. A dashed line shows the outline.
+3. Is a part missing? Click it. Is there too much? `Shift+Click` it. `Ctrl+Z` takes back the last
+   click.
+4. `Enter` or a right click makes it a polygon of the class, already selected for corrections or for
+   **Fit Selected Polygon to Edges**. `Esc` starts over; pressed again, it leaves Click to Mask.
+
+Images of measurements (temperatures, numeric TIFF) work too: the plugin gets them in the shades of
+grey PolySeg shows. Holes are not outlined; see "Holes and parts" above.
+
 ## Thermal Annotation
 
 1. Make the temperature files available as described in [Thermal Data](thermal-data.md).

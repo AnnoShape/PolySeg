@@ -51,6 +51,9 @@ class BatchDetectController : public QObject
   static constexpr int kMaxConsecutiveFailures = 3;
   // BatchDetectSummary::stop_reason after a trust denial.
   static constexpr char kNotApproved[] = "Plugin not approved";
+  static constexpr char kNoPrompts[] =
+      "The configured plugin does not answer clicks. Click to Mask needs one that does, for "
+      "example the Segment Anything plugin (docs/example-plugins.md).";
 
   // What Hooks::handle_result did with a result.
   enum class Outcome
@@ -79,6 +82,9 @@ class BatchDetectController : public QObject
     std::function<QSize(const QString& image_path)> image_size;
     // Optional: true leaves the image out (e.g. approved by the user meanwhile).
     std::function<bool(const QString& image_path)> skip;
+    // Optional: prompt sent with the request. A plugin that does not answer prompts stops the
+    // batch with kNoPrompts; it would return every object of the image.
+    std::function<QJsonObject()> prompt;
   };
 
   using QObject::QObject;

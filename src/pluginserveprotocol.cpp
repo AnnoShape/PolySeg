@@ -1,7 +1,6 @@
 #include "pluginserveprotocol.h"
 
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QJsonValue>
 #include <QVariant>
 
@@ -42,6 +41,7 @@ void ParseReady(const QJsonObject& object, Message* message)
     message->protocol_text = QString::number(number);
   }
   message->name = object.value("name").toString();
+  message->prompts = object.value("prompts").toBool();
   for (const QJsonValue& value : object.value("classes").toArray())
   {
     message->classes.append(value.toString());
@@ -109,10 +109,13 @@ Message Parse(const QByteArray& line)
   return message;
 }
 
-QByteArray DetectRequest(const QString& id, const QString& image_path, int width, int height)
+QByteArray DetectRequest(const QString& id, const QString& image_path, int width, int height,
+                         const QJsonObject& prompt)
 {
-  const QJsonObject request{
+  QJsonObject request{
       {"type", "detect"}, {"id", id}, {"image", image_path}, {"width", width}, {"height", height}};
+  if (!prompt.isEmpty())
+    request.insert("prompt", prompt);
   return QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
 }
 

@@ -3,6 +3,7 @@
 | Plugin | License | Type | Best for |
 |--------|---------|------|----------|
 | Detectron2 (`examples/plugins/detectron2_plugin.py`) | Apache 2.0 | Mask R-CNN family | Highest accuracy, research |
+| Segment Anything (`examples/plugins/sam_plugin.py`) | Apache 2.0 (MobileSAM) | Outline of a clicked object | [Click to Mask](annotation.md#click-to-mask); works without training and without a GPU |
 | SMP (`examples/plugins/smp_plugin.py`) | MIT | Segmentation Models PyTorch | Flexible experiments, in-app training |
 
 The Plugin Wizard has built-in setups for SMP and Detectron2. The manual configurations below
@@ -56,6 +57,47 @@ project first and keep `--num-classes {classes}` in Detect Args and Serve Args.
 - `COCO-InstanceSegmentation/mask_rcnn_R_101_FPN_3x.yaml`
 - `COCO-InstanceSegmentation/mask_rcnn_X_101_32x8d_FPN_3x.yaml`
 - `Misc/cascade_mask_rcnn_R_50_FPN_3x.yaml`
+
+## Segment Anything (Click to Mask)
+
+Needs about 350 MB for the Python packages and 45 MB for the model.
+
+```bash
+cd /path/to/your/project
+mkdir -p plugin models/sam && cd plugin
+python3 -m venv sam_venv
+source sam_venv/bin/activate
+pip install -r /path/to/PolySeg/examples/plugins/requirements/sam.txt
+deactivate
+cp /path/to/PolySeg/examples/plugins/sam_plugin.py .
+cd ../models/sam
+url=https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8
+curl -fLO $url/mobile_sam_image_encoder.onnx
+curl -fLO $url/sam_mask_decoder_single.onnx
+sha256sum -c <<'EOF'
+580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749  mobile_sam_image_encoder.onnx
+93915fc7c993ab9d59ab8c9ccd3bce37f7509c81ab4150a74abd4d2abbd8570d  sam_mask_decoder_single.onnx
+EOF
+```
+
+```
+Interpreter: plugin/sam_venv/bin/python
+Script Path: plugin/sam_plugin.py
+Serve Args:  serve --encoder {encoder} --decoder {decoder}
+
+Settings:
+  encoder: models/sam/mobile_sam_image_encoder.onnx
+  decoder: models/sam/sam_mask_decoder_single.onnx
+```
+
+Leave Detect Args and Train Args empty: the plugin only answers clicks (AI Tools > Click to Mask),
+so Auto Detect and Batch Detect report an error with it. The first click on an image takes longest,
+because the image is encoded then (below a second on a current CPU); the next ones reuse that.
+
+The files are [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) in ONNX format. The plugin
+also accepts larger Segment Anything models: a decoder exported by `export_onnx_model.py` of
+Segment Anything, and an encoder that takes the RGB image (height x width x 3, values 0..255, longer
+side 1024) and normalizes and pads it itself.
 
 ## SMP (Segmentation Models PyTorch)
 

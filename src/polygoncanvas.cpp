@@ -6,9 +6,11 @@
 #include <segcore/shared_edges.h>
 
 #include <QAbstractScrollArea>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QLayout>
 #include <QMouseEvent>
@@ -79,6 +81,7 @@ void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
   annotation_set_ = set;
   hidden_ids_.clear();  // ids are per annotation set
   CancelJoin();
+  ClearPrompt();
   ResetDrag();
   DeselectIfHidden();
   // The previewed paths, target and pending move belong to the previous set's polygon
@@ -88,6 +91,7 @@ void PolygonCanvas::SetAnnotationSet(segcore::IAnnotationSet* set)
 void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
 {
   CancelJoin();
+  ClearPrompt();
   ResetDrag();
   display_frame_ = segcore::NormaliseForDisplay(artifact);
   QLabel::setPixmap(
@@ -349,6 +353,8 @@ void PolygonCanvas::UpdatePanCursor()
     setCursor(Qt::SizeAllCursor);
   else if (IsJoinPending())
     setCursor(Qt::PointingHandCursor);
+  else if (click_to_mask_)
+    setCursor(Qt::CrossCursor);
   else
     unsetCursor();
 }
@@ -478,6 +484,17 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   cursor_pos_ = WidgetToImage(ev->position());
   cursor_on_canvas_ = true;
 
+  if (click_to_mask_ && !IsJoinPending())
+  {
+    if (prompt_press_ &&
+        (ev->pos() - drag_press_pos_).manhattanLength() >= QApplication::startDragDistance())
+      prompt_dragging_ = true;
+    UpdateCursorTemperature(QPoint(qFloor(view_.ViewToImageDistance(ev->position().x())),
+                                   qFloor(view_.ViewToImageDistance(ev->position().y()))));
+    update();
+    return;
+  }
+
   if (move_segment_id_ != segcore::kInvalidSegmentId)
   {
     if (!move_active_ && (ev->pos() - drag_press_pos_).manhattanLength() >= DRAG_START_DISTANCE)
@@ -537,6 +554,13 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
   {
     press_consumed_ = true;
     JoinWith(pos);
+    return;
+  }
+  if (click_to_mask_)
+  {
+    prompt_press_ = pos;
+    prompt_dragging_ = false;
+    drag_press_pos_ = ev->pos();
     return;
   }
 
@@ -632,6 +656,14 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
   if (annotation_set_ == nullptr) return;
   if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
+  if (click_to_mask_ && !press_consumed_)
+  {
+    if (ev->button() == Qt::RightButton)
+      AcceptPrompt();
+    else if (prompt_press_)
+      FinishPromptPress(pos, ev->modifiers().testFlag(Qt::ShiftModifier));
+    return;
+  }
   if (move_segment_id_ != segcore::kInvalidSegmentId)
   {
     if (ev->button() != Qt::LeftButton)
@@ -805,6 +837,19 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     emit EdgeAssistMessage("Join cancelled");
     return;
   }
+  if (click_to_mask_ && ev->key() == Qt::Key_Escape)
+  {
+    if (prompt_points_.isEmpty() && !prompt_box_ && !prompt_press_)
+      SetClickToMask(false);
+    else
+      ClearPrompt();
+    return;
+  }
+  if (click_to_mask_ && (ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter))
+  {
+    AcceptPrompt();
+    return;
+  }
   if (drag_segment_id_ != segcore::kInvalidSegmentId ||
       move_segment_id_ != segcore::kInvalidSegmentId)
   {
@@ -922,6 +967,7 @@ void PolygonCanvas::paintEvent(QPaintEvent*)
   DrawCompletedSegments(painter);
   DrawInProgressSegment(painter);
   DrawEdgeAssistPreview(painter);
+  DrawPrompt(painter);
   if (!polygon_stats_timer_.isActive())
     polygon_stats_timer_.start();
 }
@@ -1141,6 +1187,7 @@ void PolygonCanvas::SetReadOnly(bool read_only)
   if (read_only_)
   {
     CancelJoin();
+    ClearPrompt();
     ResetDrag();
   }
 }
@@ -1231,6 +1278,174 @@ void PolygonCanvas::JoinWith(const QPointF& pos)
   repaint();
 }
 
+void PolygonCanvas::SetClickToMask(bool enabled)
+{
+  const segcore::Segment* ip =
+      annotation_set_ != nullptr ? annotation_set_->GetInProgress() : nullptr;
+  if (enabled && (read_only_ || (ip != nullptr && !ip->points.empty())))
+  {
+    emit EdgeAssistMessage(read_only_ ? "The polygons of this image cannot be changed"
+                                      : "Finish or cancel the polygon being drawn first");
+    emit ClickToMaskChanged(false);
+    return;
+  }
+  if (enabled == click_to_mask_)
+    return;
+  CancelJoin();
+  // The button may still be down: its release must not add a point
+  if (prompt_press_)
+    swallowed_buttons_.setFlag(Qt::LeftButton, true);
+  ClearPrompt();
+  ResetDrag();
+  ClearLiveWirePreview();
+  snap_preview_.reset();
+  UpdateVertexHighlights(Qt::NoModifier);
+  click_to_mask_ = enabled;
+  UpdatePanCursor();
+  if (enabled)
+    emit EdgeAssistMessage("Click an object or drag a box around it (Esc leaves Click to Mask)");
+  emit ClickToMaskChanged(enabled);
+}
+
+void PolygonCanvas::ClearPrompt()
+{
+  prompt_points_.clear();
+  prompt_box_.reset();
+  prompt_press_.reset();
+  prompt_dragging_ = false;
+  prompt_outline_.clear();
+  prompt_pending_ = false;
+  ++prompt_sequence_;
+  update();
+}
+
+void PolygonCanvas::FinishPromptPress(const QPointF& pos, bool exclude)
+{
+  const QPointF start = *std::exchange(prompt_press_, std::nullopt);
+  const QRectF box = QRectF(start, pos).normalized();
+  if (std::exchange(prompt_dragging_, false))
+  {
+    update();
+    if (box.isEmpty())
+      return;
+    // A box starts the next object description over
+    prompt_points_.clear();
+    prompt_box_ = box;
+  }
+  else if (exclude && prompt_points_.isEmpty() && !prompt_box_)
+  {
+    emit EdgeAssistMessage("Click the object first; Shift+click then removes a part of the mask");
+    return;
+  }
+  else
+  {
+    prompt_points_.append({start, !exclude});
+  }
+  EmitPrompt();
+}
+
+void PolygonCanvas::EmitPrompt()
+{
+  const QSize size = GetOriginalImageSize();
+  const bool described =
+      prompt_box_ || std::any_of(prompt_points_.cbegin(), prompt_points_.cend(),
+                                 [](const PromptPoint& point) { return point.include; });
+  if (!described || size.isEmpty())
+  {
+    ClearPrompt();
+    return;
+  }
+  QJsonObject prompt;
+  QJsonArray points;
+  for (const PromptPoint& point : std::as_const(prompt_points_))
+  {
+    points.append(QJsonArray{point.pos.x() / size.width(), point.pos.y() / size.height(),
+                             point.include ? 1 : 0});
+  }
+  if (!points.isEmpty())
+    prompt.insert("points", points);
+  if (prompt_box_)
+  {
+    prompt.insert(
+        "box",
+        QJsonArray{prompt_box_->left() / size.width(), prompt_box_->top() / size.height(),
+                   prompt_box_->right() / size.width(), prompt_box_->bottom() / size.height()});
+  }
+  prompt_pending_ = true;
+  update();
+  emit PromptChanged(++prompt_sequence_, prompt);
+}
+
+void PolygonCanvas::SetPromptOutline(int sequence, const QVector<QPointF>& outline)
+{
+  if (sequence != prompt_sequence_ || !prompt_pending_)
+    return;
+  prompt_pending_ = false;
+  const QSize size = GetOriginalImageSize();
+  prompt_outline_ = plugin_points::NormalizedToImagePolygon(outline, size.width(), size.height());
+  update();
+}
+
+void PolygonCanvas::AcceptPrompt()
+{
+  if (prompt_pending_)
+  {
+    emit EdgeAssistMessage("The mask is still being computed");
+    return;
+  }
+  if (prompt_outline_.empty() || annotation_set_ == nullptr)
+    return;
+  const int class_id = drawing_class_id_ >= 0 ? drawing_class_id_ : visible_class_id_;
+  if (class_id < 0 || class_id >= class_colors_.size())
+  {
+    emit EdgeAssistMessage("Choose a class first, then press Enter to accept the mask");
+    return;
+  }
+  const segcore::SegmentId id = annotation_set_->AddSegment(class_id, prompt_outline_);
+  ClearPrompt();
+  if (id == segcore::kInvalidSegmentId)
+    return;
+  annotation_set_->SelectSegment(id);
+  DeselectIfHidden();
+  emit PolygonsChanged();
+}
+
+void PolygonCanvas::DrawPrompt(QPainter& painter)
+{
+  if (!click_to_mask_)
+    return;
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setBrush(Qt::NoBrush);
+  // A dark line below the bright one, so that it shows on any image
+  const auto stroke = [&painter](const auto& draw)
+  {
+    painter.setPen(QPen(QColor(0, 0, 0, 160), 3));
+    draw();
+    painter.setPen(QPen(QColor(0, 220, 255), 1.5, Qt::DashLine));
+    draw();
+  };
+  if (!prompt_outline_.empty())
+  {
+    QPolygonF outline;
+    for (const segcore::Point2D& point : prompt_outline_)
+      outline.append(ToView(qt_adapter::ToQPointF(point)));
+    stroke([&]() { painter.drawPolygon(outline); });
+  }
+  std::optional<QRectF> box = prompt_box_;
+  if (prompt_dragging_ && prompt_press_)
+    box = QRectF(*prompt_press_, cursor_pos_).normalized();
+  if (box)
+    stroke([&]() { painter.drawRect(QRectF(ToView(box->topLeft()), ToView(box->bottomRight()))); });
+  painter.setPen(QPen(Qt::black, 1));
+  for (const PromptPoint& point : std::as_const(prompt_points_))
+  {
+    painter.setBrush(point.include ? QColor(0, 200, 0) : QColor(230, 0, 0));
+    painter.drawEllipse(ToView(point.pos), POINT_DRAW_SIZE, POINT_DRAW_SIZE);
+  }
+  painter.restore();
+}
+
 bool PolygonCanvas::SplitSelectedPolygon()
 {
   if (annotation_set_ == nullptr || read_only_)
@@ -1270,6 +1485,16 @@ int PolygonCanvas::GetAnnotationCount() const
 
 void PolygonCanvas::Undo()
 {
+  // First the clicks not accepted yet, the last one first
+  if (!prompt_points_.isEmpty() || prompt_box_)
+  {
+    if (prompt_points_.isEmpty())
+      prompt_box_.reset();
+    else
+      prompt_points_.removeLast();
+    EmitPrompt();
+    return;
+  }
   if (annotation_set_ == nullptr || read_only_ || !annotation_set_->CanUndo())
     return;
   annotation_set_->Undo();

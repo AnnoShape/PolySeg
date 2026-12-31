@@ -368,6 +368,23 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
 
   connect(ui->actionPluginWizard, &QAction::triggered, this, &MainWindow::ShowPluginWizard);
   connect(ui->actionAutoDetect, &QAction::triggered, this, &MainWindow::RunAutoDetect);
+  connect(ui->actionClickToMask, &QAction::toggled, this,
+          [this](bool on)
+          {
+            if (on && !ui->label->IsClickToMask() && !ai_plugin_manager_->EnsurePromptsPossible())
+              ui->actionClickToMask->setChecked(false);
+            else
+              ui->label->SetClickToMask(on);
+          });
+  connect(ui->label, &PolygonCanvas::ClickToMaskChanged, ui->actionClickToMask,
+          &QAction::setChecked);
+  connect(ui->label, &PolygonCanvas::PromptChanged, this,
+          [this](int sequence, const QJsonObject& prompt)
+          { ai_plugin_manager_->SegmentPrompt(current_image_path_, prompt, sequence); });
+  connect(ai_plugin_manager_, &AIPluginManager::PromptResult, ui->label,
+          &PolygonCanvas::SetPromptOutline);
+  connect(ai_plugin_manager_, &AIPluginManager::PromptsUnavailable, ui->label,
+          [this]() { ui->label->SetClickToMask(false); });
   connect(ui->actionBatchDetect, &QAction::triggered, this, &MainWindow::RunBatchDetect);
   connect(ui->actionTrainModel, &QAction::triggered, this, &MainWindow::RunTrainModel);
   connect(ui->actionStopTraining, &QAction::triggered, this, &MainWindow::StopTraining);
@@ -2403,7 +2420,8 @@ void MainWindow::ShowBatchProgress(int done, int total, const QString& image_pat
             [this]()
             {
               const AIPluginManager* manager = ai_plugin_manager_;
-              if (manager->IsBatchRunning() && !manager->IsAutoDetectRunning())
+              if (manager->IsBatchRunning() && !manager->IsAutoDetectRunning() &&
+                  !manager->IsPromptRunning())
               {
                 ai_plugin_manager_->CancelBatch();
               }
@@ -3539,6 +3557,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Next Unlabeled"] = ui->actionNextUnlabeled;
   action_map["Previous Unlabeled"] = ui->actionPreviousUnlabeled;
   action_map["Auto Detect"] = ui->actionAutoDetect;
+  action_map["Click to Mask"] = ui->actionClickToMask;
   action_map["Batch Detect"] = ui->actionBatchDetect;
   action_map["Next Unreviewed"] = ui->actionNextUnreviewed;
   action_map["Approve & Save"] = ui->actionApproveAnnotations;

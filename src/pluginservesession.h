@@ -1,12 +1,15 @@
 #ifndef PLUGINSERVESESSION_H
 #define PLUGINSERVESESSION_H
 
+#include <QJsonObject>
 #include <QObject>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+
+#include <utility>
 
 #include "pluginserveprotocol.h"
 
@@ -73,6 +76,11 @@ class IPluginServeSession : public QObject
   virtual void Stop() = 0;
   virtual State GetState() const = 0;
 
+  // Prompt of the next Detect only (docs/plugins.md, "Prompts").
+  void SetPrompt(const QJsonObject& prompt) { prompt_ = prompt; }
+  // Whether the running plugin said at its start that it answers prompts.
+  bool SupportsPrompts() const { return supports_prompts_; }
+
  signals:
   void Ready(const QString& name, const QStringList& classes);
   void Result(const PluginServeResult& result);
@@ -83,6 +91,14 @@ class IPluginServeSession : public QObject
   void LogLine(const QString& line);
   // A protocol line that was ignored (not JSON, unknown type, stale id).
   void Warning(const QString& message);
+
+ protected:
+  QJsonObject TakePrompt() { return std::exchange(prompt_, QJsonObject()); }
+  void SetSupportsPrompts(bool supported) { supports_prompts_ = supported; }
+
+ private:
+  QJsonObject prompt_;
+  bool supports_prompts_ = false;
 };
 
 // Session over a QProcess. Known gap (as QProcessPluginRunner): only the

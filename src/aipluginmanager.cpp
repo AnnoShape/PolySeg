@@ -14,6 +14,7 @@
 #include <QStatusBar>
 #include <QTimer>
 
+#include <utility>
 #include <vector>
 
 #include "atomicfile.h"
@@ -73,7 +74,7 @@ AIPluginManager::AIPluginManager(QObject* parent)
   connect(batch_, &BatchDetectController::Progress, this,
           [this](int done, int total, const QString& image_path)
           {
-            if (!auto_detect_)
+            if (!auto_detect_ && !prompting_)
             {
               emit BatchProgress(done, total, image_path);
             }
@@ -467,9 +468,10 @@ void AIPluginManager::RunAutoDetect(const QString& current_image_path)
   }
   if (IsBatchRunning())
   {
-    emit StatusMessage(auto_detect_ ? QString("Auto-detect is already running")
-                                    : QString("Batch detection is running; try Auto-Detect again "
-                                              "when it has finished"),
+    emit StatusMessage(prompting_     ? QString("A mask is being computed; try again")
+                       : auto_detect_ ? QString("Auto-detect is already running")
+                                      : QString("Batch detection is running; try Auto-Detect again "
+                                                "when it has finished"),
                        5000);
     return;
   }
@@ -582,6 +584,98 @@ void AIPluginManager::OnServeAutoDetectFinished(const BatchDetectSummary& summar
                        }
                        ApplyDetections(detections, false);
                      });
+}
+
+bool AIPluginManager::EnsurePromptsPossible() const
+{
+  if (!EnsurePluginAvailable())
+  {
+    return false;
+  }
+  if (!UsesServeMode(project_config_->GetPluginConfig()))
+  {
+    QMessageBox::warning(
+        nullptr, "Click to Mask",
+        QString("The plugin settings have no Serve Args.\n\n") + BatchDetectController::kNoPrompts);
+    return false;
+  }
+  return true;
+}
+
+void AIPluginManager::SegmentPrompt(const QString& image_path, const QJsonObject& prompt,
+                                    int sequence)
+{
+  if (IsPromptRunning())
+  {
+    next_prompt_ = Prompt{image_path, prompt, sequence};
+    return;
+  }
+  if (IsBatchRunning())
+  {
+    emit StatusMessage("Detection is running; click again when it has finished", 5000);
+    emit PromptResult(sequence, {});
+    return;
+  }
+  prompting_ = true;
+  prompt_ = Prompt{image_path, prompt, sequence};
+  prompt_outline_.clear();
+  last_failure_.clear();
+  BatchDetectController::Hooks hooks = SessionHooks(true);
+  hooks.prompt = [this]() { return prompt_.prompt; };
+  hooks.handle_result = [this](const QString&, const QJsonArray& detections, QString*)
+  {
+    if (detections.isEmpty())
+      return BatchDetectController::Outcome::kNothingFound;
+    // The best mask; its class is the one chosen in PolySeg
+    prompt_outline_ = plugin_points::ParseNormalizedPoints(detections.first()["points"].toArray());
+    return BatchDetectController::Outcome::kDetected;
+  };
+  if (serve_session_->GetState() == IPluginServeSession::State::kStopped)
+  {
+    emit StatusMessage("Click to Mask: loading the model...");
+  }
+  batch_->Start(serve_session_.get(), {image_path}, std::move(hooks));
+}
+
+void AIPluginManager::OnPromptFinished(const BatchDetectSummary& summary)
+{
+  prompting_ = false;
+  const std::optional<Prompt> next = std::exchange(next_prompt_, std::nullopt);
+  emit PromptResult(prompt_.sequence, prompt_outline_);
+  if (summary.cancelled)
+  {
+    return;
+  }
+  if (!summary.stop_reason.isEmpty())
+  {
+    if (summary.stop_reason != BatchDetectController::kNotApproved)
+    {
+      const QString reason = summary.stop_reason;
+      // Shown once the plugin's signal handling has returned
+      QTimer::singleShot(0, this,
+                         [this, reason]() { ShowNonModalWarning("Click to Mask", reason); });
+    }
+    emit PromptsUnavailable();
+    return;
+  }
+  if (summary.failed > 0)
+  {
+    emit StatusMessage("Click to Mask: " + last_failure_.section('\n', 0, 0), 10000);
+  }
+  else if (prompt_outline_.isEmpty())
+  {
+    emit StatusMessage("Click to Mask: no object found there", 5000);
+  }
+  else
+  {
+    emit StatusMessage(
+        "Click to Mask: click adds, Shift+click removes, Enter accepts, Esc starts over");
+  }
+  if (next)
+  {
+    QTimer::singleShot(
+        0, this, [this, next]() { SegmentPrompt(next->image_path, next->prompt, next->sequence); });
+  }
 }
 
 void AIPluginManager::ShowNonModalWarning(const QString& title, const QString& text)
@@ -793,9 +887,10 @@ void AIPluginManager::RunBatchDetect()
 {
   if (IsBatchRunning())
   {
-    emit StatusMessage(auto_detect_ ? QString("Auto-detect is running; try Batch Detect again "
-                                              "when it has finished")
-                                    : QString("Batch detection is already running"),
+    emit StatusMessage(prompting_     ? QString("A mask is being computed; try again")
+                       : auto_detect_ ? QString("Auto-detect is running; try Batch Detect again "
+                                                "when it has finished")
+                                      : QString("Batch detection is already running"),
                        5000);
     return;
   }
@@ -901,6 +996,11 @@ void AIPluginManager::OnBatchFinished(const BatchDetectSummary& summary)
   if (auto_detect_)
   {
     OnServeAutoDetectFinished(summary);
+    return;
+  }
+  if (prompting_)
+  {
+    OnPromptFinished(summary);
     return;
   }
   BatchDetectSummary finished = summary;

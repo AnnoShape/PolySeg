@@ -1,0 +1,6 @@
+# Segment Anything (MobileSAM, ONNX) plugin requirements
+# Licenses: onnxruntime MIT, numpy BSD-3-Clause, opencv-python-headless Apache 2.0
+
+onnxruntime>=1.17.0
+numpy>=1.26.0
+opencv-python-headless>=4.7.0

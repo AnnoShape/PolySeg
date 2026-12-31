@@ -72,6 +72,7 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Next Unlabeled"] = "Ctrl+L";
   defaults["Previous Unlabeled"] = "Ctrl+Shift+L";
   defaults["Auto Detect"] = "Ctrl+D";
+  defaults["Click to Mask"] = "M";
   defaults["Batch Detect"] = "Ctrl+Shift+D";
   defaults["Next Unreviewed"] = "Ctrl+U";
   defaults["Approve & Save"] = "Ctrl+Return";
