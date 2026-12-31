@@ -41,6 +41,7 @@
 #include <QTest>
 #include <QTextEdit>
 #include <QTimer>
+#include <QWheelEvent>
 
 #include <cstring>
 #include <new>
@@ -735,6 +736,41 @@ TEST(SettingsDialogTest, SaveWithoutEditsKeepsConfig)
   ProjectConfig result = dialog.GetConfig();
   EXPECT_EQ(ConfigJson(result), before);
   QSettings("PolySeg", "PolySeg").remove("Shortcuts");
+}
+
+// Regression: scrolling a tab changed the value that came under the cursor.
+TEST(SettingsDialogTest, WheelDoesNotChangeUnfocusedValues)
+{
+  ProjectConfig config = MakeNonDefaultConfig();
+  SettingsDialog dialog(config, "/tmp/project");
+
+  int checked = 0;
+  const auto wheel = [&checked](QWidget* widget, auto value)
+  {
+    const auto old_value = value();
+    for (int delta : {120, -120})
+    {
+      QWheelEvent event(QPointF(2, 2), widget->mapToGlobal(QPointF(2, 2)), QPoint(),
+                        QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+      QApplication::sendEvent(widget, &event);
+      EXPECT_EQ(value(), old_value) << widget->objectName().toStdString();
+    }
+    ++checked;
+  };
+  for (auto* box : dialog.findChildren<QComboBox*>())
+  {
+    wheel(box, [box]() { return box->currentIndex(); });
+  }
+  for (auto* box : dialog.findChildren<QSpinBox*>())
+  {
+    wheel(box, [box]() { return box->value(); });
+  }
+  for (auto* box : dialog.findChildren<QDoubleSpinBox*>())
+  {
+    wheel(box, [box]() { return box->value(); });
+  }
+
+  EXPECT_GT(checked, 5);
 }
 
 TEST(SettingsDialogTest, SetCurrentTabIgnoresInvalidIndex)
@@ -1506,7 +1542,7 @@ TEST(PluginWizardTest, EnvironmentPageInstallsAndVerifiesTheEnvironment)
   ASSERT_EQ(wizard.currentId(), Page_Summary);
   const PluginConfig config = wizard.BuildPluginConfig();
   EXPECT_TRUE(config.use_project_venv);
-  EXPECT_EQ(config.interpreter, python);
+  EXPECT_EQ(project.filePath(config.interpreter), python);
 }
 
 TEST(PluginWizardTest, EnvironmentPageShowsTheFailure)
