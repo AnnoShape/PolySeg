@@ -40,8 +40,9 @@ These settings are stored in the project and apply to all its numeric TIFF files
 | NoData value | from the file | Stored value (before scale and offset) of pixels without data. It replaces the `GDAL_NODATA` tag (42113) of the files |
 | Isoline step | automatic | Distance between isolines; automatic gives about ten lines over the display range |
 
-NoData pixels are drawn red and left out of the range, the statistics and the edges. NaN and
-infinity are always NoData.
+NoData pixels are drawn red and left out of the range, the statistics and the edges. NaN,
+infinity and the lowest float32 number (-3.4028235e+38, the usual NoData value of GDAL and QGIS)
+are always NoData.
 
 ### Example: Landsat Surface Temperature
 

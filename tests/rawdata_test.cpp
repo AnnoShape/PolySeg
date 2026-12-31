@@ -364,6 +364,11 @@ TEST_F(RawDataTest, NoDataIsMarkedAndLeftOutOfTheRange)
   check(tifffixture::Tiff(std::vector<quint16>{0, 5, 9}, 3, 1), {2});
   check(tifffixture::Tiff(std::vector<quint16>{0, 5, 9}, 3, 1, "0"), {2});
 
+  // ... but the lowest float stays NoData: 9 may be meant for the other files of the project
+  check(tifffixture::Tiff(std::vector<float>{1, 3, std::numeric_limits<float>::lowest(), 9}, 4, 1,
+                          "-3.4028235e+38"),
+        {2, 3});
+
   Write("images/a.tif", tifffixture::Tiff(std::vector<quint16>{9, 9}, 2, 1));
   EXPECT_TRUE(rawdata::LoadImage(ImagePath("a.tif"), raw_, &error_, &pixels).isNull());
   EXPECT_TRUE(error_.contains("NoData")) << error_.toStdString();
