@@ -291,6 +291,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   connect(ui->actionGradientSnap, &QAction::toggled, ui->label,
           &PolygonCanvas::SetGradientSnapEnabled);
   connect(ui->actionLiveWire, &QAction::toggled, ui->label, &PolygonCanvas::SetLiveWireEnabled);
+  connect(ui->actionSnapToPolygons, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetSnapToPolygons);
+  connect(ui->actionMoveSharedPoints, &QAction::toggled, ui->label,
+          &PolygonCanvas::SetMoveSharedPoints);
   connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
           [this]() { FitPolygonsToEdges(true); });
   connect(ui->actionFitAllToEdges, &QAction::triggered, this,
@@ -3533,6 +3537,8 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Show Edges"] = ui->actionShowEdges;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
+  action_map["Snap to Polygons"] = ui->actionSnapToPolygons;
+  action_map["Move Shared Points"] = ui->actionMoveSharedPoints;
   action_map["Livewire Edges"] = ui->actionLiveWire;
   action_map["Fit Polygon to Edges"] = ui->actionFitSelectedToEdges;
   action_map["Fit All Polygons to Edges"] = ui->actionFitAllToEdges;

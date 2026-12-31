@@ -18,6 +18,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Del` | Delete selected polygon |
 | | `Ctrl+Click` | Insert or delete vertex |
 | | `Ctrl+Shift+Click` | Move the nearest vertex here |
+| | `Alt+Click` / `Alt+Shift+Click` | While drawing: follow the outline of a neighbour to here, the shorter / longer way |
 | | `Alt+Drag` | Move a whole polygon |
 | | `Alt+Arrows` / `Alt+Shift+Arrows` | Move the selected polygon by 1 / 10 image pixels |
 | Edit | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
@@ -49,6 +50,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Ctrl+Shift+I` | Show edges (overlay of the edge map) |
 | | `Ctrl+G` | Snap to thermal edge (toggle) |
 | | `Shift+Click` / `Shift+Drag` | Snap this vertex (inverts the toggle) |
+| | `Ctrl+Shift+G` | Snap to other polygons (toggle) |
 | | `Ctrl+W` | Livewire (toggle) |
 | | `Ctrl+Shift+F` | Fit selected polygon to edges |
 | Help | `F1` | Keyboard shortcuts |

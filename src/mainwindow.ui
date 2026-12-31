@@ -154,6 +154,9 @@
     <addaction name="actionGradientSnap"/>
     <addaction name="actionLiveWire"/>
     <addaction name="separator"/>
+    <addaction name="actionSnapToPolygons"/>
+    <addaction name="actionMoveSharedPoints"/>
+    <addaction name="separator"/>
     <addaction name="actionFitSelectedToEdges"/>
     <addaction name="actionFitAllToEdges"/>
     <addaction name="separator"/>
@@ -268,6 +271,31 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+E</string>
+   </property>
+  </action>
+  <action name="actionSnapToPolygons">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Snap to Polygons</string>
+   </property>
+   <property name="toolTip">
+    <string>Snap points to the points and edges of other polygons</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+G</string>
+   </property>
+  </action>
+  <action name="actionMoveSharedPoints">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Move Shared Points Together</string>
+   </property>
+   <property name="toolTip">
+    <string>Dragging a point also moves the points of other polygons at the same place</string>
    </property>
   </action>
   <action name="actionSnapToEdges">

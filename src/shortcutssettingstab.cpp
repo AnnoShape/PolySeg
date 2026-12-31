@@ -78,6 +78,8 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Show Isotherms"] = "Ctrl+I";
   defaults["Show Edges"] = "Ctrl+Shift+I";
   defaults["Snap to Thermal Edge"] = "Ctrl+G";
+  defaults["Snap to Polygons"] = "Ctrl+Shift+G";
+  defaults["Move Shared Points"] = "";
   defaults["Livewire Edges"] = "Ctrl+W";
   defaults["Fit Polygon to Edges"] = "Ctrl+Shift+F";
   defaults["Fit All Polygons to Edges"] = "";

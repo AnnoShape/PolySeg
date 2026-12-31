@@ -3138,13 +3138,13 @@ TEST_F(PolygonMoveTest, EscapeCancelsTheMove)
   EXPECT_EQ(First(a_), (segcore::Point2D{20, 20}));
 }
 
-TEST_F(PolygonMoveTest, AltClickWhileDrawingAddsAPoint)
+TEST_F(PolygonMoveTest, AltClickWhileDrawingMovesNoPolygon)
 {
   canvas_.StartNewPolygon(0, Qt::red);
   QTest::mouseClick(&canvas_, Qt::LeftButton, Qt::NoModifier, {150, 150});
   ASSERT_NE(set_.GetInProgress(), nullptr);
   Drag({40, 40}, {40, 40});
-  EXPECT_EQ(set_.GetInProgress()->points.size(), 2u);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
   EXPECT_EQ(set_.GetSelectedSegmentId(), segcore::kInvalidSegmentId);
 }
 
@@ -3179,4 +3179,117 @@ TEST_F(PolygonMoveTest, HiddenObjectIsNeitherSelectedNorHit)
   canvas_.SetObjectHidden(b_, true);
   canvas_.SetAnnotationSet(&set_);
   EXPECT_FALSE(canvas_.IsObjectHidden(b_));
+}
+
+class SharedEdgeTest : public PolygonMoveTest
+{
+ protected:
+  // Neighbours with the common edge x = 80 between y = 20 and 80
+  void SetUp() override
+  {
+    PolygonMoveTest::SetUp();
+    set_.ClearAll();
+    left_ = set_.AddSegment(0, {{20, 20}, {80, 20}, {80, 80}, {20, 80}});
+    right_ = set_.AddSegment(0, {{80, 20}, {140, 20}, {140, 80}, {80, 80}});
+  }
+  void Click(const QPoint& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    QTest::mouseClick(&canvas_, Qt::LeftButton, modifiers, pos);
+  }
+  void DragVertex(const QPoint& from, const QPoint& to)
+  {
+    Send(QEvent::MouseButtonPress, from, Qt::NoModifier);
+    Send(QEvent::MouseMove, to, Qt::NoModifier);
+    Send(QEvent::MouseButtonRelease, to, Qt::NoModifier);
+  }
+  using Points = std::vector<segcore::Point2D>;
+
+  segcore::SegmentId left_ = 0;
+  segcore::SegmentId right_ = 0;
+};
+
+TEST_F(SharedEdgeTest, PlacedPointsSnapToOtherPolygons)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({23, 84});  // snapping is off
+  canvas_.SetSnapToPolygons(true);
+  Click({50, 84});    // edge
+  Click({138, 83});   // vertex
+  Click({100, 150});  // nothing near
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{23, 84}, {50, 80}, {140, 80}, {100, 150}}));
+}
+
+TEST_F(SharedEdgeTest, HiddenPolygonsAreNotSnapTargets)
+{
+  canvas_.SetSnapToPolygons(true);
+  canvas_.SetObjectHidden(left_, true);
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({50, 84});
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{50, 84}}));
+}
+
+TEST_F(SharedEdgeTest, AltClickFollowsTheNeighbour)
+{
+  canvas_.SetSnapToPolygons(true);
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({20, 50});
+  Click({50, 82}, Qt::AltModifier);
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{20, 50}, {20, 80}, {50, 80}}));
+  canvas_.Undo();  // one step
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{20, 50}}));
+  Click({50, 80}, Qt::AltModifier | Qt::ShiftModifier);
+  EXPECT_EQ(set_.GetInProgress()->points,
+            (Points{{20, 50}, {20, 20}, {80, 20}, {80, 80}, {50, 80}}));
+}
+
+TEST_F(SharedEdgeTest, TraceConnectsALastPointBesideTheOutline)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({16, 50});
+  Click({50, 80}, Qt::AltModifier);
+  EXPECT_EQ(set_.GetInProgress()->points, (Points{{16, 50}, {20, 50}, {20, 80}, {50, 80}}));
+}
+
+TEST_F(SharedEdgeTest, TraceAwayFromAnOutlineOnlyExplains)
+{
+  QSignalSpy message(&canvas_, &PolygonCanvas::EdgeAssistMessage);
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({20, 50});
+  Click({50, 150}, Qt::AltModifier);
+  EXPECT_EQ(set_.GetInProgress()->points.size(), 1u);
+  EXPECT_EQ(message.count(), 1);
+}
+
+TEST_F(SharedEdgeTest, TracePathIsShownWhileAltIsHeld)
+{
+  canvas_.StartNewPolygon(0, Qt::red);
+  Click({20, 50});
+  Send(QEvent::MouseMove, {50, 80}, Qt::NoModifier);
+  const QImage before = canvas_.grab().toImage();
+  QTest::keyPress(&canvas_, Qt::Key_Alt);
+  const QImage held = canvas_.grab().toImage();
+  EXPECT_NE(before, held);
+  QTest::keyRelease(&canvas_, Qt::Key_Alt);
+  EXPECT_EQ(canvas_.grab().toImage(), before);
+}
+
+TEST_F(SharedEdgeTest, SharedPointMovesInBothPolygonsAsOneStep)
+{
+  canvas_.SetMoveSharedPoints(true);
+  canvas_.SetSnapToPolygons(true);  // the old place of the neighbour must not hold the point
+  canvas_.SelectObject(left_);
+  DragVertex({80, 80}, {84, 84});
+  EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{84, 84}));
+  EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{84, 84}));
+  canvas_.Undo();
+  EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{80, 80}));
+  EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{80, 80}));
+}
+
+TEST_F(SharedEdgeTest, OnlyTheDraggedPolygonChangesByDefault)
+{
+  canvas_.SelectObject(left_);
+  DragVertex({80, 80}, {90, 90});
+  EXPECT_EQ(set_.GetSegment(left_)->points[2], (segcore::Point2D{90, 90}));
+  EXPECT_EQ(set_.GetSegment(right_)->points[3], (segcore::Point2D{80, 80}));
 }

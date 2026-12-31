@@ -8,6 +8,8 @@ The section of a version is also the text of its release page.
 - Move a whole polygon with `Alt+Drag` or `Alt+Arrows` (10 pixels with `Shift`).
 - Objects panel: the polygons of the shown image with class, points and area; select, hide or
   delete them from the list.
+- Shared edges: points snap to other polygons, `Alt+Click` follows the outline of a neighbour, and
+  points common to several polygons can be moved together.
 
 ## 1.0.0
 

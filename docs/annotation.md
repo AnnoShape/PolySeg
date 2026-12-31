@@ -32,6 +32,12 @@ on the screen, until another image is opened; the status bar shows the number), 
 - **Whole polygon**: `Alt+Drag` inside a polygon moves it, `Alt+Arrows` moves the selected one by
   1 pixel and `Alt+Shift+Arrows` by 10. It stops at the image border. If the window manager uses
   `Alt+Drag` to move windows, use the keys or change that setting of the desktop.
+- **Shared edges** of touching objects, without gaps or overlaps: turn on **Edge Assist > Snap to
+  Polygons** (`Ctrl+Shift+G`) and points land exactly on the points or edges of other polygons. To
+  reuse a whole stretch of a neighbour's outline, place a point on it and `Alt+Click` where the
+  common edge ends (`Alt+Shift+Click` takes the longer way round); a dashed line shows the path.
+  With **Move Shared Points Together**, dragging a point that several polygons have in common moves
+  it in all of them. Hidden polygons are left out.
 - **Undo/redo** (50 steps) and copy/paste of polygons between images.
 - **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
   outlines only, current class only.

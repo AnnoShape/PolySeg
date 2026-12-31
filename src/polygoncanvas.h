@@ -134,6 +134,12 @@ class PolygonCanvas : public QLabel
   void SetIsothermsVisible(bool visible);
   void SetGradientSnapEnabled(bool enabled);
   void SetLiveWireEnabled(bool enabled);
+
+  // Boundaries shared with other polygons (off by default). Placed and dragged vertices snap to
+  // the vertices, else the edges, of other visible polygons near the cursor.
+  void SetSnapToPolygons(bool enabled);
+  // Dragging a vertex also moves the vertices of other visible polygons at the same place.
+  void SetMoveSharedPoints(bool enabled);
   void SetEdgeAssistSettings(const EdgeAssistSettings& settings);
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   // Numbers of the next image given to LoadArtifact (numeric TIFF); that call takes them.
@@ -256,6 +262,14 @@ class PolygonCanvas : public QLabel
   std::optional<QPointF> DrawingNormal(const QPointF& raw_pos) const;
   std::optional<QPointF> VertexNormal(segcore::SegmentId id, int index) const;
   void AddDrawingPoint(const QPointF& pos, Qt::KeyboardModifiers modifiers);
+  std::vector<segcore::Segment> VisibleSegments() const;
+  // Nearest point of another polygon for a vertex at pos (Snap to Polygons), if there is one
+  std::optional<QPointF> PolygonSnap(const QPointF& pos) const;
+  // Alt+click while drawing: the points that continue the polygon being drawn along the outline
+  // of a neighbour up to `pos`. Empty unless the last point and pos are on the same outline.
+  std::vector<segcore::Point2D> TracePath(const QPointF& pos, bool longer) const;
+  void AddTracedPoints(const QPointF& pos, bool longer);
+  void MoveVertex(segcore::SegmentId id, int index, const QPointF& target);
   // Commits the polygon being drawn (traced closing edge included in livewire
   // mode) as one undo step and selects it. Returns false if it has < 3 points.
   bool CommitInProgress();
@@ -314,6 +328,8 @@ class PolygonCanvas : public QLabel
   bool press_consumed_ = false;
   QPoint drag_press_pos_;  // widget coordinates of the press
   QPointF drag_target_;    // image coordinates where the dragged vertex will land (after snaps)
+  // Place of the dragged vertex before the drag, while shared points move together
+  std::optional<segcore::Point2D> drag_shared_origin_;
   // Polygon pressed with Alt. Like a vertex it moves only after DRAG_START_DISTANCE.
   segcore::SegmentId move_segment_id_ = segcore::kInvalidSegmentId;
   bool move_active_ = false;
@@ -389,6 +405,9 @@ class PolygonCanvas : public QLabel
   QTimer livewire_timer_;                  // throttles the livewire preview
   bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
   std::optional<QPointF> snap_preview_;
+  bool snap_to_polygons_ = false;
+  bool move_shared_points_ = false;
+  std::vector<segcore::Point2D> trace_preview_;  // TracePath() for the cursor while Alt is held
 };
 
 #endif  // POLYGONCANVAS_H
