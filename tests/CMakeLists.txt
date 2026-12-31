@@ -540,6 +540,12 @@ if(Python3_Interpreter_FOUND)
         COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/publish_gitlab_release.py
             v${PROJECT_VERSION} --print-notes
     )
+    # The newest release in the AppStream file is the version being built.
+    add_test(NAME metainfo_has_version
+        COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/check_metainfo_version.py
+            ${CMAKE_SOURCE_DIR}/resources/linux/io.gitlab.lustachowicz.PolySeg.metainfo.xml
+            ${PROJECT_VERSION}
+    )
 else()
     message(WARNING "Python 3 not found: markdown_links, release tool and changelog tests "
                     "are not registered")

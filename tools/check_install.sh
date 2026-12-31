@@ -13,6 +13,7 @@ prefix=$1
 expected=(
   bin/PolySeg
   share/applications/polyseg.desktop
+  share/metainfo/io.gitlab.lustachowicz.PolySeg.metainfo.xml
   share/icons/hicolor/scalable/apps/polyseg.svg
   share/icons/hicolor/256x256/apps/polyseg.png
   share/doc/PolySeg/LICENSE
@@ -52,6 +53,15 @@ if command -v desktop-file-validate > /dev/null; then
   desktop-file-validate "$prefix/share/applications/polyseg.desktop"
 else
   echo "desktop-file-validate not installed: .desktop validation skipped"
+fi
+
+if command -v appstreamcli > /dev/null; then
+  # --no-net: the screenshot addresses are not opened, so a network problem
+  # cannot fail the check.
+  appstreamcli validate --no-net \
+    "$prefix/share/metainfo/io.gitlab.lustachowicz.PolySeg.metainfo.xml"
+else
+  echo "appstreamcli not installed: AppStream validation skipped"
 fi
 
 echo "install check passed: ${#expected[@]} files in $prefix"

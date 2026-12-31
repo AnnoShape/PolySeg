@@ -658,8 +658,8 @@ endif()
 
 # Installation rules (GNUInstallDirs layout; docs/building.md).
 # Documentation and licenses go to share/doc/PolySeg, example plugins to
-# share/PolySeg/examples/plugins, desktop integration to share/applications
-# and share/icons/hicolor. On Windows the prefix is the application folder:
+# share/PolySeg/examples/plugins, desktop integration to share/applications,
+# share/metainfo and share/icons/hicolor. On Windows the prefix is the application folder:
 # PolySeg.exe at the top, next to doc/, examples/ and palettes/ (the Qt
 # libraries are added by tools/build_windows_zip.sh).
 if(WIN32)
@@ -709,6 +709,9 @@ install(DIRECTORY resources/palettes/
 if(UNIX AND NOT APPLE AND NOT ANDROID)
     install(FILES resources/linux/polyseg.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    install(FILES resources/linux/io.gitlab.lustachowicz.PolySeg.metainfo.xml
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
     )
     install(FILES resources/icons/polyseg.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
