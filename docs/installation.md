@@ -9,7 +9,7 @@ PolySeg is available as an [AppImage](#appimage-ubuntu-and-other-x86_64-linux) f
 
 | Component | Requirement |
 |-----------|-------------|
-| Operating system | Linux, tested on Ubuntu 24.04 (x86_64), or 64-bit Windows 10 or 11 |
+| Operating system | Linux, tested on Ubuntu 24.04 (x86_64), or 64-bit Windows 10 or 11 (tested only under Wine) |
 | RAM | 4 GB minimum, 8 GB recommended |
 | Disk | About 100 MB for the application, plus your data |
 | Display | 1280x720 or more |
@@ -154,7 +154,8 @@ Qt is included as shared libraries under the LGPL v3: the license texts and a no
 ## Windows
 
 The Windows package is a zip that runs from any folder. It needs 64-bit Windows 10 (1809 or newer)
-or Windows 11; Python 3 is needed only for [AI plugins](#ai-plugins-optional).
+or Windows 11; Python 3 is needed only for [AI plugins](#ai-plugins-optional). Version 1.0.0 was
+tested only under Wine, not on Windows itself.
 
 1. Download `PolySeg-X.Y.Z-win64.zip` and its `.sha256` file from the
    [Releases page](https://gitlab.com/lustachowicz/PolySeg/-/releases).
