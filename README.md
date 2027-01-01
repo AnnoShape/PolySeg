@@ -58,6 +58,7 @@ annotation tool that can be scripted.
   palette, or used together with the camera image
 - One-band uint16, int16 and float32 TIFF files, such as NDVI, surface temperature or 16-bit sensor
   data, with scale, offset, unit and NoData
+- 16-bit greyscale PNG files, for example from thermal and depth cameras, in the same way
 - FLIR JPEG files, shown as the temperatures they contain
 - Isotherms and isolines, snapping to edges of the measured values, livewire tracing, fitting
   existing polygons to edges

@@ -94,7 +94,7 @@ const QMap<QString, QStringList> kSectionKeys = {
     {"import_path_config", {"base_path", "skip_folders"}},
     {"raw_data",
      {"extensions", "auto_range", "range_min", "range_max", "scale", "offset", "unit", "nodata",
-      "isoline_step", "flir_jpeg"}},
+      "isoline_step", "flir_jpeg", "png16"}},
     {"export_options", {"format", "precision"}},
     {"split_config",
      {"enabled", "target_train_ratio", "target_val_ratio", "target_test_ratio", "hash_salt"}},
@@ -514,6 +514,8 @@ QJsonObject RawDataConfig::ToJson() const
     json["isoline_step"] = isoline_step;
   if (flir_jpeg != defaults.flir_jpeg)
     json["flir_jpeg"] = flir_jpeg;
+  if (png16 != defaults.png16)
+    json["png16"] = png16;
   return json;
 }
 
@@ -536,6 +538,7 @@ RawDataConfig RawDataConfig::FromJson(const QJsonObject& json)
     config.nodata = json["nodata"].toDouble();
   config.isoline_step = json["isoline_step"].toDouble(config.isoline_step);
   config.flir_jpeg = json["flir_jpeg"].toBool(config.flir_jpeg);
+  config.png16 = json["png16"].toBool(config.png16);
   return config;
 }
 

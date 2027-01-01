@@ -20,6 +20,8 @@ The section of a version is also the text of its release page.
   follow its width and are sharp on HiDPI screens. Tooltips name the shortcut that is set.
 - Edit > Interpolate Between Images: in a sequence, the images between annotated ones get the polygons
   in between, as detections to review.
+- 16-bit greyscale PNG files can be shown as the values they contain, with scale, offset, unit and
+  NoData like numeric TIFF files. On in new projects; in others see Project Settings > Import/Export.
 
 ## 1.0.0
 

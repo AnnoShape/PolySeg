@@ -21,6 +21,7 @@
 
 #include "imagelistmodel.h"
 #include "mainwindow.h"
+#include "pngfixture.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
 #include "rawdata.h"
@@ -142,6 +143,19 @@ class MainWindowNumericTiffTest : public MainWindowRawDataTest
     raw.offset = -100.0;
     raw.unit = "K";
     config->SetRawDataConfig(raw);
+  }
+};
+
+// A 16-bit PNG in a project saved before such files could be shown as values.
+class MainWindowPng16Test : public MainWindowRawDataTest
+{
+ protected:
+  void WriteImages() override
+  {
+    std::vector<quint16> values(1200, 4000);
+    values.back() = 6000;
+    Write("images/a.png", pngfixture::Grey16(values, 40, 30));
+    Write("labels/a.txt", "0 0.1 0.1 0.9 0.1 0.9 0.9\n");
   }
 };
 
@@ -340,4 +354,29 @@ TEST_F(MainWindowNumericTiffTest, SettingsAndLabels)
   window_->Save();
   ASSERT_TRUE(label.open(QIODevice::ReadOnly));
   EXPECT_EQ(label.readAll(), before);
+}
+
+// Switching the setting changes what is shown at once, and keeps the labels.
+TEST_F(MainWindowPng16Test, SettingSwitchesBetweenPictureAndValues)
+{
+  ASSERT_EQ(Shown(), "a.png");
+  const EdgeAssist& assist = canvas_->GetEdgeAssist();
+  EXPECT_EQ(assist.ImagePixelValues(), nullptr);
+
+  ProjectConfig config;
+  ASSERT_TRUE(config.LoadFromFile(dir_ + "/Raw.polyseg"));
+  RawDataConfig raw = config.GetRawDataConfig();
+  for (const bool on : {true, false})
+  {
+    raw.png16 = on;
+    config.SetRawDataConfig(raw);
+    EXPECT_TRUE(window_->ApplyProjectConfigEdits(config));
+    EXPECT_EQ(assist.ImagePixelValues() != nullptr, on);
+    EXPECT_EQ(window_->ImageList(), (QStringList{"a.png"}));
+    EXPECT_EQ(canvas_->GetPixmap().size(), QSize(40, 30));
+    EXPECT_EQ(canvas_->GetAnnotationSet()->GetSegments().size(), 1u);
+    if (on)
+      EXPECT_EQ(assist.ImagePixelValues()->At(39, 29), 6000.0f);
+  }
+  EXPECT_TRUE(boxes_.isEmpty()) << boxes_.join("|").toStdString();
 }

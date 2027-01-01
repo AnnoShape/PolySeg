@@ -99,6 +99,7 @@ void ImportExportSettingsTab::LoadFromConfig(const ProjectConfig& config)
   const RawDataConfig& raw = config.GetRawDataConfig();
   ui_->raw_extensions_edit_->setText(imageextensions::Format(raw.extensions));
   ui_->raw_flir_checkbox_->setChecked(raw.flir_jpeg);
+  ui_->raw_png16_checkbox_->setChecked(raw.png16);
   ui_->raw_auto_range_checkbox_->setChecked(raw.auto_range);
   ui_->raw_min_spinbox_->setValue(raw.range_min);
   ui_->raw_max_spinbox_->setValue(raw.range_max);
@@ -167,6 +168,7 @@ void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
   RawDataConfig raw = config.GetRawDataConfig();  // invalid numbers keep the stored ones
   raw.extensions = imageextensions::ParseList(ui_->raw_extensions_edit_->text());
   raw.flir_jpeg = ui_->raw_flir_checkbox_->isChecked();
+  raw.png16 = ui_->raw_png16_checkbox_->isChecked();
   raw.auto_range = ui_->raw_auto_range_checkbox_->isChecked();
   raw.range_min = ui_->raw_min_spinbox_->value();
   raw.range_max = ui_->raw_max_spinbox_->value();

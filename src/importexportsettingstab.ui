@@ -231,7 +231,7 @@
           <item>
            <widget class="QLabel" name="raw_title_label_">
             <property name="text">
-             <string>&lt;b&gt;Raw Data Files (thermal TXT, numeric TIFF, FLIR JPEG)&lt;/b&gt;</string>
+             <string>&lt;b&gt;Raw Data Files (thermal TXT, numeric TIFF, 16-bit PNG, FLIR JPEG)&lt;/b&gt;</string>
             </property>
             <property name="margin">
              <number>10</number>
@@ -255,6 +255,16 @@
             </property>
             <property name="toolTip">
              <string>JPEG files of FLIR cameras contain the sensor data. When this is on, they are shown in grey levels of the temperature, without the palette, texts and crop of the picture. When it is off, the picture of the camera is shown. Other JPEG files are not affected.</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="raw_png16_checkbox_">
+            <property name="text">
+             <string>Show 16-bit greyscale PNG files as measured values</string>
+            </property>
+            <property name="toolTip">
+             <string>When this is on, greyscale PNG files with 16 bits per pixel are handled like numeric TIFF files: with the grey range, scale, offset, unit and NoData value below. When it is off, they are shown as ordinary pictures. Other PNG files, and files with a temperature file of the same name, are not affected.</string>
             </property>
            </widget>
           </item>
@@ -323,7 +333,7 @@
           <item>
            <widget class="QLabel" name="raw_tiff_title_label_">
             <property name="text">
-             <string>Numeric TIFF files (one band, uint16, int16 or float32):</string>
+             <string>Numeric TIFF files (one band, uint16, int16 or float32) and 16-bit PNG files:</string>
             </property>
            </widget>
           </item>

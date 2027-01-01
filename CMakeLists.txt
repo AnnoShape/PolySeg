@@ -149,6 +149,7 @@ set(POLYSEG_SOURCES
     src/thermalpalette.cpp
     src/datafileimport.cpp
     src/flirimage.cpp
+    src/numericpng.cpp
     src/numerictiff.cpp
     src/rawdata.cpp
     src/metadataimportsettingsdialog.cpp
@@ -227,6 +228,7 @@ set(POLYSEG_HEADERS
     src/thermalpalette.h
     src/datafileimport.h
     src/flirimage.h
+    src/numericpng.h
     src/numerictiff.h
     src/pixelvalues.h
     src/rawdata.h
