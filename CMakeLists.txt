@@ -139,6 +139,8 @@ set(POLYSEG_SOURCES
     src/edgeassist.cpp
     src/edgefieldbuilder.cpp
     src/edgeassistdialogs.cpp
+    src/interpolationdialog.cpp
+    src/labelinterpolation.cpp
     src/viewtransform.cpp
     src/imagenavigator.cpp
     src/imageremoval.cpp
@@ -211,6 +213,8 @@ set(POLYSEG_HEADERS
     src/edgeassist.h
     src/edgefieldbuilder.h
     src/edgeassistdialogs.h
+    src/interpolationdialog.h
+    src/labelinterpolation.h
     src/importedimagename.h
     src/navigationkeys.h
     src/viewfiltersummary.h

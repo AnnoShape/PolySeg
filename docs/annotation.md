@@ -44,12 +44,32 @@ on the screen, until another image is opened; the status bar shows the number), 
   result has the class of the selected polygon. The outlines may touch but not cross. **Split Into
   Polygons** (`Ctrl+Shift+K`) makes a polygon of every part and hole again.
 - **Undo/redo** (50 steps) and copy/paste of polygons between images.
+- **Sequences**: annotate a few images of a sequence and let **Edit > Interpolate Between Images**
+  fill the ones in between, see [below](#sequences).
 - **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
   outlines only, current class only.
 - **Class guidelines**: a description and example images per class, shown with `F2` while you
   annotate; they are edited in the [Project tab](settings.md#project-tab).
 
 All keys are listed in [Keyboard Shortcuts](shortcuts.md).
+
+## Sequences
+
+For frames of a moving object, such as a recording of a thermal camera:
+
+1. Annotate the first and the last frame and some in between, where the movement changes. Copying a
+   polygon to the next of these frames and adjusting it there gives the best result.
+2. Choose **Edit > Interpolate Between Images** and the range of images. Every image of the range with
+   a label is a key frame; the dialog tells how many images get polygons.
+3. Check the result with **AI Tools > Review > Next Unreviewed** (`Ctrl+U`), correct and approve it.
+   **Edge Assist > Fit All Polygons to Edges** can move the outlines to the thermal edges.
+
+The polygons are written as [detections to review](review.md) (`.meta`), so nothing is approved
+without you and saved labels never change. Images follow the order of the image list, which is the
+order of the file names: use numbers with leading zeros. An object is followed when it has the same
+class and the same number of holes and parts in both key frames; of several, the nearest in place and
+size are paired. After adding a key frame, run it again with **Replace polygons that are waiting for
+review**.
 
 ## Click to Mask
 

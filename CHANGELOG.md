@@ -18,6 +18,8 @@ The section of a version is also the text of its release page.
   Project Settings > Import/Export.
 - Class guideline window: a click into it no longer takes the keyboard from the canvas, example images
   follow its width and are sharp on HiDPI screens. Tooltips name the shortcut that is set.
+- Edit > Interpolate Between Images: in a sequence, the images between annotated ones get the polygons
+  in between, as detections to review.
 
 ## 1.0.0
 

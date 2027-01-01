@@ -67,6 +67,7 @@ add_executable(segcore_tests
     segcore/types_test.cpp
     segcore/geometry_test.cpp
     segcore/rings_test.cpp
+    segcore/interpolate_test.cpp
     segcore/shared_edges_test.cpp
     segcore/normalized_format_serializer_test.cpp
     segcore/coco_serializer_test.cpp
@@ -374,6 +375,7 @@ add_executable(mainwindow_tests
     objectlist_test.cpp
     mainwindow_navigation_test.cpp
     mainwindow_review_test.cpp
+    labelinterpolation_test.cpp
     mainwindow_external_change_test.cpp
     mainwindow_removeimage_test.cpp
     mainwindow_unsaved_test.cpp

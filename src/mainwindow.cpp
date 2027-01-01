@@ -71,7 +71,9 @@
 #include "imageremoval.h"
 #include "imageresume.h"
 #include "importedimagename.h"
+#include "interpolationdialog.h"
 #include "labelimportdialog.h"
+#include "labelinterpolation.h"
 #include "labelstore.h"
 #include "logger.h"
 #include "metadataimporter.h"
@@ -397,6 +399,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           &MainWindow::RejectCurrentAnnotations);
   UpdateReviewActions();
   connect(ui->actionNextUnreviewed, &QAction::triggered, this, &MainWindow::NextUnreviewedImage);
+  connect(ui->actionInterpolate, &QAction::triggered, this, &MainWindow::InterpolateBetweenImages);
 
   // Help menu
   connect(ui->actionKeyboardShortcuts, &QAction::triggered, this,
@@ -2682,6 +2685,58 @@ void MainWindow::NextUnreviewedImage()
   QMessageBox::information(this, "Review Complete",
                            "All images have been reviewed!\n\n"
                            "No unreviewed detections remaining.");
+}
+
+void MainWindow::InterpolateBetweenImages()
+{
+  if (project_directory_.isEmpty() || image_list_.isEmpty())
+  {
+    QMessageBox::information(this, "Interpolate Between Images",
+                             "Please open a project with images first.");
+    return;
+  }
+  if (ai_plugin_manager_->IsBatchRunning())
+  {
+    QMessageBox::warning(this, "Interpolate Between Images",
+                         "Detection is running on the project images. Wait for it to finish or "
+                         "cancel it first.");
+    return;
+  }
+  // The current image may be a key frame
+  if (!ConfirmCurrentImageSaved())
+  {
+    return;
+  }
+
+  labelinterpolation::Request request;
+  request.labels = Labels();
+  request.images = image_list_;
+  request.blocked_images = label_blocked_images_;
+  request.image_size = [this](const QString& image_path)
+  { return rawdata::ImageSize(image_path, project_config_.GetRawDataConfig()); };
+  const labelinterpolation::Range range =
+      labelinterpolation::SuggestRange(request.labels, image_list_, current_image_index_);
+  request.first = range.first;
+  request.last = range.last;
+
+  InterpolationDialog dialog(std::move(request), this);
+  if (dialog.exec() != QDialog::Accepted)
+  {
+    return;
+  }
+  const labelinterpolation::Result result = labelinterpolation::Run(dialog.GetRequest());
+  spdlog::info("Interpolation: {} images, {} polygons, {} errors", result.written, result.polygons,
+               result.errors.size());
+  image_list_model_->RefreshAll();
+  UpdateReviewActions();
+
+  QMessageBox box(result.errors.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+                  "Interpolate Between Images",
+                  DescribeInterpolation(result, true) +
+                      "\n\nCheck them with AI Tools > Review > Next Unreviewed.",
+                  QMessageBox::Ok, this);
+  box.setTextFormat(Qt::PlainText);
+  box.exec();
 }
 
 void MainWindow::ShowProjectSettings()

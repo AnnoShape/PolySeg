@@ -3,6 +3,7 @@ add_library(segcore STATIC
     src/history.cpp
     src/geometry.cpp
     src/rings.cpp
+    src/interpolate.cpp
     src/shared_edges.cpp
     src/normalized_format_serializer.cpp
     src/coco_serializer.cpp
