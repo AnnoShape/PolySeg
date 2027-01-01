@@ -123,6 +123,8 @@
     <addaction name="actionChangeSelectedClass"/>
     <addaction name="actionJoinPolygons"/>
     <addaction name="actionSplitPolygon"/>
+    <addaction name="separator"/>
+    <addaction name="actionInterpolate"/>
    </widget>
    <widget class="QMenu" name="menuTools">
     <property name="title">
@@ -288,6 +290,14 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+G</string>
+   </property>
+  </action>
+  <action name="actionInterpolate">
+   <property name="text">
+    <string>Interpolate Between Images...</string>
+   </property>
+   <property name="toolTip">
+    <string>Create polygons for the images of a sequence between annotated ones, for review</string>
    </property>
   </action>
   <action name="actionJoinPolygons">

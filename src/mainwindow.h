@@ -162,6 +162,9 @@ class MainWindow : public QMainWindow
   void ApproveCurrentAnnotations();
   void RejectCurrentAnnotations();
   void NextUnreviewedImage();
+  // Polygons for the images between annotated ones (labelinterpolation.h), as detections to
+  // review.
+  void InterpolateBetweenImages();
 
   // Settings
   void ShowProjectSettings();
