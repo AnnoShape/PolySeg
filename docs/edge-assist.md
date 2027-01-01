@@ -46,7 +46,8 @@ file only after you confirm with **Apply**.
 ## Value Wand
 
 Picks an object by a threshold on the values, without a model or plugin. Works on temperature files,
-numeric TIFF, FLIR JPEG and grey images; a colour image without data has no values to compare.
+numeric TIFF, 16-bit PNG, NumPy arrays, FLIR JPEG and grey images; a colour image without data has no
+values to compare.
 
 1. Choose a class and turn on **Edge Assist > Value Wand** (`W`).
 2. Click the object. The outline is that of the connected pixels on the same side of the threshold as
