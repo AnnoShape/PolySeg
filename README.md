@@ -59,6 +59,7 @@ annotation tool that can be scripted.
 - One-band uint16, int16 and float32 TIFF files, such as NDVI, surface temperature or 16-bit sensor
   data, with scale, offset, unit and NoData
 - 16-bit greyscale PNG files, for example from thermal and depth cameras, in the same way
+- [NumPy arrays](docs/numpy.md) (`.npy`) with the same settings
 - FLIR JPEG files, shown as the temperatures they contain
 - Isotherms and isolines, snapping to edges of the measured values, livewire tracing, fitting
   existing polygons to edges
@@ -118,9 +119,9 @@ The [manual](docs/README.md) covers every feature. Frequently used pages:
 - A label line holds one outline: holes are not stored, and an object in several parts becomes
   several polygons.
 - Images reviewed as "no objects" are used for training but are left out of a dataset export.
-- Measured values are read from text files (TXT, ASC) and one-band TIFF files. Temperatures embedded
-  in camera image files, such as radiometric JPEG, are not read; export the matrix with the camera
-  software first.
+- Measured values are read from text files (TXT, ASC), one-band TIFF files, 16-bit greyscale PNG files,
+  NumPy arrays and FLIR JPEG files. For radiometric files of other cameras, export the matrix with the
+  camera software first.
 - **Model Versions > Compare Models** is disabled: the comparison does not run detections yet.
 
 ## Contributing

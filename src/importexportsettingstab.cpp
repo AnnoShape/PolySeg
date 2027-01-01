@@ -132,9 +132,9 @@ QString ImportExportSettingsTab::SaveWarning() const
     warnings << "The raw data range is empty, so the default range is used.";
   const std::optional<double> scale = NumberIn(ui_->raw_scale_edit_, 1.0);
   if (!scale.has_value() || *scale == 0.0)
-    warnings << "The TIFF scale must be a number other than 0, so it is not changed.";
+    warnings << "The scale must be a number other than 0, so it is not changed.";
   if (!NumberIn(ui_->raw_offset_edit_, 0.0).has_value())
-    warnings << "The TIFF offset is not a number, so it is not changed.";
+    warnings << "The offset is not a number, so it is not changed.";
   if (!NumberIn(ui_->raw_nodata_edit_, 0.0).has_value())
     warnings << "The NoData value is not a number, so it is not changed.";
   if (NumberIn(ui_->raw_isoline_step_edit_, 0.0).value_or(-1.0) < 0.0)

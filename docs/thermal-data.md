@@ -1,8 +1,9 @@
 # Thermal Data
 
 A radiometric frame holds one temperature per pixel. This page is about frames in text files; for
-measurements in TIFF or 16-bit PNG files see [Numeric TIFF Images](numeric-tiff.md), for camera
-pictures [FLIR JPEG Files](#flir-jpeg-files). PolySeg uses a frame in two places: as the image you annotate,
+measurements in TIFF or 16-bit PNG files see [Numeric TIFF Images](numeric-tiff.md), in NumPy files
+[NumPy Arrays](numpy.md), for camera pictures
+[FLIR JPEG Files](#flir-jpeg-files). PolySeg uses a frame in two places: as the image you annotate,
 and as the temperature field behind Edge Assist and temperature statistics.
 
 ## Supported Temperature Files

@@ -15,6 +15,7 @@
 #include "datasetexportrequest.h"
 #include "edgeassist.h"
 #include "flirfixture.h"
+#include "npyfixture.h"
 #include "pngfixture.h"
 #include "skiponwindows.h"
 #include "tifffixture.h"
@@ -736,4 +737,100 @@ TEST_F(RawDataTest, UnreadablePng16IsReported)
   }
   EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("wide.png"), raw_).contains("40000 x 2"));
   EXPECT_FALSE(rawdata::ImageSize(ImagePath("wide.png"), raw_).isValid());
+}
+
+// NumPy arrays follow the extension lists like a data file; their content is not looked at.
+TEST_F(RawDataTest, ListsNpyFilesOnlyWhenAsked)
+{
+  Write("images/n.npy", npyfixture::Npy<float>({1, 2, 3, 4}, 2, 2));
+  Write("images/features.NPY", npyfixture::Header(npyfixture::Dict("<f4", "(0, 8, 8)")));
+  WriteImage("b.png");
+  Write("images/b.npy", npyfixture::Npy<quint8>({0, 1}, 2, 1));  // the mask of b.png
+
+  // A project that never changed the setting does not show the arrays it has in images/
+  config_.SetRawDataConfig(RawDataConfig::FromJson({}));
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"b.png"}));
+
+  raw_.extensions.append("npy");
+  config_.SetRawDataConfig(raw_);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_),
+            (QStringList{"b.png", "features.NPY", "n.npy"}));
+  EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("n.npy"), raw_).isEmpty());
+  EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("features.NPY"), raw_).contains("(0, 8, 8)"));
+
+  // As an image extension they are the same measurements
+  config_.SetRawDataConfig(RawDataConfig());
+  config_.SetImageExtensions({"npy"});
+  EXPECT_EQ(rawdata::ListImages(Project(), config_),
+            (QStringList{"b.npy", "features.NPY", "n.npy"}));
+  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("n.npy"), RawDataConfig()));
+}
+
+TEST_F(RawDataTest, NpyIsShownWithTheSettingsOfTheProject)
+{
+  const QString path = ImagePath("a.npy");
+  std::shared_ptr<const PixelValues> pixels;
+  Write("images/a.npy", npyfixture::Npy<double>({-300, -200, -100}, 3, 1));
+  QImage image = rawdata::LoadImage(path, raw_, &error_, &pixels);
+  ASSERT_EQ(image.size(), QSize(3, 1)) << error_.toStdString();
+  EXPECT_EQ(image.format(), QImage::Format_Grayscale8);
+  EXPECT_EQ(qGray(image.pixel(0, 0)), 0);
+  EXPECT_NEAR(qGray(image.pixel(1, 0)), 127, 1);
+  EXPECT_EQ(qGray(image.pixel(2, 0)), 255);
+  EXPECT_EQ(rawdata::ImageSize(path, raw_), QSize(3, 1));
+  ASSERT_NE(pixels, nullptr);
+  EXPECT_EQ(pixels->At(1, 0), -200.0f);
+  EXPECT_EQ(pixels->isoline_step, 20.0);
+
+  // Scale, offset, unit, isoline step and range; NoData is a stored value, compared exactly
+  Write("images/a.npy", npyfixture::Npy<qint32>({0, 200000000, 200000001}, 3, 1));
+  raw_.scale = 1e-7;
+  raw_.offset = 5.0;
+  raw_.unit = "mm";
+  raw_.nodata = 200000001.0;
+  raw_.isoline_step = 0.25;
+  raw_.auto_range = false;
+  raw_.range_min = 5.0;
+  raw_.range_max = 45.0;
+  image = rawdata::LoadImage(path, raw_, &error_, &pixels);
+  ASSERT_NE(pixels, nullptr) << error_.toStdString();
+  EXPECT_EQ(pixels->At(0, 0), 5.0f);
+  EXPECT_EQ(pixels->At(1, 0), 25.0f);
+  EXPECT_TRUE(std::isnan(pixels->At(2, 0)));
+  EXPECT_EQ(pixels->UnitSuffix(), " mm");
+  EXPECT_EQ(pixels->isoline_step, 0.25);
+  EXPECT_NEAR(qRed(image.pixel(1, 0)), 127, 1);
+  EXPECT_EQ(image.pixel(2, 0), rawdata::kNoDataColor);
+
+  // For plugins: made again after a setting changed
+  const auto rendered = [&]()
+  { return QImage(rawdata::PluginImagePath(Project(), path, raw_, &error_)); };
+  EXPECT_EQ(rendered(), image);
+  raw_.nodata.reset();
+  EXPECT_NE(rendered().pixel(2, 0), rawdata::kNoDataColor);
+  raw_.offset = 25.0;
+  EXPECT_EQ(qGray(rendered().pixel(1, 0)), 255);
+  EXPECT_EQ(QDir(Project() + "/images").entryList(QDir::Files), (QStringList{"a.npy"}));
+}
+
+TEST_F(RawDataTest, UnreadableNpyFilesAreReported)
+{
+  const QByteArray whole = npyfixture::Npy<float>({1, 2, 3, 4}, 2, 2);
+  Write("images/cut.npy", whole.left(whole.size() - 1));
+  Write("images/junk.npy", "not an array");
+  constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
+  Write("images/nan.npy", npyfixture::Npy<float>({kNan, kNan}, 2, 1));
+  std::shared_ptr<const PixelValues> pixels;
+  for (const char* name : {"cut.npy", "junk.npy", "missing.npy"})
+  {
+    error_.clear();
+    EXPECT_TRUE(rawdata::LoadImage(ImagePath(name), raw_, &error_, &pixels).isNull()) << name;
+    EXPECT_FALSE(error_.isEmpty()) << name;
+    EXPECT_EQ(rawdata::HeaderProblem(ImagePath(name), raw_), error_) << name;
+    EXPECT_FALSE(rawdata::ImageSize(ImagePath(name), raw_).isValid()) << name;
+    EXPECT_TRUE(rawdata::PluginImagePath(Project(), ImagePath(name), raw_, &error_).isEmpty());
+  }
+  EXPECT_TRUE(rawdata::LoadImage(ImagePath("nan.npy"), raw_, &error_, &pixels).isNull());
+  EXPECT_TRUE(error_.contains("NoData")) << error_.toStdString();
+  EXPECT_EQ(pixels, nullptr);
 }

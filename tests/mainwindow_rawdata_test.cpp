@@ -16,11 +16,13 @@
 #include <QTest>
 #include <QTimer>
 
+#include <limits>
 #include <memory>
 #include <vector>
 
 #include "imagelistmodel.h"
 #include "mainwindow.h"
+#include "npyfixture.h"
 #include "pngfixture.h"
 #include "polygoncanvas.h"
 #include "projectconfig.h"
@@ -156,6 +158,33 @@ class MainWindowPng16Test : public MainWindowRawDataTest
     values.back() = 6000;
     Write("images/a.png", pngfixture::Grey16(values, 40, 30));
     Write("labels/a.txt", "0 0.1 0.1 0.9 0.1 0.9 0.9\n");
+  }
+};
+
+// NumPy arrays in a project whose raw data extensions have npy.
+class MainWindowNpyTest : public MainWindowRawDataTest
+{
+ protected:
+  static QByteArray NpyBytes()
+  {
+    std::vector<float> values(1200, 1.5f);
+    values[0] = std::numeric_limits<float>::quiet_NaN();
+    values[1199] = 2.5f;
+    return npyfixture::Npy(values, 40, 30);
+  }
+
+  void WriteImages() override
+  {
+    Write("images/a.npy", NpyBytes());
+    Write("images/object.npy", npyfixture::Header(npyfixture::Dict("|O", "(2, 2)")));
+  }
+
+  void Configure(ProjectConfig* config) override
+  {
+    RawDataConfig raw;
+    raw.extensions = QStringList{"npy"};
+    raw.unit = "mm";
+    config->SetRawDataConfig(raw);
   }
 };
 
@@ -379,4 +408,36 @@ TEST_F(MainWindowPng16Test, SettingSwitchesBetweenPictureAndValues)
       EXPECT_EQ(assist.ImagePixelValues()->At(39, 29), 6000.0f);
   }
   EXPECT_TRUE(boxes_.isEmpty()) << boxes_.join("|").toStdString();
+}
+
+// Shown with its numbers, labelled under its stem, refused with the reason, imported unchanged
+// although the project crops pictures.
+TEST_F(MainWindowNpyTest, ShownLabelledAndImported)
+{
+  EXPECT_EQ(window_->ImageList(), (QStringList{"a.npy", "object.npy"}));
+  EXPECT_EQ(Shown(), "a.npy");
+  EXPECT_TRUE(boxes_.isEmpty()) << boxes_.join("|").toStdString();
+  const QImage shown = canvas_->GetPixmap().toImage();
+  ASSERT_EQ(shown.size(), QSize(40, 30));
+  EXPECT_EQ(shown.pixel(0, 0), rawdata::kNoDataColor);
+  const PixelValues* pixels = canvas_->GetEdgeAssist().ImagePixelValues();
+  ASSERT_NE(pixels, nullptr);
+  EXPECT_EQ(pixels->At(39, 29), 2.5f);
+  EXPECT_EQ(pixels->unit, "mm");
+  EXPECT_EQ(canvas_->GetEdgeAssist().FieldSourceDescription(), "pixel values: a.npy");
+
+  auto* model = window_->findChild<ImageListModel*>();
+  ASSERT_NE(model, nullptr);
+  EXPECT_EQ(model->StateAt(1), ImageState::kUnreadable);
+
+  window_->Save();
+  EXPECT_TRUE(QFile::exists(dir_ + "/labels/a.txt"));
+
+  Write("../new.npy", NpyBytes());
+  for (int run = 0; run < 2; ++run)  // the second time it is recognised as already added
+    window_->AddImageFiles({root_.path() + "/new.npy"});
+  QFile added(dir_ + "/images/new.npy");
+  ASSERT_TRUE(added.open(QIODevice::ReadOnly));
+  EXPECT_EQ(added.readAll(), NpyBytes());
+  EXPECT_EQ(window_->ImageList(), (QStringList{"a.npy", "new.npy", "object.npy"}));
 }

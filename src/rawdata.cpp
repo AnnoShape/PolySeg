@@ -20,6 +20,7 @@
 #include "imageextensions.h"
 #include "importedimagename.h"
 #include "metadataimporter.h"
+#include "npyfile.h"
 #include "numericpng.h"
 #include "numerictiff.h"
 #include "thermalpalette.h"
@@ -55,7 +56,7 @@ QString RenderKey(const QString& path, const RawDataConfig& config)
                           .arg(info.lastModified().toMSecsSinceEpoch())
                           .arg(range);
   if (!numerictiff::HasTiffSuffix(path) && !numericpng::HasPngSuffix(path) &&
-      !flirimage::HasJpegSuffix(path))
+      !npyfile::HasNpySuffix(path) && !flirimage::HasJpegSuffix(path))
     return key;
   const auto exact = [](double value) { return QString::number(value, 'g', 17); };
   return QString("%1|%2..%3|%4|%5|%6")
@@ -217,6 +218,30 @@ QImage LoadNumericFile(const QString& path, numerictiff::Header header, const Ra
   return Render(std::move(pixels), config, error, values);
 }
 
+QImage LoadNpy(const QString& path, const RawDataConfig& config, QString* error,
+               std::shared_ptr<const PixelValues>* values)
+{
+  const npyfile::Header header = npyfile::ReadHeader(path);
+  if (!header.problem.isEmpty())
+  {
+    *error = header.problem;
+    return {};
+  }
+  auto pixels = std::make_shared<PixelValues>();
+  pixels->values = npyfile::ReadValues(path, header, config.nodata, error);
+  if (pixels->values.empty())
+    return {};
+  pixels->width = header.size.width();
+  pixels->height = header.size.height();
+  pixels->unit = config.unit;
+  // NoData was compared with the stored numbers. As float32 an int32 or float64 number next to it
+  // could be equal to it.
+  RawDataConfig scale_only = config;
+  scale_only.nodata.reset();
+  ApplyScale(scale_only, numerictiff::Header(), &pixels->values);
+  return Render(std::move(pixels), config, error, values);
+}
+
 QImage LoadFlirImage(const flirimage::Frame& frame, const RawDataConfig& config, QString* error,
                      std::shared_ptr<const PixelValues>* values)
 {
@@ -246,6 +271,8 @@ bool IsRawFile(const QString& path, const RawDataConfig& config)
     return FlirFrame(path, config).has_value();
   if (DecidedByContent(path, config))
     return PngHeader(path, config).kind != numerictiff::Kind::kOther;
+  if (npyfile::HasNpySuffix(path))
+    return true;
   return imageextensions::Matches(path, config.extensions);
 }
 
@@ -284,6 +311,8 @@ QString HeaderProblem(const QString& path, const RawDataConfig& config)
     return numerictiff::ReadHeader(path).problem;
   if (DecidedByContent(path, config))
     return PngHeader(path, config).problem;
+  if (npyfile::HasNpySuffix(path))
+    return npyfile::ReadHeader(path).problem;
   if (flirimage::HasJpegSuffix(path) || !IsRawFile(path, config))
     return {};
   QFile file(path);
@@ -306,6 +335,8 @@ QImage LoadImage(const QString& path, const RawDataConfig& config, QString* erro
 {
   if (values != nullptr)
     values->reset();
+  if (npyfile::HasNpySuffix(path))
+    return LoadNpy(path, config, error, values);
   const bool tiff = numerictiff::HasTiffSuffix(path);
   const numerictiff::Header header = tiff ? numerictiff::ReadHeader(path) : PngHeader(path, config);
   if (header.kind == numerictiff::Kind::kUnsupported)
@@ -349,6 +380,11 @@ QSize ImageSize(const QString& path, const RawDataConfig& config)
   const numerictiff::Header png = PngHeader(path, config);
   if (png.kind != numerictiff::Kind::kOther)
     return png.size;  // invalid when the file is refused
+  if (npyfile::HasNpySuffix(path))
+  {
+    const npyfile::Header header = npyfile::ReadHeader(path);
+    return header.problem.isEmpty() ? header.size : QSize();
+  }
   if (const auto frame = FlirFrame(path, config))
     return frame->size;
   if (!IsRawFile(path, config))

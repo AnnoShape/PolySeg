@@ -9,8 +9,8 @@ The temperature source is described in [Thermal
 Data](thermal-data.md#how-temperature-data-reaches-a-project). If the project crops imported images,
 the crop offset is applied to the matrix.
 
-[Numeric TIFF](numeric-tiff.md) images use the same tools on the values of the file, never on grey
-levels mapped to temperatures. Their isolines have their own step, a [project
+[Numeric TIFF](numeric-tiff.md) images and [NumPy arrays](numpy.md) use the same tools on the values of
+the file, never on grey levels mapped to temperatures. Their isolines have their own step, a [project
 setting](settings.md#raw-data-files), the status bar always shows the pixel value under the cursor,
 and the statistics are in the unit of the project.
 

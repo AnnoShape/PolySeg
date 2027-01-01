@@ -231,7 +231,7 @@
           <item>
            <widget class="QLabel" name="raw_title_label_">
             <property name="text">
-             <string>&lt;b&gt;Raw Data Files (thermal TXT, numeric TIFF, 16-bit PNG, FLIR JPEG)&lt;/b&gt;</string>
+             <string>&lt;b&gt;Raw Data Files (thermal TXT, numeric TIFF, 16-bit PNG, NumPy, FLIR JPEG)&lt;/b&gt;</string>
             </property>
             <property name="margin">
              <number>10</number>
@@ -244,7 +244,7 @@
              <string>none</string>
             </property>
             <property name="toolTip">
-             <string>Extensions of data files in the project's images folder that are listed as images and rendered when shown, separated by commas. A data file with the name of an image is its temperature source and is not listed. Add tif, tiff to list numeric TIFF files. An empty field turns this off.</string>
+             <string>Extensions of data files in the project's images folder that are listed as images and rendered when shown, separated by commas. A data file with the name of an image is its temperature source and is not listed. Add tif, tiff to list numeric TIFF files and npy to list NumPy arrays. An empty field turns this off.</string>
             </property>
            </widget>
           </item>
@@ -333,7 +333,7 @@
           <item>
            <widget class="QLabel" name="raw_tiff_title_label_">
             <property name="text">
-             <string>Numeric TIFF files (one band, uint16, int16 or float32) and 16-bit PNG files:</string>
+             <string>Numeric TIFF files (one band, uint16, int16 or float32), 16-bit PNG files and NumPy arrays (.npy):</string>
             </property>
            </widget>
           </item>
@@ -403,7 +403,7 @@
                <string>from the file</string>
               </property>
               <property name="toolTip">
-               <string>Stored value (before scale and offset) of pixels without data. They are drawn red and left out of the range, the statistics and the edges. An empty field uses the NoData tag of each file; NaN and infinity are always NoData.</string>
+               <string>Stored value (before scale and offset) of pixels without data. They are drawn red and left out of the range, the statistics and the edges. An empty field uses the NoData tag of each TIFF file; NaN and infinity are always NoData.</string>
               </property>
              </widget>
             </item>

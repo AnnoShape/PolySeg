@@ -98,6 +98,8 @@ ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_proj
     RawDataConfig raw = config.GetRawDataConfig();
     raw.flir_jpeg = true;
     raw.png16 = true;
+    if (!raw.extensions.contains("npy"))
+      raw.extensions.append("npy");
     config.SetRawDataConfig(raw);
   }
   config.GetSplitConfig().hash_salt = QUuid::createUuid().toString(QUuid::WithoutBraces);

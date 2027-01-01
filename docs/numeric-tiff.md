@@ -51,7 +51,8 @@ image list, the image size and the labels stay the same.
 
 ## Settings
 
-These settings are stored in the project and apply to all its numeric TIFF and 16-bit PNG files:
+These settings are stored in the project and apply to all its numeric TIFF files, 16-bit PNG files and
+[NumPy arrays](numpy.md):
 
 | Setting | Default | Description |
 |---------|---------|-------------|

@@ -6,9 +6,9 @@
 #include <cstddef>
 #include <vector>
 
-// The numbers behind an image rendered from a numeric TIFF, a 16-bit PNG or a FLIR JPEG
-// (rawdata.h). Edge assist, statistics and the cursor readout use them instead of the 8-bit image
-// on the screen.
+// The numbers behind an image rendered from a numeric TIFF, a 16-bit PNG, a NumPy array or a FLIR
+// JPEG (rawdata.h). Edge assist, statistics and the cursor readout use them instead of the 8-bit
+// image on the screen.
 struct PixelValues
 {
   int width = 0;
