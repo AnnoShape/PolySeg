@@ -331,6 +331,10 @@ class PolygonCanvas : public QLabel
   // Appends the livewire path from pts.back() to `to` (without its first point, which is
   // pts.back(); `to` itself only if include_end).
   void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPointF& to, bool include_end);
+  // Ctrl+click in livewire mode leads the outline of the selected polygon through the clicked
+  // point along the image edges, between the vertices of segcore::FindDetourEnds(). False, and
+  // nothing is changed, without an edge field.
+  bool InsertLiveWirePoint(const segcore::Segment& seg, const QPointF& pos);
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   // Sets snap_preview_ and livewire_target_ for the cursor and modifiers
   void UpdatePreviewTargets(Qt::KeyboardModifiers modifiers);
@@ -481,6 +485,8 @@ class PolygonCanvas : public QLabel
   QVector<QPointF> livewire_preview_;
   QVector<QPointF> livewire_closing_preview_;
   std::optional<QPointF> livewire_target_;  // where the previewed path ends (placed point)
+  bool livewire_detour_ = false;            // the target is a point for InsertLiveWirePoint()
+  bool livewire_preview_detour_ = false;    // the same for the paths shown now
   QTimer livewire_timer_;                  // throttles the livewire preview
   bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
   std::optional<QPointF> snap_preview_;

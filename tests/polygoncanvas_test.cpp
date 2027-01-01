@@ -3067,6 +3067,89 @@ TEST_F(PolygonCanvasLiveWireThrottleTest, PreviewIsPaintedAsGreenDashes)
   EXPECT_GT(CountPixels(Render(canvas_), qRgb(0, 255, 0)), 0);
 }
 
+class PolygonCanvasLiveWireInsertTest : public PolygonCanvasGradientSnapTest
+{
+ protected:
+  void SetUp() override
+  {
+    PolygonCanvasGradientSnapTest::SetUp();
+    canvas_->SetAnnotationSet(&set_);
+    canvas_->SetLiveWireEnabled(true);
+    // The right side lies on the step edge of the image
+    id_ = set_.AddSegment(0, {{8, 2}, {20, 2}, {20, 18}, {8, 18}});
+    set_.SelectSegment(id_);
+  }
+  void TearDown() override
+  {
+    canvas_->SetAnnotationSet(nullptr);
+    PolygonCanvasGradientSnapTest::TearDown();
+  }
+  void Move(const QPoint& pos, Qt::KeyboardModifiers modifiers)
+  {
+    QMouseEvent ev(QEvent::MouseMove, QPointF(pos), canvas_->mapToGlobal(QPointF(pos)),
+                   Qt::NoButton, Qt::NoButton, modifiers);
+    QApplication::sendEvent(canvas_, &ev);
+  }
+  std::vector<segcore::Point2D> Points() const { return set_.GetSegment(id_)->points; }
+
+  segcore::AnnotationSet set_;
+  segcore::SegmentId id_ = segcore::kInvalidSegmentId;
+};
+
+TEST_F(PolygonCanvasLiveWireInsertTest, CtrlClickLeadsTheOutlineAlongTheEdges)
+{
+  const std::vector<segcore::Point2D> before = Points();
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(26, 10));
+  const std::vector<segcore::Point2D> after = Points();
+  // More than the clicked point: the way there and back follows the step
+  ASSERT_GT(after.size(), before.size() + 1);
+  EXPECT_EQ(std::count(after.begin(), after.end(), segcore::Point2D{26, 10}), 1);
+  for (const segcore::Point2D& p : before)
+    EXPECT_EQ(std::count(after.begin(), after.end(), p), 1);
+  EXPECT_EQ(after.front(), before.front());
+  EXPECT_EQ(after.back(), before.back());
+
+  set_.Undo();
+  EXPECT_EQ(Points(), before);
+}
+
+TEST_F(PolygonCanvasLiveWireInsertTest, EdgeBackToTheFirstVertex)
+{
+  set_.ReplacePoints({{id_, {{20, 18}, {8, 18}, {8, 2}, {20, 2}}}});
+  const std::vector<segcore::Point2D> before = Points();
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(26, 10));
+  const std::vector<segcore::Point2D> after = Points();
+  ASSERT_GT(after.size(), before.size() + 1);
+  EXPECT_TRUE(std::equal(before.begin(), before.end(), after.begin()));
+}
+
+TEST_F(PolygonCanvasLiveWireInsertTest, WithoutLiveWireOnePointIsInserted)
+{
+  canvas_->SetLiveWireEnabled(false);
+  QTest::mouseClick(canvas_, Qt::LeftButton, Qt::ControlModifier, QPoint(26, 10));
+  EXPECT_EQ(Points(),
+            (std::vector<segcore::Point2D>{{8, 2}, {20, 2}, {26, 10}, {20, 18}, {8, 18}}));
+}
+
+TEST_F(PolygonCanvasLiveWireInsertTest, CtrlShowsBothPathsBeforeTheClick)
+{
+  Move(QPoint(26, 10), Qt::ControlModifier);
+  canvas_->FlushLiveWirePreviewForTest();
+  ASSERT_FALSE(canvas_->LiveWirePreview().isEmpty());
+  ASSERT_FALSE(canvas_->LiveWireClosingPreview().isEmpty());
+  EXPECT_EQ(canvas_->LiveWirePreview().front(), QPointF(20, 2));
+  EXPECT_EQ(canvas_->LiveWirePreview().back(), QPointF(26, 10));
+  EXPECT_EQ(canvas_->LiveWireClosingPreview().back(), QPointF(20, 18));
+
+  // On a vertex Ctrl+click deletes: nothing to trace
+  Move(QPoint(20, 2), Qt::ControlModifier);
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+
+  Move(QPoint(26, 10), Qt::NoModifier);
+  canvas_->FlushLiveWirePreviewForTest();
+  EXPECT_TRUE(canvas_->LiveWirePreview().isEmpty());
+}
+
 class PolygonMoveTest : public testing::Test
 {
  protected:

@@ -23,6 +23,18 @@ PointHit HitTestPoint(const std::vector<Segment>& segments, Point2D pos, double 
 // on top). kInvalidSegmentId if none.
 SegmentId HitTestSegment(const std::vector<Segment>& segments, Point2D pos);
 int InsertionIndex(const Segment& seg, Point2D pos);
+
+// Vertices between which a closed outline is led through `pos` instead, when the new line is traced
+// and not straight; `insertion_index` is InsertionIndex(pos). These are the ends of the nearest
+// edge, moved apart along the outline by up to the distance of `pos` from it, at most a quarter of
+// the perimeter to each side: between neighbours a few pixels apart a distant point would give a
+// spike. Always the ends of the edge in an outline with bridges (rings.h).
+struct DetourEnds
+{
+  int from = 0;
+  int to = 0;  // after `from` in the direction of the outline, past the end back at 0
+};
+DetourEnds FindDetourEnds(const std::vector<Point2D>& outline, int insertion_index, Point2D pos);
 bool PointInPolygon(const std::vector<Point2D>& pts, Point2D pos);
 
 // Axis-aligned bounding box in image coordinates (see Point2D): top-left corner

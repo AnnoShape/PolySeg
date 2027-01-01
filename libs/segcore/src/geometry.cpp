@@ -96,6 +96,57 @@ int InsertionIndex(const Segment& seg, Point2D pos)
   return best_index;
 }
 
+DetourEnds FindDetourEnds(const std::vector<Point2D>& outline, int insertion_index, Point2D pos)
+{
+  const int n = static_cast<int>(outline.size());
+  if (n < 2)
+  {
+    return {};
+  }
+  const auto at = [&](int i) { return outline[static_cast<size_t>(i)]; };
+  DetourEnds ends{(insertion_index - 1 + n) % n, insertion_index % n};
+  if (RingIndices(outline).size() > 1)
+  {
+    return ends;
+  }
+  double perimeter = 0.0;
+  for (int i = 0; i < n; ++i)
+  {
+    perimeter += Distance(at(i), at((i + 1) % n));
+  }
+  const Point2D a = at(ends.from);
+  const Point2D b = at(ends.to);
+  const double distance = DistanceFromPointToSegment(pos, a, b);
+  const double reach = std::min(distance, perimeter / 4.0);
+  // Along the outline from the point of the edge nearest to pos
+  const auto along = [&](Point2D end)
+  {
+    const double to_end = Distance(pos, end);
+    return std::sqrt(std::max(0.0, to_end * to_end - distance * distance));
+  };
+  double walked = along(a);
+  for (int next = (ends.from - 1 + n) % n; next != ends.to; next = (next - 1 + n) % n)
+  {
+    walked += Distance(at(ends.from), at(next));
+    if (walked > reach)
+    {
+      break;
+    }
+    ends.from = next;
+  }
+  walked = along(b);
+  for (int next = (ends.to + 1) % n; next != ends.from; next = (next + 1) % n)
+  {
+    walked += Distance(at(ends.to), at(next));
+    if (walked > reach)
+    {
+      break;
+    }
+    ends.to = next;
+  }
+  return ends;
+}
+
 bool PointInPolygon(const std::vector<Point2D>& pts, Point2D pos)
 {
   int n = static_cast<int>(pts.size());

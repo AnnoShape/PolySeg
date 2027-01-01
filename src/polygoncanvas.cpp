@@ -765,8 +765,11 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
       const segcore::Segment* seg = annotation_set_->GetSegment(sel_id);
       if (seg != nullptr && seg->points.size() >= 2)
       {
-        int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPointF(pos));
-        annotation_set_->InsertPoint(sel_id, idx, qt_adapter::FromQPointF(pos));
+        if (!InsertLiveWirePoint(*seg, pos))
+        {
+          const int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPointF(pos));
+          annotation_set_->InsertPoint(sel_id, idx, qt_adapter::FromQPointF(pos));
+        }
         emit PolygonsChanged();
         repaint();
       }
@@ -829,9 +832,9 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     // The previews depend on Shift/Ctrl/Alt; refresh them without waiting for a mouse move
     Qt::KeyboardModifiers modifiers = ev->modifiers();
     modifiers.setFlag(*modifier, true);
-    UpdateEdgeAssistPreview(modifiers);
     // Outside the canvas cursor_pos_ is where the mouse left it: no rings there
     UpdateVertexHighlights(underMouse() ? modifiers : Qt::NoModifier);
+    UpdateEdgeAssistPreview(modifiers);
     update();
     return;
   }
@@ -935,8 +938,8 @@ void PolygonCanvas::keyReleaseEvent(QKeyEvent* ev)
     // Modifier state reported with the event may still include the released key
     Qt::KeyboardModifiers modifiers = ev->modifiers();
     modifiers.setFlag(*modifier, false);
-    UpdateEdgeAssistPreview(modifiers);
     UpdateVertexHighlights(underMouse() ? modifiers : Qt::NoModifier);
+    UpdateEdgeAssistPreview(modifiers);
     update();
   }
   QLabel::keyReleaseEvent(ev);
@@ -1824,8 +1827,11 @@ void PolygonCanvas::UpdateCtrlHighlight()
     int n = static_cast<int>(seg->points.size());
     int idx = segcore::InsertionIndex(*seg, qt_adapter::FromQPointF(cursor_pos_));
     ctrl_insert_segment_id_ = sel_id;
-    ctrl_insert_point_a_ = (idx - 1 + n) % n;
-    ctrl_insert_point_b_ = idx % n;
+    segcore::DetourEnds ends{(idx - 1 + n) % n, idx % n};
+    if (livewire_enabled_ && edge_assist_.Field().IsValid())
+      ends = segcore::FindDetourEnds(seg->points, idx, qt_adapter::FromQPointF(cursor_pos_));
+    ctrl_insert_point_a_ = ends.from;
+    ctrl_insert_point_b_ = ends.to;
   }
 }
 
@@ -2585,6 +2591,29 @@ void PolygonCanvas::AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const
     pts.push_back(qt_adapter::FromQPointF(to));
 }
 
+bool PolygonCanvas::InsertLiveWirePoint(const segcore::Segment& seg, const QPointF& pos)
+{
+  if (!livewire_enabled_ || !edge_assist_.HasImage() || seg.points.size() < 3)
+    return false;
+  const segcore::Point2D point = qt_adapter::FromQPointF(pos);
+  const segcore::DetourEnds ends =
+      segcore::FindDetourEnds(seg.points, segcore::InsertionIndex(seg, point), point);
+  const auto from = seg.points.begin() + ends.from;
+  const auto to = seg.points.begin() + ends.to;
+  // The stretch may contain the end of the list: then the kept vertices are in one piece
+  std::vector<segcore::Point2D> points(ends.from < ends.to ? seg.points.begin() : to, from + 1);
+  AppendLiveWirePath(points, pos, true);
+  AppendLiveWirePath(points, qt_adapter::ToQPointF(*to), false);
+  if (!edge_assist_.Field().IsValid())
+    return false;
+  if (ends.from < ends.to)
+    points.insert(points.end(), to, seg.points.end());
+  const segcore::SegmentId id = seg.id;
+  ClearLiveWirePreview();
+  annotation_set_->ReplacePoints({{id, std::move(points)}});
+  return true;
+}
+
 bool PolygonCanvas::CommitInProgress()
 {
   if (annotation_set_ == nullptr) return false;
@@ -2616,6 +2645,7 @@ void PolygonCanvas::UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers)
 void PolygonCanvas::UpdatePreviewTargets(Qt::KeyboardModifiers modifiers)
 {
   livewire_target_.reset();
+  livewire_detour_ = false;
   snap_preview_.reset();
   trace_preview_.clear();
   if (annotation_set_ != nullptr && drawing_class_id_ >= 0 && modifiers.testFlag(Qt::AltModifier) &&
@@ -2626,7 +2656,13 @@ void PolygonCanvas::UpdatePreviewTargets(Qt::KeyboardModifiers modifiers)
   }
   if (annotation_set_ == nullptr || !edge_assist_.HasImage()) return;
   if (drag_segment_id_ != segcore::kInvalidSegmentId) return;
-  if (modifiers.testFlag(Qt::ControlModifier)) return;
+  if (modifiers.testFlag(Qt::ControlModifier))
+  {
+    livewire_detour_ = livewire_enabled_ && ctrl_insert_segment_id_ != segcore::kInvalidSegmentId;
+    if (livewire_detour_)
+      livewire_target_ = ApplySnap(cursor_pos_);
+    return;
+  }
 
   const bool snap = GradientSnapActive(modifiers);
   if (drawing_class_id_ < 0 || (!snap && !livewire_enabled_ && !snap_to_polygons_))
@@ -2653,6 +2689,8 @@ void PolygonCanvas::ScheduleLiveWirePreview()
   if (livewire_timer_.isActive())
   {
     livewire_preview_pending_ = true;
+    if (livewire_detour_ && livewire_preview_detour_)
+      return;
     // Until then keep the old path only if it still starts at the last vertex (not after undo)
     const segcore::Segment* ip =
         annotation_set_ == nullptr ? nullptr : annotation_set_->GetInProgress();
@@ -2672,6 +2710,24 @@ void PolygonCanvas::RecomputeLiveWirePreview()
 {
   livewire_preview_.clear();
   livewire_closing_preview_.clear();
+  livewire_preview_detour_ = livewire_detour_;
+  if (livewire_detour_)
+  {
+    const segcore::Segment* seg =
+        annotation_set_ == nullptr
+            ? nullptr
+            : annotation_set_->GetSegment(annotation_set_->GetSelectedSegmentId());
+    if (!livewire_target_.has_value() || seg == nullptr || seg->points.size() < 3)
+      return;
+    const segcore::Point2D point = qt_adapter::FromQPointF(*livewire_target_);
+    const segcore::DetourEnds ends =
+        segcore::FindDetourEnds(seg->points, segcore::InsertionIndex(*seg, point), point);
+    const auto at = [seg](int i)
+    { return qt_adapter::ToQPointF(seg->points[static_cast<size_t>(i)]); };
+    livewire_preview_ = edge_assist_.LiveWire(at(ends.from), *livewire_target_);
+    livewire_closing_preview_ = edge_assist_.LiveWire(*livewire_target_, at(ends.to));
+    return;
+  }
   const segcore::Segment* ip =
       annotation_set_ == nullptr ? nullptr : annotation_set_->GetInProgress();
   if (!livewire_target_.has_value() || ip == nullptr || ip->points.empty())
@@ -2735,13 +2791,33 @@ void PolygonCanvas::DrawIsotherms(QPainter& painter)
   painter.restore();
 }
 
+namespace
+{
+
+// Green dashes on a dark band, which stand out from dark, light and coloured images.
+void DrawPreviewLine(QPainter& painter, const QPolygonF& line)
+{
+  painter.setPen(QPen(QColor(0, 0, 0, 190), 5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  painter.drawPolyline(line);
+  QPen dashes(QColor(0, 255, 0), 3, Qt::CustomDashLine, Qt::FlatCap, Qt::RoundJoin);
+  dashes.setDashPattern({3.0, 1.0});
+  painter.setPen(dashes);
+  painter.drawPolyline(line);
+}
+
+}  // namespace
+
 void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
 {
   painter.save();
-  painter.setPen(QPen(QColor(0, 255, 0), 1, Qt::DashLine));
   for (const QVector<QPointF>* path : {&livewire_preview_, &livewire_closing_preview_})
-    for (qsizetype i = 1; i < path->size(); ++i)
-      painter.drawLine(ToView((*path)[i - 1]), ToView((*path)[i]));
+  {
+    QPolygonF line;
+    for (const QPointF& p : *path)
+      line << ToView(p);
+    if (line.size() > 1)
+      DrawPreviewLine(painter, line);
+  }
   if (!trace_preview_.empty() && annotation_set_ != nullptr)
   {
     const segcore::Segment* ip = annotation_set_->GetInProgress();
@@ -2750,8 +2826,7 @@ void PolygonCanvas::DrawEdgeAssistPreview(QPainter& painter)
       line << ToView(qt_adapter::ToQPointF(ip->points.back()));
     for (const segcore::Point2D& p : trace_preview_)
       line << ToView(qt_adapter::ToQPointF(p));
-    painter.setPen(QPen(QColor(0, 255, 0), 2, Qt::DashLine));
-    painter.drawPolyline(line);
+    DrawPreviewLine(painter, line);
   }
   painter.restore();
   if (snap_preview_.has_value())

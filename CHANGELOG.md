@@ -31,6 +31,9 @@ The section of a version is also the text of its release page.
 - Thermal TXT files with one line per image column (`320 240`, then 320 lines of 240 values) are read.
   They were refused before.
 - Images panel: round icons with a sign per state replace the coloured squares, also in the state filter.
+- With Livewire on, `Ctrl+Click` leads the outline of the selected polygon through the clicked point
+  along the image edges, and shows the line while `Ctrl` is held.
+- The livewire line is thicker and has a dark band, so that it stands out from the image.
 
 ## 1.0.0
 

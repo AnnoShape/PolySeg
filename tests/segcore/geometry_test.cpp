@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <segcore/geometry.h>
 
+#include <cmath>
+
 using namespace segcore;
 
 static Segment MakeSquare(SegmentId id)
@@ -78,6 +80,53 @@ TEST(InsertionIndexTest, ReturnsValidIndex)
   int idx = InsertionIndex(s, {50, 0});
   EXPECT_GE(idx, 0);
   EXPECT_LE(idx, static_cast<int>(s.points.size()));
+}
+
+TEST(FindDetourEndsTest, CoarseOutlineKeepsTheEdge)
+{
+  const std::vector<Point2D> square{{0, 0}, {100, 0}, {100, 100}, {0, 100}};
+  const DetourEnds top = FindDetourEnds(square, 1, {50, -10});
+  EXPECT_EQ(top.from, 0);
+  EXPECT_EQ(top.to, 1);
+  // The edge from the last vertex back to the first
+  const DetourEnds left = FindDetourEnds(square, 4, {-10, 50});
+  EXPECT_EQ(left.from, 3);
+  EXPECT_EQ(left.to, 0);
+}
+
+TEST(FindDetourEndsTest, DenseOutlineIsOpenedByTheDistanceOfThePoint)
+{
+  std::vector<Point2D> outline;
+  for (int x = 0; x <= 100; x += 2)
+  {
+    outline.push_back({static_cast<double>(x), 0});
+  }
+  outline.push_back({100, 100});
+  outline.push_back({0, 100});
+  const DetourEnds ends = FindDetourEnds(outline, 26, {51, -10});
+  EXPECT_EQ(outline[static_cast<size_t>(ends.from)].x, 42);
+  EXPECT_EQ(outline[static_cast<size_t>(ends.to)].x, 60);
+}
+
+TEST(FindDetourEndsTest, FarPointNeverTakesTheWholeOutline)
+{
+  std::vector<Point2D> outline;
+  for (int i = 0; i < 40; ++i)
+  {
+    const double angle = i * 3.14159265358979 / 20.0;
+    outline.push_back({10 * std::cos(angle), 10 * std::sin(angle)});
+  }
+  const DetourEnds ends = FindDetourEnds(outline, 1, {500, 40});
+  const int replaced = (ends.to - ends.from + 40) % 40;
+  EXPECT_GT(replaced, 10);
+  EXPECT_LE(replaced, 21);
+}
+
+TEST(FindDetourEndsTest, DegenerateOutlines)
+{
+  EXPECT_EQ(FindDetourEnds({}, 0, {1, 1}).to, 0);
+  const DetourEnds same = FindDetourEnds({{5, 5}, {5, 5}, {5, 5}}, 1, {9, 9});
+  EXPECT_NE(same.from, same.to);
 }
 
 TEST(InsertionIndexTest, TopEdgeInsertsAt1)

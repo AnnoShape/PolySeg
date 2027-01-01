@@ -16,7 +16,7 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Enter` / right click | Finish polygon |
 | | `Esc` | Cancel drawing / deselect |
 | | `Del` | Delete selected polygon |
-| | `Ctrl+Click` | Insert or delete vertex |
+| | `Ctrl+Click` | Insert or delete vertex; with Livewire on, the outline is traced through the new one |
 | | `Ctrl+Shift+Click` | Move the nearest vertex here |
 | | `Alt+Click` / `Alt+Shift+Click` | While drawing: follow the outline of a neighbour to here, the shorter / longer way |
 | | `Alt+Drag` | Move a whole polygon |
