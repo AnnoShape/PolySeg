@@ -42,6 +42,8 @@ The section of a version is also the text of its release page.
 - Edit > Simplify Polygon and Simplify All Polygons: fewer points, with a slider and a preview.
   Livewire adds fewer points: the default tolerance is 1 pixel (was 0.5). Projects with a stored
   value keep it.
+- View > Colours: data files (thermal frames, numeric TIFF, 16-bit PNG, NumPy, FLIR JPEG) can be shown
+  in Rainbow, Iron, Body or your own palettes instead of grey. Only the screen changes.
 
 ## 1.0.0
 
