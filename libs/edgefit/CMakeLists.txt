@@ -5,6 +5,7 @@ add_library(edgefit STATIC
     src/livewire.cpp
     src/temperature_file.cpp
     src/temperature_stats.cpp
+    src/value_region.cpp
 )
 
 target_include_directories(edgefit PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
