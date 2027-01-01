@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 
 #include "logger.h"
 
@@ -41,6 +42,19 @@ edgefit::TemperatureMatrix ReadTextHeaderFile(const QString& filepath,
                         .arg(QString::fromStdString(parse_error));
   }
   return matrix;
+}
+
+// See HoldsColumns.
+bool HasColumnLines(const QString& filepath)
+{
+  QFile file(filepath);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+  {
+    return false;
+  }
+  QTextStream stream(&file);
+  const QString header = stream.readLine();
+  return HoldsColumns(header, stream.readLine());
 }
 
 // The first line of `filepath` as QTextStream reads it (a byte order mark is skipped).
@@ -81,6 +95,15 @@ bool HasTextHeader(const QString& first_line)
                                      "xllcenter", "yllcenter", "cellsize",  "nodata_value"};
   const QStringList parts = MetadataImporter::SplitValues(line);
   return !parts.isEmpty() && kEsriKeys.contains(parts.first().toLower());
+}
+
+bool HoldsColumns(const QString& header, const QString& first_data_line)
+{
+  const QStringList size = MetadataImporter::SplitValues(header.trimmed());
+  if (size.size() != 2)
+    return false;
+  const qsizetype values = MetadataImporter::SplitValues(first_data_line.trimmed()).size();
+  return values != size[0].toInt() && values == size[1].toInt();
 }
 
 QStringList MetadataImporter::SplitValues(const QString& line)
@@ -411,6 +434,16 @@ QImage MetadataImporter::ImportMetadataFileWithError(const QString& filepath,
   else if (!ParseHeaderWithError(filepath, width, height, error))
   {
     return QImage();
+  }
+  else if (HasColumnLines(filepath))
+  {
+    // A file that is not what it seems is left to the line reader below, which names the line
+    ImportError ignored;
+    edgefit::TemperatureMatrix columns = ReadTextHeaderFile(filepath, ignored);
+    if (columns.width == width && columns.height == height)
+    {
+      matrix = std::move(columns);
+    }
   }
 
   // Validate crop settings if enabled

@@ -222,4 +222,9 @@ public:
 // assist uses, so both see the same matrix.
 bool HasTextHeader(const QString& first_line);
 
+// True when the lines after a "W H" header hold the columns of the image, as some cameras write
+// them: H values in the line after the header instead of W. Read such a file with edgefit, which
+// checks the other lines too.
+bool HoldsColumns(const QString& header, const QString& first_data_line);
+
 #endif // METADATAIMPORTER_H

@@ -93,8 +93,9 @@ bool CommitCopy(std::unique_ptr<QTemporaryFile> staged, const QString& target, Q
   return true;
 }
 
-// CropDataText for a file with a text header: the matrix as edgefit reads it, cropped, written
-// as "W H" and rows of values (shortest text that reads back as the same float).
+// CropDataText for a file with a text header or one line per image column: the matrix as edgefit
+// reads it, cropped, written as "W H" and rows of values (shortest text that reads back as the same
+// float).
 bool CropParsedMatrix(const QByteArray& text, int x, int y, int width, int height, QByteArray* out,
                       QString* error)
 {
@@ -164,7 +165,7 @@ bool CropDataText(const QByteArray& text, const MetadataImporter::ImportSettings
   const int start_y = settings.crop_start_y;
   const int width = settings.crop_end_x - start_x;
   const int height = settings.crop_end_y - start_y;
-  if (HasTextHeader(lines.first()))
+  if (HasTextHeader(lines.first()) || (lines.size() > 1 && HoldsColumns(lines[0], lines[1])))
   {
     return CropParsedMatrix(text, start_x, start_y, width, height, out, error);
   }

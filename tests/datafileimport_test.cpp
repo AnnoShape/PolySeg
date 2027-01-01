@@ -171,6 +171,36 @@ TEST_F(DataFileImportTest, DataCropIsAppliedToTheSourceCopy)
   EXPECT_FLOAT_EQ(matrix.values[0], 31.5f);
 }
 
+// Four lines of three values under the header "4 3": the lines are the columns of the image.
+TEST_F(DataFileImportTest, FileWithOneLinePerColumn)
+{
+  const QByteArray frame = "4 3\n30 34 38\n31,5 35 39\n32 36 40\n33 37 41\n";
+  const QString source = WriteSource("src/a.txt", frame);
+  MetadataImporter::ImportError error;
+  const QImage image = MetadataImporter::ImportMetadataFileWithError(source, Settings(), error);
+  ASSERT_EQ(image.size(), QSize(4, 3)) << error.message.toStdString();
+  EXPECT_EQ(qGray(image.pixel(1, 0)), 38);   // 31.5
+  EXPECT_EQ(qGray(image.pixel(0, 1)), 102);  // 34
+
+  // The copy of a crop is written by rows
+  Options options = ProjectOptions();
+  options.settings.enable_cropping = true;
+  options.settings.crop_start_x = 1;
+  options.settings.crop_start_y = 0;
+  options.settings.crop_end_x = 4;
+  options.settings.crop_end_y = 2;
+  Batch batch(options);
+  const auto result = batch.Import(source);
+  ASSERT_EQ(result.status, Status::kImported) << result.reason.toStdString();
+  EXPECT_EQ(QImage(result.image_path).size(), QSize(3, 2));
+  EXPECT_EQ(ReadFile(result.temperature_path), QByteArray("3 2\n31.5 32 33\n35 36 37\n"));
+
+  // A later line of another length is reported as before
+  const QString broken = WriteSource("src/b.txt", "4 3\n30 34 38\n31 35\n32 36 40\n33 37 41\n");
+  EXPECT_TRUE(MetadataImporter::ImportMetadataFileWithError(broken, Settings(), error).isNull());
+  EXPECT_EQ(error.type, MetadataImporter::ImportError::DATA_MISMATCH);
+}
+
 TEST_F(DataFileImportTest, ExistingImageIsSkippedUnlessReplaceIsOn)
 {
   const QString source = WriteSource("src/a.txt", kFrame);
