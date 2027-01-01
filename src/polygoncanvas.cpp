@@ -151,6 +151,7 @@ void PolygonCanvas::EnsureEdges()
 {
   if (EdgeMapNeeded() && !edges_.isValid())
     ComputeEdges();
+  emit EdgeMapChanged();
 }
 
 void PolygonCanvas::ComputeEdges()

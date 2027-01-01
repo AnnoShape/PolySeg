@@ -198,6 +198,11 @@ class PolygonCanvas : public QLabel
   // and after are parallel: a proposal whose sizes differ is rejected (returns 0).
   int ApplyFitProposal(const FitProposal& proposal);
 
+  // Snap to Shown Edges, Edge Map Only or Show Edges is on
+  bool EdgeMapNeeded() const { return snap_to_edges_ || edge_map_only_ || edges_visible_; }
+  // Strong threshold of the shown edge map, 0 without one (EdgeDetector::Result)
+  double EdgeMapThreshold() const { return edges_.high_threshold; }
+
  signals:
   void PolygonsChanged();
   // The selection or the hidden polygons changed without a change of the polygons. Selection
@@ -216,6 +221,8 @@ class PolygonCanvas : public QLabel
   // without such a polygon or without a temperature file.
   void PolygonTemperatureChanged(const QString& text);
   void ZoomChanged(double scale);
+  // A mode that needs the edge map was switched, or the map was computed anew.
+  void EdgeMapChanged();
 
  protected:
   void mouseMoveEvent(QMouseEvent* ev) override;
@@ -270,8 +277,6 @@ class PolygonCanvas : public QLabel
   const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
-  // Snap to Shown Edges, Edge Map Only or Show Edges is on
-  bool EdgeMapNeeded() const { return snap_to_edges_ || edge_map_only_ || edges_visible_; }
   // Computes the edge map if a mode needs it and it is not cached
   void EnsureEdges();
   // Starts building the edge field in the background if needed and returns whether the field

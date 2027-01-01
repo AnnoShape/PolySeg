@@ -83,6 +83,11 @@ black instead of the image). Unlike the thermal tools they also work on colour p
 - **Laplacian of Gaussian** (the detector before Canny): 5x5 Gaussian and LoG kernels with an
   Otsu threshold and thinning, on the grey levels.
 
+While one of the three is on, a slider in the status bar sets how many edges there are: to the left
+only the strongest, to the right weak ones too. The image and the target of snapping change at once.
+It sets the Canny high threshold and 0.4 of it as the low one, and is stored in the project;
+**Auto** returns to the level taken from each image.
+
 The map is computed when a toggle first needs it and kept until the image or an edge parameter
 changes, so panning and zooming never recompute it. Snap to Strongest Edge Nearby takes
 precedence: while it is active (toggle or `Shift`), Snap to Shown Edges is not applied.

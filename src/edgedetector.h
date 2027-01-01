@@ -37,6 +37,7 @@ class EdgeDetector
     std::vector<uint8_t> edge_map;
     int width = 0;
     int height = 0;
+    double high_threshold = 0.0;    // used by Canny, fraction of the strongest gradient; 0 = none
     bool from_temperature = false;  // Canny ran on the temperature matrix
     bool isValid() const { return !edge_map.empty(); }
   };

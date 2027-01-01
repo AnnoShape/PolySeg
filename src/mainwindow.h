@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "classidrewrite.h"
+#include "edgeassist.h"
 #include "filestamp.h"
 #include "labelstore.h"
 #include "projectconfig.h"
@@ -29,6 +30,7 @@ class AIPluginManager;
 struct BatchDetectSummary;
 struct ImportedDataset;
 class ClassGuidelineWindow;
+class EdgeLevelBar;
 class ImageListDock;
 class ObjectListDock;
 class ObjectListModel;
@@ -190,6 +192,13 @@ class MainWindow : public QMainWindow
   // Edge assist (thermal edges)
   void FitPolygonsToEdges(bool selected_only);
   void ShowEdgeAssistSettings();
+  // Writes changed settings to the project file and the user settings; false, with a message and
+  // nothing stored, when the project file cannot be written.
+  bool StoreEdgeAssistSettings(const EdgeAssistSettings& original,
+                               const EdgeAssistSettings& settings, bool save_as_defaults);
+  // Slider for the edge level in the status bar, shown while the edge map is in use
+  void SetupEdgeLevelBar();
+  void StoreEdgeLevel();
   void ShowTemperatureStatistics();
 
   // Edit operations
@@ -410,6 +419,8 @@ class MainWindow : public QMainWindow
   ObjectListModel* object_list_model_ = nullptr;
   ObjectListDock* object_list_dock_ = nullptr;
   QMap<QString, QAction*> move_polygon_actions_;  // by shortcut name
+  EdgeLevelBar* edge_level_bar_ = nullptr;
+  std::optional<EdgeAssistSettings> edge_level_before_;  // not stored yet, see StoreEdgeLevel()
   QAction* go_to_image_action_ = nullptr;
 
   segcore::Project project_core_;

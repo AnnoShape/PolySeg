@@ -37,6 +37,8 @@ The section of a version is also the text of its release page.
 - Menus: View holds only what is shown, the new Go menu moves between images, and Selection Assistant
   (before: Edge Assist) holds the tools that place an outline. Clearer names: Follow Edges (Livewire),
   Snap to Strongest Edge Nearby, Snap to Shown Edges. Shortcuts are unchanged.
+- Edge level: while edges are shown or snapped to, a slider in the status bar sets how many there are,
+  from only the strongest to weak ones, with **Auto** to go back.
 
 ## 1.0.0
 
