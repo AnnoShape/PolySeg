@@ -76,6 +76,7 @@ add_executable(segcore_tests
     segcore/display_test.cpp
     segcore/annotation_set_test.cpp
     segcore/mask_polygons_test.cpp
+    segcore/rasterize_test.cpp
     segcore/project_test.cpp
 )
 
