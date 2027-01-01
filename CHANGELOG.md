@@ -26,6 +26,8 @@ The section of a version is also the text of its release page.
   in others add `npy` to Project Settings > Import/Export > Raw Data Files > Extensions.
 - File > Export Dataset can write PNG masks for semantic segmentation (U-Net and others): one 8-bit
   image per image, with the class as pixel value. Images reviewed as "no objects" give empty masks.
+- Value Wand (Edge Assist, `W`): click an object to outline it by its pixel values, without a plugin.
+  The threshold is that of Otsu's method plus a constant that `Shift+Wheel` changes.
 
 ## 1.0.0
 

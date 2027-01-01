@@ -57,5 +57,8 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Shift+Click` / `Shift+Drag` | Snap this vertex (inverts the toggle) |
 | | `Ctrl+Shift+G` | Snap to other polygons (toggle) |
 | | `Ctrl+W` | Livewire (toggle) |
+| | `W` | Value Wand (toggle) |
+| | `Click` / drag / `Shift+Wheel` | In the Value Wand: add a region / limit to a box / change the threshold |
+| | `Enter` or right click / `Esc` | In the Value Wand: add the polygon / start over, then leave |
 | | `Ctrl+Shift+F` | Fit selected polygon to edges |
 | Help | `F1` | Keyboard shortcuts |

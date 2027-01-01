@@ -1,6 +1,6 @@
 #include "datasetimporter.h"
 
-#include <edgefit/livewire.h>
+#include <edgefit/value_region.h>
 #include <segcore/geometry.h>
 #include <segcore/mask_polygons.h>
 #include <segcore/rings.h>
@@ -18,7 +18,6 @@
 #include <QRegularExpression>
 
 #include <algorithm>
-#include <cmath>
 #include <optional>
 
 #include "labelstore.h"
@@ -72,36 +71,6 @@ std::vector<Point2D> FlatPoints(const QJsonArray& values)
     points.push_back({values[i].toDouble(), values[i + 1].toDouble()});
   }
   return points;
-}
-
-// Douglas-Peucker on a closed outline, split at the vertex farthest from the first one. The
-// outline itself when the result would be degenerate (objects of a few pixels).
-std::vector<Point2D> SimplifyOutline(const std::vector<Point2D>& outline)
-{
-  size_t far = 0;
-  double best = -1.0;
-  for (size_t i = 0; i < outline.size(); ++i)
-  {
-    const double distance = std::hypot(outline[i].x - outline[0].x, outline[i].y - outline[0].y);
-    if (distance > best)
-    {
-      best = distance;
-      far = i;
-    }
-  }
-  const auto split = outline.begin() + static_cast<std::ptrdiff_t>(far);
-  std::vector<Point2D> simplified =
-      edgefit::SimplifyDouglasPeucker({outline.begin(), split + 1}, kMaskTolerance);
-  std::vector<Point2D> second(split, outline.end());
-  second.push_back(outline.front());
-  second = edgefit::SimplifyDouglasPeucker(second, kMaskTolerance);
-  if (second.size() > 2)
-    simplified.insert(simplified.end(), second.begin() + 1, second.end() - 1);
-  // Thin objects lose their width: keep at least half of the area
-  if (simplified.size() < static_cast<size_t>(segcore::kMinPolygonPoints) ||
-      segcore::PolygonDoubleArea(simplified) < 0.5 * segcore::PolygonDoubleArea(outline))
-    return outline;
-  return simplified;
 }
 
 // Joining takes time that grows with the square of the number of vertices; a mask full of specks
@@ -186,7 +155,7 @@ std::optional<std::vector<std::vector<Point2D>>> RlePolygons(const QJsonObject& 
   for (const auto* outlines : {&traced.outer, &traced.holes})
   {
     for (const std::vector<Point2D>& outline : *outlines)
-      rings.push_back(SimplifyOutline(outline));
+      rings.push_back(edgefit::SimplifyClosedOutline(outline, kMaskTolerance));
   }
   if (rings.size() < 2)
     return rings;

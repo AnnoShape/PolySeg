@@ -183,6 +183,15 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   tools->addRow("Fit: max offset:", fit_offset_);
   layout->addWidget(tools_box);
 
+  auto* wand_box = new QGroupBox("Value Wand (project)");
+  auto* wand = new QFormLayout(wand_box);
+  wand_offset_ = MakeSpin("wand_offset", 0.1, 4);
+  wand_offset_->setToolTip(
+      "Threshold = Otsu threshold of the image + this constant, in the unit of the values. "
+      "Shift+wheel over the image changes it for the session");
+  wand->addRow("Constant added to Otsu:", wand_offset_);
+  layout->addWidget(wand_box);
+
   auto* edges_box = new QGroupBox("Edges: Show Edges / Snap to Edges / Edge Map Only (project)");
   auto* edges = new QFormLayout(edges_box);
   edge_algorithm_ = new QComboBox;
@@ -286,6 +295,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   folder_warning_->setObjectName("folder_warning");
   effective_->setObjectName("effective");
   edge_algorithm_->setObjectName("edge_algorithm");
+  wand_offset_->setObjectName("wand_offset");
   canny_sigma_->setObjectName("canny_sigma");
   canny_auto_->setObjectName("canny_auto");
   canny_low_->setObjectName("canny_low");
@@ -344,6 +354,7 @@ void EdgeAssistSettingsDialog::SetValues(const EdgeAssistSettings& s)
   lw_margin_->setValue(s.livewire_margin);
   simplify_tol_->setValue(s.simplify_tolerance);
   fit_offset_->setValue(s.fit_max_offset);
+  wand_offset_->setValue(s.wand_offset);
   scale_with_image_->setChecked(s.scale_with_image);
   reference_width_->setValue(s.reference_width);
   stats_ring_gap_->setValue(s.stats_ring_gap);
@@ -425,6 +436,7 @@ EdgeAssistSettings EdgeAssistSettingsDialog::GetSettings() const
   s.livewire_margin = lw_margin_->value();
   s.simplify_tolerance = simplify_tol_->value();
   s.fit_max_offset = fit_offset_->value();
+  s.wand_offset = wand_offset_->value();
   s.scale_with_image = scale_with_image_->isChecked();
   s.reference_width = reference_width_->value();
   s.stats_ring_gap = stats_ring_gap_->value();

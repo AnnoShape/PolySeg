@@ -12,6 +12,7 @@
 
 class QAbstractScrollArea;
 
+#include <edgefit/value_region.h>
 #include <imgproc/frame.h>
 #include <segcore/artifact.h>
 #include <segcore/iannotation_set.h>
@@ -95,10 +96,17 @@ class PolygonCanvas : public QLabel
   // makes it a polygon of the current class; Esc drops the clicks, then leaves the mode.
   // Turning it on is refused while a polygon is being drawn or the canvas is read-only.
   void SetClickToMask(bool enabled);
-  bool IsClickToMask() const { return click_to_mask_; }
+  bool IsClickToMask() const { return prompt_tool_ == PromptTool::kPluginMask; }
   // Outline in normalized coordinates (empty: nothing found). Ignored unless `sequence` is that
   // of the last PromptChanged.
   void SetPromptOutline(int sequence, const QVector<QPointF>& outline);
+  // Value Wand: the same gestures, but the outline is that of the connected pixels on the clicked
+  // pixel's side of a threshold (edgefit/value_region.h), without a plugin. The threshold is that
+  // of Otsu's method for the image, or for the dragged box, plus a constant, which Shift+wheel
+  // changes and the following images keep. Only one of the two modes is on at a time.
+  void SetValueWand(bool enabled);
+  bool IsValueWand() const { return prompt_tool_ == PromptTool::kValueWand; }
+  double WandOffset() const { return wand_offset_; }
   const std::vector<segcore::Point2D>& PromptOutline() const { return prompt_outline_; }
   // Moves the selected polygon by delta image pixels, stopped at the image border, as one
   // undoable step and emits PolygonsChanged. Returns false if nothing moved.
@@ -199,6 +207,7 @@ class PolygonCanvas : public QLabel
   // The clicks of Click to Mask changed; `prompt` as in docs/plugins.md, "Prompts".
   void PromptChanged(int sequence, const QJsonObject& prompt);
   void ClickToMaskChanged(bool enabled);
+  void ValueWandChanged(bool enabled);
   void EdgeAssistMessage(const QString& message);
   // Temperature under the cursor while isotherms are shown; empty when there is none. The value
   // of a numeric TIFF is always shown.
@@ -289,7 +298,20 @@ class PolygonCanvas : public QLabel
   // Drops the clicks and their outline; a result still to come is ignored.
   void ClearPrompt();
   void FinishPromptPress(const QPointF& pos, bool exclude);
+  // The clicks changed: asks the plugin for the outline, or finds it here (Value Wand).
   void EmitPrompt();
+  enum class PromptTool
+  {
+    kNone,
+    kPluginMask,  // Click to Mask
+    kValueWand,
+  };
+  void SetPromptTool(PromptTool tool, bool enabled);
+  void EmitPromptToolChanged(PromptTool tool, bool enabled);
+  void UpdateWandOutline();
+  // Changes the constant of the Value Wand by a wheel movement (QWheelEvent::angleDelta).
+  void ChangeWandOffset(int wheel_delta);
+  QString WandThresholdText(std::optional<double> otsu) const;
   void AcceptPrompt();
   void DrawPrompt(QPainter& painter);
   void JoinWith(const QPointF& pos);
@@ -344,6 +366,9 @@ class PolygonCanvas : public QLabel
   static constexpr int POINT_DRAW_SIZE = 5;
   static constexpr int MAX_OVERLAY_SIZE = 4096;  // long side of the cached isotherm overlay
   static constexpr int LINE_WIDTH = 1;
+  // Shift+wheel changes the constant of the Value Wand by this part of the isoline step
+  static constexpr int WAND_STEPS_PER_ISOLINE = 5;
+  static constexpr int MAX_WHEEL_DELTA = 12000;  // of one event
   static constexpr int LIVEWIRE_PREVIEW_INTERVAL_MS = 30;
   static constexpr int POLYGON_STATS_INTERVAL_MS = 50;
 
@@ -369,7 +394,7 @@ class PolygonCanvas : public QLabel
     QPointF pos;  // image coordinates
     bool include = true;
   };
-  bool click_to_mask_ = false;  // see SetClickToMask
+  PromptTool prompt_tool_ = PromptTool::kNone;
   QVector<PromptPoint> prompt_points_;
   std::optional<QRectF> prompt_box_;              // image coordinates
   std::optional<QPointF> prompt_press_;           // where the left button went down
@@ -377,6 +402,16 @@ class PolygonCanvas : public QLabel
   int prompt_sequence_ = 0;                       // of the last PromptChanged
   bool prompt_pending_ = false;                   // its outline has not come yet
   std::vector<segcore::Point2D> prompt_outline_;  // image coordinates
+  double wand_offset_ = 0.0;                      // added to the Otsu threshold
+  int wand_wheel_rest_ = 0;                       // wheel movement too small for a step
+  struct OtsuCache
+  {
+    uint64_t temperature_generation = 0;
+    edgefit::PixelRect rect;
+    std::optional<double> threshold;
+    bool valid = false;
+  };
+  OtsuCache wand_otsu_;
   QPointF move_press_pos_;                        // image coordinates of the press
   segcore::Point2D move_delta_;                   // shown while moving, applied on release
   QVector<QColor> class_colors_;

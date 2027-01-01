@@ -162,6 +162,7 @@
     <addaction name="actionSnapToPolygons"/>
     <addaction name="actionMoveSharedPoints"/>
     <addaction name="separator"/>
+    <addaction name="actionValueWand"/>
     <addaction name="actionFitSelectedToEdges"/>
     <addaction name="actionFitAllToEdges"/>
     <addaction name="separator"/>
@@ -635,6 +636,20 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+I</string>
+   </property>
+  </action>
+  <action name="actionValueWand">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Value Wand</string>
+   </property>
+   <property name="toolTip">
+    <string>Value Wand (W) - Outline the object you click by its pixel values; Shift+wheel changes the threshold</string>
+   </property>
+   <property name="shortcut">
+    <string>W</string>
    </property>
   </action>
   <action name="actionShowEdges">

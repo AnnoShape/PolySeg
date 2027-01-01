@@ -47,6 +47,7 @@ EdgeAssistSettings NonDefaultSettings()
   s.export_stats_csv = true;
   s.edge_algorithm = EdgeAssistSettings::kEdgeLoG;
   s.canny_sigma = 2.25;
+  s.wand_offset = 2.2;
   s.canny_auto_thresholds = false;
   s.canny_low = 0.15;
   s.canny_high = 0.55;
@@ -201,11 +202,16 @@ TEST(EdgeAssistProjectSettingsTest, CannyLowIsNeverAboveHigh)
 
 TEST(EdgeAssistProjectSettingsTest, RangesAreTheClampingRanges)
 {
-  for (const char* key :
-       {"isotherm_step", "opacity", "smoothing_sigma", "gray_t_min", "gray_t_max", "snap_radius",
-        "livewire_epsilon", "livewire_length_penalty", "livewire_margin", "simplify_tolerance",
-        "fit_max_offset", "stats_ring_gap", "stats_ring_width", "bold_every", "reference_width",
-        "canny_sigma", "canny_low", "canny_high", "edge_algorithm"})
+  for (const char* key : {"isotherm_step",    "opacity",
+                          "smoothing_sigma",  "gray_t_min",
+                          "gray_t_max",       "snap_radius",
+                          "livewire_epsilon", "livewire_length_penalty",
+                          "livewire_margin",  "simplify_tolerance",
+                          "fit_max_offset",   "stats_ring_gap",
+                          "stats_ring_width", "bold_every",
+                          "reference_width",  "canny_sigma",
+                          "canny_low",        "canny_high",
+                          "edge_algorithm",   "wand_offset"})
   {
     const auto [min, max] = EdgeAssistSettings::Range(key);
     ASSERT_LT(min, max) << key;
@@ -238,26 +244,13 @@ TEST(EdgeAssistProjectSettingsTest, ProjectJsonHoldsOnlyResultParameters)
     EXPECT_FALSE(project.contains(user_key)) << user_key;
     EXPECT_FALSE(EdgeAssistSettings::IsProjectKey(user_key)) << user_key;
   }
-  for (const char* key : {"smoothing_sigma",
-                          "gray_t_min",
-                          "gray_t_max",
-                          "snap_radius",
-                          "livewire_epsilon",
-                          "livewire_length_penalty",
-                          "livewire_margin",
-                          "simplify_tolerance",
-                          "fit_max_offset",
-                          "scale_with_image",
-                          "reference_width",
-                          "stats_ring_gap",
-                          "stats_ring_width",
-                          "export_stats_csv",
-                          "edge_algorithm",
-                          "canny_sigma",
-                          "canny_auto_thresholds",
-                          "canny_low",
-                          "canny_high",
-                          "edges_on_temperature"})
+  for (const char* key : {"smoothing_sigma",  "gray_t_min",         "gray_t_max",
+                          "snap_radius",      "livewire_epsilon",   "livewire_length_penalty",
+                          "livewire_margin",  "simplify_tolerance", "fit_max_offset",
+                          "scale_with_image", "reference_width",    "stats_ring_gap",
+                          "stats_ring_width", "export_stats_csv",   "edge_algorithm",
+                          "canny_sigma",      "wand_offset",        "canny_auto_thresholds",
+                          "canny_low",        "canny_high",         "edges_on_temperature"})
   {
     EXPECT_TRUE(project.contains(key)) << key;
     EXPECT_TRUE(EdgeAssistSettings::IsProjectKey(key)) << key;

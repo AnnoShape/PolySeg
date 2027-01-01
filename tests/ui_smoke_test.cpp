@@ -59,6 +59,7 @@
 #include "plugincommand.h"
 #include "pluginrunner.h"
 #include "pluginwizard.h"
+#include "polygoncanvas.h"
 #include "projectconfig.h"
 #include "projectsettingstab.h"
 #include "pythonenvironmentmanager.h"
@@ -615,6 +616,22 @@ TEST(MainWindowShortcutsTest, ShowEdgesSitsNextToShowIsotherms)
   EXPECT_TRUE(window.KeyboardShortcutsHtml().contains("Show Edges"));
 }
 
+TEST(MainWindowShortcutsTest, ValueWandActionFollowsTheCanvas)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+  auto* wand = Child<QAction>(&window, "actionValueWand");
+  auto* canvas = window.findChild<PolygonCanvas*>();
+  ASSERT_NE(canvas, nullptr);
+  EXPECT_EQ(wand->shortcut(), QKeySequence("W"));
+  wand->trigger();
+  EXPECT_TRUE(canvas->IsValueWand());
+  canvas->SetClickToMask(true);
+  EXPECT_FALSE(wand->isChecked());
+  EXPECT_TRUE(Child<QAction>(&window, "actionClickToMask")->isChecked());
+  EXPECT_TRUE(window.KeyboardShortcutsHtml().contains("Value Wand"));
+}
+
 // Help > Keyboard Shortcuts used to be a fixed table that ignored keys changed by the user;
 // it is generated from the actions now.
 TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
@@ -1021,6 +1038,7 @@ TEST(EdgeAssistSettingsDialogTest, ReturnsTheSettingsItWasGiven)
   in.reference_width = 640;
   in.edge_algorithm = EdgeAssistSettings::kEdgeLoG;
   in.canny_sigma = 2.5;
+  in.wand_offset = -2.25;
   in.canny_auto_thresholds = false;
   in.canny_low = 0.15;
   in.canny_high = 0.45;
@@ -1045,6 +1063,7 @@ TEST(EdgeAssistSettingsDialogTest, ReturnsTheSettingsItWasGiven)
   EXPECT_EQ(out.reference_width, in.reference_width);
   EXPECT_EQ(out.edge_algorithm, in.edge_algorithm);
   EXPECT_DOUBLE_EQ(out.canny_sigma, in.canny_sigma);
+  EXPECT_DOUBLE_EQ(out.wand_offset, in.wand_offset);
   EXPECT_EQ(out.canny_auto_thresholds, in.canny_auto_thresholds);
   EXPECT_DOUBLE_EQ(out.canny_low, in.canny_low);
   EXPECT_DOUBLE_EQ(out.canny_high, in.canny_high);

@@ -64,6 +64,7 @@ void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
   ResetDrag();
   temperature_crop_offset_.reset();
   next_pixel_values_.reset();
+  ClearPrompt();
   edge_assist_.SetImage(pm.toImage(), source_path, temperature_crop_offset_);
   colour_image_warned_ = false;
   UpdateCursorTemperature(QPoint(-1, -1));
@@ -353,7 +354,7 @@ void PolygonCanvas::UpdatePanCursor()
     setCursor(Qt::SizeAllCursor);
   else if (IsJoinPending())
     setCursor(Qt::PointingHandCursor);
-  else if (click_to_mask_)
+  else if (prompt_tool_ != PromptTool::kNone)
     setCursor(Qt::CrossCursor);
   else
     unsetCursor();
@@ -361,14 +362,22 @@ void PolygonCanvas::UpdatePanCursor()
 
 void PolygonCanvas::wheelEvent(QWheelEvent* ev)
 {
+  // Some platforms report the wheel with Shift as a horizontal one
+  const QPoint angle = ev->angleDelta();
+  const int delta = angle.y() != 0 ? angle.y() : angle.x();
+  if (IsValueWand() && !read_only_ && ev->modifiers().testFlag(Qt::ShiftModifier) &&
+      !ev->modifiers().testFlag(Qt::ControlModifier))
+  {
+    ChangeWandOffset(delta);
+    ev->accept();
+    return;
+  }
   // Plain wheel scrolls (the event propagates to the scroll area); Ctrl+wheel zooms to the cursor
   if (!ev->modifiers().testFlag(Qt::ControlModifier) || GetOriginalImageSize().isEmpty())
   {
     ev->ignore();
     return;
   }
-  const QPoint angle = ev->angleDelta();
-  const int delta = angle.y() != 0 ? angle.y() : angle.x();
   if (delta != 0) SetZoom(ViewTransform::ScaleForWheel(view_.Scale(), delta), ev->position());
   ev->accept();
 }
@@ -484,7 +493,7 @@ void PolygonCanvas::mouseMoveEvent(QMouseEvent* ev)
   cursor_pos_ = WidgetToImage(ev->position());
   cursor_on_canvas_ = true;
 
-  if (click_to_mask_ && !IsJoinPending())
+  if (prompt_tool_ != PromptTool::kNone && !IsJoinPending())
   {
     if (prompt_press_ &&
         (ev->pos() - drag_press_pos_).manhattanLength() >= QApplication::startDragDistance())
@@ -556,7 +565,7 @@ void PolygonCanvas::mousePressEvent(QMouseEvent* ev)
     JoinWith(pos);
     return;
   }
-  if (click_to_mask_)
+  if (prompt_tool_ != PromptTool::kNone)
   {
     prompt_press_ = pos;
     prompt_dragging_ = false;
@@ -656,7 +665,7 @@ void PolygonCanvas::mouseReleaseEvent(QMouseEvent* ev)
 
   if (annotation_set_ == nullptr) return;
   if (ev->button() != Qt::LeftButton && ev->button() != Qt::RightButton) return;
-  if (click_to_mask_ && !press_consumed_)
+  if (prompt_tool_ != PromptTool::kNone && !press_consumed_)
   {
     if (ev->button() == Qt::RightButton)
       AcceptPrompt();
@@ -837,15 +846,16 @@ void PolygonCanvas::keyPressEvent(QKeyEvent* ev)
     emit EdgeAssistMessage("Join cancelled");
     return;
   }
-  if (click_to_mask_ && ev->key() == Qt::Key_Escape)
+  if (prompt_tool_ != PromptTool::kNone && ev->key() == Qt::Key_Escape)
   {
     if (prompt_points_.isEmpty() && !prompt_box_ && !prompt_press_)
-      SetClickToMask(false);
+      SetPromptTool(prompt_tool_, false);
     else
       ClearPrompt();
     return;
   }
-  if (click_to_mask_ && (ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter))
+  if (prompt_tool_ != PromptTool::kNone &&
+      (ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter))
   {
     AcceptPrompt();
     return;
@@ -1280,16 +1290,34 @@ void PolygonCanvas::JoinWith(const QPointF& pos)
 
 void PolygonCanvas::SetClickToMask(bool enabled)
 {
+  SetPromptTool(PromptTool::kPluginMask, enabled);
+}
+
+void PolygonCanvas::SetValueWand(bool enabled)
+{
+  SetPromptTool(PromptTool::kValueWand, enabled);
+}
+
+void PolygonCanvas::EmitPromptToolChanged(PromptTool tool, bool enabled)
+{
+  if (tool == PromptTool::kPluginMask)
+    emit ClickToMaskChanged(enabled);
+  else if (tool == PromptTool::kValueWand)
+    emit ValueWandChanged(enabled);
+}
+
+void PolygonCanvas::SetPromptTool(PromptTool tool, bool enabled)
+{
   const segcore::Segment* ip =
       annotation_set_ != nullptr ? annotation_set_->GetInProgress() : nullptr;
   if (enabled && (read_only_ || (ip != nullptr && !ip->points.empty())))
   {
     emit EdgeAssistMessage(read_only_ ? "The polygons of this image cannot be changed"
                                       : "Finish or cancel the polygon being drawn first");
-    emit ClickToMaskChanged(false);
+    EmitPromptToolChanged(tool, false);
     return;
   }
-  if (enabled == click_to_mask_)
+  if (enabled == (prompt_tool_ == tool))
     return;
   CancelJoin();
   // The button may still be down: its release must not add a point
@@ -1300,11 +1328,19 @@ void PolygonCanvas::SetClickToMask(bool enabled)
   ClearLiveWirePreview();
   snap_preview_.reset();
   UpdateVertexHighlights(Qt::NoModifier);
-  click_to_mask_ = enabled;
+  const PromptTool previous = std::exchange(prompt_tool_, enabled ? tool : PromptTool::kNone);
+  wand_wheel_rest_ = 0;
   UpdatePanCursor();
   if (enabled)
-    emit EdgeAssistMessage("Click an object or drag a box around it (Esc leaves Click to Mask)");
-  emit ClickToMaskChanged(enabled);
+  {
+    emit EdgeAssistMessage(
+        tool == PromptTool::kValueWand
+            ? "Click an object or drag a box around it; Shift+wheel changes the threshold (Esc "
+              "leaves the Value Wand)"
+            : "Click an object or drag a box around it (Esc leaves Click to Mask)");
+    EmitPromptToolChanged(previous, false);
+  }
+  EmitPromptToolChanged(tool, enabled);
 }
 
 void PolygonCanvas::ClearPrompt()
@@ -1332,6 +1368,22 @@ void PolygonCanvas::FinishPromptPress(const QPointF& pos, bool exclude)
     prompt_points_.clear();
     prompt_box_ = box;
   }
+  else if (IsValueWand())
+  {
+    if (exclude)
+    {
+      emit EdgeAssistMessage(
+          "Value Wand: Shift+click removes nothing; change the threshold with "
+          "Shift+wheel or drag a box");
+      return;
+    }
+    if (prompt_box_ && !prompt_box_->contains(start))
+    {
+      emit EdgeAssistMessage("Value Wand: click inside the box (Esc starts over)");
+      return;
+    }
+    prompt_points_.append({start, true});
+  }
   else if (exclude && prompt_points_.isEmpty() && !prompt_box_)
   {
     emit EdgeAssistMessage("Click the object first; Shift+click then removes a part of the mask");
@@ -1355,6 +1407,11 @@ void PolygonCanvas::EmitPrompt()
     ClearPrompt();
     return;
   }
+  if (IsValueWand())
+  {
+    UpdateWandOutline();
+    return;
+  }
   QJsonObject prompt;
   QJsonArray points;
   for (const PromptPoint& point : std::as_const(prompt_points_))
@@ -1374,6 +1431,112 @@ void PolygonCanvas::EmitPrompt()
   prompt_pending_ = true;
   update();
   emit PromptChanged(++prompt_sequence_, prompt);
+}
+
+void PolygonCanvas::UpdateWandOutline()
+{
+  prompt_outline_.clear();
+  update();
+  const QSize size = GetOriginalImageSize();
+  const std::vector<float>* values = edge_assist_.RawValues();
+  if (values == nullptr)
+  {
+    ClearPrompt();
+    emit EdgeAssistMessage(
+        "Value Wand: this colour image has no values; it needs a data file or a grey image");
+    return;
+  }
+  edgefit::PixelRect rect{0, 0, size.width(), size.height()};
+  if (prompt_box_)
+  {
+    rect = {qFloor(prompt_box_->left()), qFloor(prompt_box_->top()), qCeil(prompt_box_->right()),
+            qCeil(prompt_box_->bottom())};
+  }
+  std::vector<edgefit::Pixel> seeds;
+  for (const PromptPoint& point : std::as_const(prompt_points_))
+  {
+    // The right and the bottom edge belong to the last pixel, of the box as of the image
+    seeds.push_back({std::min(qFloor(point.pos.x()), rect.x1 - 1),
+                     std::min(qFloor(point.pos.y()), rect.y1 - 1)});
+  }
+  // The histogram does not depend on the constant: turning the wheel does not count it again
+  const uint64_t generation = edge_assist_.TemperatureGeneration();
+  const edgefit::PixelRect& cached = wand_otsu_.rect;
+  if (!wand_otsu_.valid || wand_otsu_.temperature_generation != generation ||
+      cached.x0 != rect.x0 || cached.y0 != rect.y0 || cached.x1 != rect.x1 || cached.y1 != rect.y1)
+  {
+    wand_otsu_ = {generation, rect,
+                  edgefit::OtsuThreshold(*values, size.width(), size.height(), rect), true};
+  }
+  if (!wand_otsu_.threshold.has_value())
+  {
+    emit EdgeAssistMessage(
+        "Value Wand: there are no two different values here, nothing to outline");
+    return;
+  }
+  edgefit::ValueRegion region = edgefit::FindValueRegion(
+      *values, size.width(), size.height(), rect, seeds, *wand_otsu_.threshold + wand_offset_);
+  prompt_outline_ = std::move(region.outline);
+  const QString threshold = WandThresholdText(wand_otsu_.threshold);
+  if (prompt_outline_.empty())
+  {
+    emit EdgeAssistMessage(threshold + (seeds.empty() ? ": nothing in the box is above it"
+                                                      : ": there is no value at this place"));
+    return;
+  }
+  emit EdgeAssistMessage(
+      threshold + (region.parts_left_out ? ", only the largest part could be outlined" : "") +
+      ". Shift+wheel changes it, Enter adds the polygon");
+}
+
+QString PolygonCanvas::WandThresholdText(std::optional<double> otsu) const
+{
+  const PixelValues* pixel_values = edge_assist_.ImagePixelValues();
+  // As many decimals as a step of the wheel needs, and three digits of the threshold
+  const auto decimals_for = [](double value, int digits)
+  {
+    return value != 0.0 ? digits - static_cast<int>(std::floor(std::log10(std::abs(value)) + 1e-9))
+                        : 0;
+  };
+  const int decimals =
+      std::clamp(std::max(decimals_for(edge_assist_.IsolineStep() / WAND_STEPS_PER_ISOLINE, 0),
+                          decimals_for(otsu.value_or(0.0), 2)),
+                 0, 6);
+  const auto number = [decimals](double value) { return QString::number(value, 'f', decimals); };
+  const QString constant = (wand_offset_ < 0.0 ? "- " : "+ ") + number(std::abs(wand_offset_));
+  if (!otsu.has_value())
+    return "Threshold = Otsu " + constant;
+  QString unit;
+  QString source;
+  if (pixel_values != nullptr)
+    unit = pixel_values->UnitSuffix();
+  else if (edge_assist_.UsesTemperatureFile())
+    unit = QStringLiteral(" \u00B0C");
+  else
+    source = QString(", grey levels as %1 to %2")
+                 .arg(edge_assist_.Settings().gray_t_min)
+                 .arg(edge_assist_.Settings().gray_t_max);
+  return QString("Threshold %1%2 (Otsu %3 %4%5)")
+      .arg(number(*otsu + wand_offset_), unit, number(*otsu), constant, source);
+}
+
+void PolygonCanvas::ChangeWandOffset(int wheel_delta)
+{
+  // A touchpad sends many small movements
+  wand_wheel_rest_ += std::clamp(wheel_delta, -MAX_WHEEL_DELTA, MAX_WHEEL_DELTA);
+  const int steps = wand_wheel_rest_ / QWheelEvent::DefaultDeltasPerStep;
+  if (steps == 0)
+    return;
+  wand_wheel_rest_ -= steps * QWheelEvent::DefaultDeltasPerStep;
+  const double step = edge_assist_.IsolineStep() / WAND_STEPS_PER_ISOLINE;
+  const auto [min, max] = EdgeAssistSettings::Range("wand_offset");
+  wand_offset_ = std::clamp(wand_offset_ + steps * step, min, max);
+  if (std::abs(wand_offset_) < step * 1e-6)
+    wand_offset_ = 0.0;  // the rest of 0.1 + 0.2 - 0.3
+  if (prompt_points_.isEmpty() && !prompt_box_)
+    emit EdgeAssistMessage(WandThresholdText(std::nullopt));
+  else
+    EmitPrompt();
 }
 
 void PolygonCanvas::SetPromptOutline(int sequence, const QVector<QPointF>& outline)
@@ -1412,7 +1575,7 @@ void PolygonCanvas::AcceptPrompt()
 
 void PolygonCanvas::DrawPrompt(QPainter& painter)
 {
-  if (!click_to_mask_)
+  if (prompt_tool_ == PromptTool::kNone)
     return;
   painter.save();
   painter.setRenderHint(QPainter::Antialiasing);
@@ -2188,6 +2351,10 @@ void PolygonCanvas::SetEdgeAssistSettings(const EdgeAssistSettings& settings)
     edges_ = EdgeDetector::Result{};
     EnsureEdges();
   }
+  if (now.wand_offset != old_settings.wand_offset)
+    wand_offset_ = now.wand_offset;
+  if (IsValueWand() && (!prompt_points_.isEmpty() || prompt_box_))
+    EmitPrompt();
   if (AnyEdgeAssistModeOn()) PrepareEdgeAssist();
   // Temperatures may have changed (grey mapping, temperature folder): refresh the readout
   const QPoint pixel = readout_pixel_;

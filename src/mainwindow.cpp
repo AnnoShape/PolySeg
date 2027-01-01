@@ -298,6 +298,8 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           &PolygonCanvas::SetSnapToPolygons);
   connect(ui->actionMoveSharedPoints, &QAction::toggled, ui->label,
           &PolygonCanvas::SetMoveSharedPoints);
+  connect(ui->actionValueWand, &QAction::toggled, ui->label, &PolygonCanvas::SetValueWand);
+  connect(ui->label, &PolygonCanvas::ValueWandChanged, ui->actionValueWand, &QAction::setChecked);
   connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
           [this]() { FitPolygonsToEdges(true); });
   connect(ui->actionFitAllToEdges, &QAction::triggered, this,
@@ -3660,6 +3662,7 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Class Guideline"] = ui->actionShowClassGuideline;
   action_map["Show Isotherms"] = ui->actionShowIsotherms;
   action_map["Show Edges"] = ui->actionShowEdges;
+  action_map["Value Wand"] = ui->actionValueWand;
   action_map["Snap to Thermal Edge"] = ui->actionGradientSnap;
   action_map["Snap to Polygons"] = ui->actionSnapToPolygons;
   action_map["Move Shared Points"] = ui->actionMoveSharedPoints;

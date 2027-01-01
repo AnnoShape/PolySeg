@@ -111,6 +111,7 @@ const DoubleField kDoubleFields[] = {
     {"canny_sigma", &S::canny_sigma, 0.0, 10.0, Scope::kProject},
     {"canny_low", &S::canny_low, 0.0, 1.0, Scope::kProject},
     {"canny_high", &S::canny_high, 0.01, 1.0, Scope::kProject},
+    {"wand_offset", &S::wand_offset, -100000.0, 100000.0, Scope::kProject},
 };
 
 const IntField kIntFields[] = {
