@@ -961,9 +961,9 @@ void MainWindow::ExportDataset()
     const auto answer = QMessageBox::question(
         this, "Replace Previous Export",
         QString("The output directory contains %1 file(s) of a previous export "
-                "(labels/*.txt, instances*.json).\n\nReplace them with a new export? "
-                "Files the new export does not rewrite are deleted after it succeeds; "
-                "no other files are touched.")
+                "(labels/*.txt, instances*.json, masks/*.png, mask_classes.json).\n\nReplace them "
+                "with a new export? Files the new export does not rewrite are deleted after it "
+                "succeeds; no other files are touched.")
             .arg(previous.size()),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes)
@@ -986,9 +986,12 @@ void MainWindow::ExportDataset()
   }
   if (result.skipped_polygons > 0)
   {
-    skipped += QString("\n\nSkipped %1 polygon(s) with fewer than %2 vertices or zero area.")
+    skipped += QString("\n\nSkipped %1 polygon(s) with fewer than %2 vertices or zero area%3.")
                    .arg(result.skipped_polygons)
-                   .arg(segcore::kMinPolygonPoints);
+                   .arg(segcore::kMinPolygonPoints)
+                   .arg(request.options.format == DatasetExportFormat::kMaskPng
+                            ? ", or that cover no pixel"
+                            : "");
   }
   if (!result.unreadable_label_lines.isEmpty())
   {

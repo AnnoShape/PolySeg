@@ -57,7 +57,8 @@ struct DatasetExportResult
   QString error;              // set when ok is false
   int exported_images = 0;    // images written to the output
   int exported_polygons = 0;  // polygons written
-  int skipped_polygons = 0;   // polygons left out: < 3 vertices, or zero area for boxes/COCO
+  // polygons left out: < 3 vertices, zero area for boxes/COCO, no pixel for masks
+  int skipped_polygons = 0;
   QVector<DatasetExportSkip> skipped_images;  // labeled images left out
   // Images whose label file has lines that could not be read exactly (skipped
   // lines or an ignored trailing token); the reason lists them. These images
@@ -71,8 +72,9 @@ struct DatasetExportResult
 QStringList DatasetSplitNames();
 
 // Files a previous export may have left in `output_directory`:
-// labels/*.txt and instances.json / instances_*.json. Nothing else is ever
-// considered exporter-owned.
+// labels/*.txt, instances.json / instances_*.json and, when mask_classes.json
+// exists, that file and masks/*.png. Nothing else is ever considered
+// exporter-owned.
 QStringList FindPreviousExportFiles(const QString& output_directory);
 
 // One "image: reason" line per skip, at most `max_lines` of them, followed by
@@ -87,12 +89,21 @@ QString FormatExportSkips(const QVector<DatasetExportSkip>& skips, int max_lines
 //     DatasetSplitNames() that has exported images. Image ids are 1-based
 //     positions in `images`: unique across the split files of one export, but
 //     not stable across exports when the image list changes.
+//   kMaskPng: <out>/masks/<image complete base name>.png, 8-bit greyscale in
+//     the size of the image, and <out>/mask_classes.json, which names the pixel
+//     values. 0 is background; the project classes are 1, 2, ... in their
+//     order, followed by class ids that only occur in label files, ascending.
+//     A pixel belongs to a polygon when its centre is inside
+//     (segcore::RasterizeOutline()); where polygons overlap, the later line of
+//     the label file wins, as it is drawn on top. Splits are not used.
 //
-// Vertices are clamped to the image ([0, w] x [0, h]), as the editor does.
+// Vertices are clamped to the image ([0, w] x [0, h]), as the editor does; masks
+// clip the polygon at the image edge instead.
 // Polygons with fewer than kMinPolygonPoints vertices are skipped; the box and
-// COCO formats also skip polygons with zero area or a zero-width/height box.
-// Images without a label file are not exported (an image reviewed as empty has
-// no label file either). Labeled images that cannot be exported are
+// COCO formats also skip polygons with zero area or a zero-width/height box, masks
+// those that cover no pixel. Images without a label file are not exported. An
+// image reviewed as empty (empty label file) gives an all-zero mask and is
+// skipped by the other formats. Labeled images that cannot be exported are
 // skipped and reported in DatasetExportResult::skipped_images: unreadable image
 // size, empty or unreadable label file, no exportable polygon, a label file
 // shared with an earlier image (a.png and a.jpg both use labels/a.txt), and for
@@ -102,6 +113,10 @@ QString FormatExportSkips(const QVector<DatasetExportSkip>& skips, int max_lines
 // The export fails without writing anything when:
 //   - the output directory is the project directory, <out>/labels is a
 //     symlink, or <out>/labels resolves to the project's labels directory;
+//   - <out>/masks is a symlink or resolves to the project directory or its
+//     images or labels directory (masks, or when mask_classes.json exists);
+//   - masks: there are more than 255 classes, or <out>/masks holds PNG files but
+//     no mask_classes.json tells that they come from an export;
 //   - nothing can be exported;
 //   - previous export files exist and replace_previous is false.
 // With replace_previous the new files are written first; previous export files

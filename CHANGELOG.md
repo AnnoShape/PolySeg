@@ -24,6 +24,8 @@ The section of a version is also the text of its release page.
   NoData like numeric TIFF files. On in new projects; in others see Project Settings > Import/Export.
 - NumPy arrays (`.npy`, two-dimensional) are annotated like numeric TIFF files. Listed in new projects;
   in others add `npy` to Project Settings > Import/Export > Raw Data Files > Extensions.
+- File > Export Dataset can write PNG masks for semantic segmentation (U-Net and others): one 8-bit
+  image per image, with the class as pixel value. Images reviewed as "no objects" give empty masks.
 
 ## 1.0.0
 

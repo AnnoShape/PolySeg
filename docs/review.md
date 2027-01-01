@@ -9,7 +9,7 @@ AI detection -> .meta (pending review) -> .txt (approved)
 | File | Status | Training | Export | Editable |
 |------|--------|----------|--------|----------|
 | `.txt` | Approved | Yes | Yes | Yes |
-| `.txt` (empty) | Reviewed, no objects | Yes (negative example) | No | Yes |
+| `.txt` (empty) | Reviewed, no objects | Yes (negative example) | Only as PNG mask | Yes |
 | `.meta` | Pending | No | No | Yes, before approval |
 | (none) | Not annotated | No | No | Yes |
 

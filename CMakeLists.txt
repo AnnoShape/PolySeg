@@ -389,7 +389,7 @@ target_link_libraries(labelstore PUBLIC
     atomicfile
 )
 
-# Dataset export (normalized .txt, boxes, COCO JSON); no widgets, QtGui only for image sizes
+# Dataset export (normalized .txt, boxes, COCO JSON, PNG masks); no widgets, QtGui for images
 add_library(datasetexport STATIC
     src/datasetexporter.cpp
     src/datasetexporter.h

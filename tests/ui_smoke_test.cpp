@@ -360,6 +360,25 @@ TEST(ImportExportSettingsTabTest, RoundTripKeepsConfig)
   ExpectRoundTrip(tab, config);
 }
 
+TEST(ImportExportSettingsTabTest, ExportFormatsRoundTrip)
+{
+  for (const DatasetExportFormat format :
+       {DatasetExportFormat::kSegmentation, DatasetExportFormat::kBoundingBox,
+        DatasetExportFormat::kCocoJson, DatasetExportFormat::kMaskPng})
+  {
+    ProjectConfig config;
+    DatasetExportOptions options;
+    options.format = format;
+    config.SetExportOptions(options);
+    ImportExportSettingsTab tab(config);
+    ExpectRoundTrip(tab, config);
+    // Only the normalized text formats have a precision
+    EXPECT_EQ(Child<QSpinBox>(&tab, "coord_precision_spinbox_")->isEnabled(),
+              format == DatasetExportFormat::kSegmentation ||
+                  format == DatasetExportFormat::kBoundingBox);
+  }
+}
+
 TEST(ImportExportSettingsTabTest, LoadShowsConfigValues)
 {
   ProjectConfig config = MakeNonDefaultConfig();
