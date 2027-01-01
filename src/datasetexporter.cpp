@@ -2,40 +2,66 @@
 
 #include <segcore/coco_serializer.h>
 #include <segcore/geometry.h>
+#include <segcore/rasterize.h>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIODevice>
+#include <QImage>
 #include <QImageReader>
-#include <QSaveFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
+#include "atomicfile.h"
 #include "labelstore.h"
 
 namespace
 {
 
-// Writes the whole file or nothing (QSaveFile commits by rename). Lines end with
-// '\n' on every platform, like LabelStore::WriteLabelText.
-// TODO: use atomicfile::WriteFile.
-bool WriteFileAtomically(const QString& path, const QByteArray& bytes, QString* error)
+// Largest value of an 8-bit mask pixel; 0 is the background.
+constexpr int kMaxMaskClasses = 255;
+
+// Writes the whole file or nothing, in a directory that is created on demand.
+bool WriteFileAtomically(const QString& path, const std::function<bool(QIODevice&)>& writer,
+                         QString* error)
 {
   if (!QDir().mkpath(QFileInfo(path).absolutePath()))
   {
     *error = QString("Cannot create directory for %1").arg(path);
     return false;
   }
-  QSaveFile file(path);
-  if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+  return atomicfile::WriteFile(path, writer, atomicfile::Mode::kBinary, error);
+}
+
+bool WriteFileAtomically(const QString& path, const QByteArray& bytes, QString* error)
+{
+  return WriteFileAtomically(
+      path, [&bytes](QIODevice& device) { return device.write(bytes) == bytes.size(); }, error);
+}
+
+QString MaskClassesPath(const QString& output_directory)
+{
+  return QDir(output_directory).filePath("mask_classes.json");
+}
+
+QStringList MaskFiles(const QString& output_directory)
+{
+  const QDir masks(output_directory + "/masks");
+  QStringList files;
+  for (const QString& name : masks.entryList({"*.png"}, QDir::Files, QDir::Name))
   {
-    *error = QString("Cannot write %1: %2").arg(path, file.errorString());
-    return false;
+    files.append(masks.filePath(name));
   }
-  return true;
+  return files;
 }
 
 QString CanonicalOrClean(const QString& path)
@@ -44,24 +70,39 @@ QString CanonicalOrClean(const QString& path)
   return canonical.isEmpty() ? QDir::cleanPath(QFileInfo(path).absoluteFilePath()) : canonical;
 }
 
-// Non-empty when the output could overwrite or delete the project's labels.
-QString ValidateOutputDirectory(const QString& project, const QString& output)
+// Non-empty when `folder`, which the export writes or cleans up, is a symbolic link or one of the
+// `reserved` directories.
+QString ValidateOutputFolder(const QString& folder, const QStringList& reserved)
+{
+  if (QFileInfo(folder).isSymLink())
+    return QString("%1 is a symbolic link; choose an output directory without one").arg(folder);
+  for (const QString& directory : reserved)
+  {
+    if (CanonicalOrClean(folder) == CanonicalOrClean(directory))
+      return QString("%1 is the project directory %2").arg(folder, directory);
+  }
+  return {};
+}
+
+// Non-empty when the output could overwrite or delete the project's files.
+QString ValidateOutputDirectory(const QString& project, const QString& output,
+                                DatasetExportFormat format)
 {
   if (CanonicalOrClean(output) == CanonicalOrClean(project))
   {
     return "The output directory must not be the project directory: its labels/ folder holds "
            "the project's own annotations";
   }
-  const QString output_labels = output + "/labels";
-  if (QFileInfo(output_labels).isSymLink())
+  QString error = ValidateOutputFolder(output + "/labels", {project + "/labels"});
+  // Other exports leave masks/ alone unless it is from an export
+  if (error.isEmpty() &&
+      (format == DatasetExportFormat::kMaskPng || QFile::exists(MaskClassesPath(output))))
   {
-    return QString("%1 is a symbolic link; choose an output directory without one")
-        .arg(output_labels);
+    error = ValidateOutputFolder(output + "/masks",
+                                 {project, project + "/labels", project + "/images"});
   }
-  if (CanonicalOrClean(output_labels) == CanonicalOrClean(project + "/labels"))
-  {
-    return QString("%1 is the project's labels directory").arg(output_labels);
-  }
+  if (!error.isEmpty())
+    return error;
   // Another PolySeg project keeps its annotations in labels/*.txt, which the
   // previous-export cleanup would otherwise delete.
   if (!QDir(output).entryList({"*.polyseg"}, QDir::Files).isEmpty())
@@ -86,6 +127,58 @@ bool IsZeroArea(const segcore::Segment& seg, int width, int height)
   return segcore::PolygonDoubleArea(seg.points) / (2.0 * extent) <= tolerance;
 }
 
+// True when all vertices lie on one line, up to the resolution of a label file (see IsZeroArea).
+// Unlike a zero area, this does not hold for an outline that crosses itself.
+bool IsCollinear(const std::vector<segcore::Point2D>& points, int width, int height)
+{
+  const double tolerance = 2e-6 * std::max(width, height);
+  double dx = 0.0;
+  double dy = 0.0;
+  for (const segcore::Point2D& p : points)
+  {
+    if (std::hypot(p.x - points[0].x, p.y - points[0].y) > std::hypot(dx, dy))
+    {
+      dx = p.x - points[0].x;
+      dy = p.y - points[0].y;
+    }
+  }
+  const double length = std::hypot(dx, dy);
+  return length <= tolerance ||
+         std::all_of(points.begin(), points.end(),
+                     [&](segcore::Point2D p) {
+                       return std::abs(dx * (p.y - points[0].y) - dy * (p.x - points[0].x)) <=
+                              tolerance * length;
+                     });
+}
+
+// Whether the polygon can be exported in `format`, see ExportDataset().
+bool IsExportable(const segcore::Segment& seg, DatasetExportFormat format, int width, int height)
+{
+  if (seg.points.size() < static_cast<size_t>(segcore::kMinPolygonPoints))
+    return false;
+  switch (format)
+  {
+    case DatasetExportFormat::kBoundingBox:
+    case DatasetExportFormat::kCocoJson:
+      return !IsZeroArea(seg, width, height);
+    case DatasetExportFormat::kMaskPng:
+      return !IsCollinear(seg.points, width, height);
+    case DatasetExportFormat::kSegmentation:
+      break;
+  }
+  return true;
+}
+
+// Pixel-edge convention: the image spans [0, w] x [0, h].
+void ClampToImage(const QSize& size, segcore::Segment* seg)
+{
+  for (segcore::Point2D& p : seg->points)
+  {
+    p.x = std::clamp(p.x, 0.0, static_cast<double>(size.width()));
+    p.y = std::clamp(p.y, 0.0, static_cast<double>(size.height()));
+  }
+}
+
 struct LabeledImage
 {
   int id = 0;  // 1-based position in the request's image list
@@ -93,7 +186,7 @@ struct LabeledImage
   QString split;  // empty without a split or for the .txt formats
   int width = 0;
   int height = 0;
-  std::vector<segcore::Segment> segments;  // exportable polygons only
+  std::vector<segcore::Segment> segments;  // exportable polygons only; empty: reviewed as empty
 };
 
 // Reads every labeled image of the request, applying the skip rules of
@@ -102,6 +195,7 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
                                                const LabelStore& store, DatasetExportResult* result)
 {
   const bool is_coco = request.options.format == DatasetExportFormat::kCocoJson;
+  const bool is_mask = request.options.format == DatasetExportFormat::kMaskPng;
   const bool use_splits = is_coco && !request.splits.isEmpty();
   const QStringList split_names = DatasetSplitNames();
   QMap<QString, QString> label_owner;  // label path -> first image using it
@@ -149,7 +243,8 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
     }
 
     const std::string text = store.ReadLabelText(image);
-    if (text.empty())
+    // An empty label file is a negative example; only masks can express one
+    if (text.empty() && !(is_mask && QFileInfo(label_path).size() == 0))
     {
       skip("label file is empty or cannot be read");
       continue;
@@ -168,15 +263,10 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
     LabeledImage entry;
     for (segcore::Segment& seg : parsed)
     {
-      for (segcore::Point2D& p : seg.points)
-      {
-        // Pixel-edge convention: the image spans [0, w] x [0, h]
-        p.x = std::clamp(p.x, 0.0, static_cast<double>(size.width()));
-        p.y = std::clamp(p.y, 0.0, static_cast<double>(size.height()));
-      }
-      if (seg.points.size() < static_cast<size_t>(segcore::kMinPolygonPoints) ||
-          (request.options.format != DatasetExportFormat::kSegmentation &&
-           IsZeroArea(seg, size.width(), size.height())))
+      // Masks are clipped when drawn, which keeps the direction of the edges
+      if (!is_mask)
+        ClampToImage(size, &seg);
+      if (!IsExportable(seg, request.options.format, size.width(), size.height()))
       {
         ++skipped;
         continue;
@@ -184,7 +274,7 @@ std::vector<LabeledImage> CollectLabeledImages(const DatasetExportRequest& reque
       entry.segments.push_back(std::move(seg));
     }
     result->skipped_polygons += skipped;
-    if (entry.segments.empty())
+    if (entry.segments.empty() && (!is_mask || skipped > 0))
     {
       skip(QString("no exportable polygon (%1 skipped)").arg(skipped));
       continue;
@@ -302,6 +392,123 @@ bool ExportCoco(const DatasetExportRequest& request, const std::vector<LabeledIm
   return true;
 }
 
+// Names the pixel values: value i + 1 is categories[i].
+QByteArray MaskClassesJson(const std::vector<segcore::CocoCategory>& categories)
+{
+  QJsonArray classes;
+  for (const segcore::CocoCategory& category : categories)
+  {
+    classes.append(QJsonObject{{"value", classes.size() + 1},
+                               {"class_id", category.id},
+                               {"name", QString::fromStdString(category.name)}});
+  }
+  return QJsonDocument(QJsonObject{{"background", 0}, {"classes", classes}}).toJson();
+}
+
+// Non-empty when the masks cannot be written.
+QString MaskProblem(const DatasetExportRequest& request, const std::vector<LabeledImage>& images)
+{
+  const size_t classes = BuildCategories(request, images).size();
+  if (classes > static_cast<size_t>(kMaxMaskClasses))
+  {
+    return QString("A mask can name at most %1 classes, but there are %2")
+        .arg(kMaxMaskClasses)
+        .arg(classes);
+  }
+  if (!QFile::exists(MaskClassesPath(request.output_directory)) &&
+      !MaskFiles(request.output_directory).isEmpty())
+  {
+    return QString(
+               "%1/masks holds PNG files that are not from an export; choose another output "
+               "directory")
+        .arg(request.output_directory);
+  }
+  return {};
+}
+
+// `images` have passed MaskProblem().
+bool ExportMasks(const DatasetExportRequest& request, const std::vector<LabeledImage>& images,
+                 DatasetExportResult* result)
+{
+  const std::vector<segcore::CocoCategory> categories = BuildCategories(request, images);
+  QMap<int, uchar> values;
+  for (size_t i = 0; i < categories.size(); ++i)
+  {
+    values.insert(categories[i].id, static_cast<uchar>(i + 1));
+  }
+
+  const LabelStore output(request.output_directory);
+  for (const LabeledImage& img : images)
+  {
+    auto skip = [&](const QString& reason) { result->skipped_images.append({img.file, reason}); };
+    QImage mask(img.width, img.height, QImage::Format_Grayscale8);
+    if (mask.isNull())
+    {
+      skip(QString("not enough memory for a mask of %1x%2 pixels").arg(img.width).arg(img.height));
+      continue;
+    }
+    mask.fill(0);
+    uchar* const pixels = mask.bits();
+    int drawn = 0;
+    for (const segcore::Segment& seg : img.segments)
+    {
+      const std::vector<segcore::PixelSpan> spans =
+          segcore::RasterizeOutline(seg.points, img.width, img.height);
+      drawn += spans.empty() ? 0 : 1;
+      for (const segcore::PixelSpan& span : spans)
+      {
+        std::memset(pixels + span.y * mask.bytesPerLine() + span.begin_x,
+                    values.value(seg.class_id), static_cast<size_t>(span.end_x - span.begin_x));
+      }
+    }
+    result->skipped_polygons += static_cast<int>(img.segments.size()) - drawn;
+    if (drawn == 0 && !img.segments.empty())
+    {
+      skip("no polygon covers the centre of a pixel");  // not a negative example
+      continue;
+    }
+
+    // Before the first mask: the file also marks the masks as exported ones
+    if (result->written_files.isEmpty())
+    {
+      const QString path = MaskClassesPath(request.output_directory);
+      if (!WriteFileAtomically(path, MaskClassesJson(categories), &result->error))
+        return false;
+      result->written_files.append(path);
+    }
+    const QString name = QFileInfo(output.LabelPath(img.file)).completeBaseName() + ".png";
+    const QString path = QDir(request.output_directory).filePath("masks/" + name);
+    if (!WriteFileAtomically(
+            path, [&mask](QIODevice& device) { return mask.save(&device, "PNG"); }, &result->error))
+      return false;
+    result->written_files.append(path);
+    result->exported_images++;
+    result->exported_polygons += drawn;
+  }
+  if (result->exported_images == 0)
+  {
+    result->error = "Nothing to export: every labeled image was skipped";
+    return false;
+  }
+  return true;
+}
+
+bool WriteDataset(const DatasetExportRequest& request, const std::vector<LabeledImage>& images,
+                  DatasetExportResult* result)
+{
+  switch (request.options.format)
+  {
+    case DatasetExportFormat::kCocoJson:
+      return ExportCoco(request, images, result);
+    case DatasetExportFormat::kMaskPng:
+      return ExportMasks(request, images, result);
+    case DatasetExportFormat::kSegmentation:
+    case DatasetExportFormat::kBoundingBox:
+      break;
+  }
+  return ExportText(request, images, result);
+}
+
 }  // namespace
 
 QStringList DatasetSplitNames()
@@ -336,6 +543,10 @@ QStringList FindPreviousExportFiles(const QString& output_directory)
   {
     files.append(out.filePath(name));
   }
+  // The classes file last: while masks are left, it tells that they were exported
+  const QString mask_classes = MaskClassesPath(output_directory);
+  if (QFile::exists(mask_classes))
+    files += MaskFiles(output_directory) + QStringList{mask_classes};
   return files;
 }
 
@@ -347,7 +558,8 @@ DatasetExportResult ExportDataset(const DatasetExportRequest& request)
     result.error = "Project and output directories are required";
     return result;
   }
-  result.error = ValidateOutputDirectory(request.project_directory, request.output_directory);
+  result.error = ValidateOutputDirectory(request.project_directory, request.output_directory,
+                                         request.options.format);
   if (!result.error.isEmpty())
     return result;
 
@@ -369,6 +581,13 @@ DatasetExportResult ExportDataset(const DatasetExportRequest& request)
     return result;
   }
 
+  if (request.options.format == DatasetExportFormat::kMaskPng)
+  {
+    result.error = MaskProblem(request, images);
+    if (!result.error.isEmpty())
+      return result;
+  }
+
   if (!QDir().mkpath(request.output_directory))
   {
     result.error = QString("Cannot create %1").arg(request.output_directory);
@@ -376,9 +595,7 @@ DatasetExportResult ExportDataset(const DatasetExportRequest& request)
   }
   // New files first (each replaced atomically), then remove only the previous files
   // this export did not rewrite: a failed write keeps the previous export usable.
-  result.ok = request.options.format == DatasetExportFormat::kCocoJson
-                  ? ExportCoco(request, images, &result)
-                  : ExportText(request, images, &result);
+  result.ok = WriteDataset(request, images, &result);
   if (!result.ok)
     return result;
   for (const QString& file : previous)

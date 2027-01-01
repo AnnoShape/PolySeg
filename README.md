@@ -69,7 +69,7 @@ annotation tool that can be scripted.
 
 **Datasets** ([import and export](docs/import-export.md))
 - Import of polygons from COCO JSON, YOLO segmentation and LabelMe
-- Export as normalized polygons, normalized bounding boxes or COCO JSON
+- Export as normalized polygons, normalized bounding boxes, COCO JSON or PNG masks
 - Reproducible train/val/test splits
 
 **AI plugins** ([plugin system](docs/plugins.md))
@@ -118,7 +118,8 @@ The [manual](docs/README.md) covers every feature. Frequently used pages:
 - Linux on x86_64 is the only tested and supported platform.
 - A label line holds one outline: holes are not stored, and an object in several parts becomes
   several polygons.
-- Images reviewed as "no objects" are used for training but are left out of a dataset export.
+- Images reviewed as "no objects" are used for training but are left out of a dataset export,
+  except as PNG masks.
 - Measured values are read from text files (TXT, ASC), one-band TIFF files, 16-bit greyscale PNG files,
   NumPy arrays and FLIR JPEG files. For radiometric files of other cameras, export the matrix with the
   camera software first.

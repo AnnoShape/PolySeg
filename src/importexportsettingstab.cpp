@@ -57,6 +57,7 @@ ImportExportSettingsTab::ImportExportSettingsTab(ProjectConfig& config, QWidget*
   ui_->export_format_combo_->setItemData(0, static_cast<int>(DatasetExportFormat::kSegmentation));
   ui_->export_format_combo_->setItemData(1, static_cast<int>(DatasetExportFormat::kBoundingBox));
   ui_->export_format_combo_->setItemData(2, static_cast<int>(DatasetExportFormat::kCocoJson));
+  ui_->export_format_combo_->setItemData(3, static_cast<int>(DatasetExportFormat::kMaskPng));
   connect(ui_->export_format_combo_, &QComboBox::currentIndexChanged, this,
           &ImportExportSettingsTab::UpdateExportControls);
   connect(ui_->raw_auto_range_checkbox_, &QCheckBox::toggled, ui_->raw_range_widget_,
@@ -193,10 +194,12 @@ void ImportExportSettingsTab::SaveToConfig(ProjectConfig& config)
 
 void ImportExportSettingsTab::UpdateExportControls()
 {
-  // COCO coordinates are integer pixels: the precision does not apply.
-  const bool is_coco = SelectedExportFormat() == DatasetExportFormat::kCocoJson;
-  ui_->coord_precision_label_->setEnabled(!is_coco);
-  ui_->coord_precision_spinbox_->setEnabled(!is_coco);
+  // COCO and masks use pixels: the precision does not apply.
+  const DatasetExportFormat format = SelectedExportFormat();
+  const bool normalized =
+      format == DatasetExportFormat::kSegmentation || format == DatasetExportFormat::kBoundingBox;
+  ui_->coord_precision_label_->setEnabled(normalized);
+  ui_->coord_precision_spinbox_->setEnabled(normalized);
 }
 
 DatasetExportFormat ImportExportSettingsTab::SelectedExportFormat() const

@@ -10,6 +10,7 @@ add_library(segcore STATIC
     src/display.cpp
     src/annotation_set.cpp
     src/mask_polygons.cpp
+    src/rasterize.cpp
     src/project.cpp
 )
 

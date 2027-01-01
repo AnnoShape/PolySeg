@@ -459,6 +459,11 @@
               <string>COCO JSON (pixels)</string>
              </property>
             </item>
+            <item>
+             <property name="text">
+              <string>PNG masks (class per pixel)</string>
+             </property>
+            </item>
            </widget>
           </item>
           <item row="1" column="0">
@@ -473,7 +478,7 @@
             <item>
              <widget class="QSpinBox" name="coord_precision_spinbox_">
               <property name="toolTip">
-               <string>Decimal places of exported normalized .txt files. Project labels are always saved with 6 decimals; COCO JSON uses pixel coordinates.</string>
+               <string>Decimal places of exported normalized .txt files. Project labels are always saved with 6 decimals; COCO JSON and PNG masks use pixels.</string>
               </property>
               <property name="suffix">
                <string> decimal places</string>
@@ -507,7 +512,7 @@
           <item row="2" column="0" colspan="2">
            <widget class="QLabel" name="export_hint_label_">
             <property name="text">
-             <string>Used by File &gt; Export Dataset. COCO JSON writes one file per train/val/test split when splits are enabled.</string>
+             <string>Used by File &gt; Export Dataset. COCO JSON writes one file per train/val/test split when splits are enabled; the other formats do not separate splits. PNG masks are 8-bit images for semantic segmentation: 0 is background, mask_classes.json names the other values.</string>
             </property>
             <property name="wordWrap">
              <bool>true</bool>

@@ -1,6 +1,7 @@
 #include "datasetexporter.h"
 
 #include <gtest/gtest.h>
+#include <segcore/mask_polygons.h>
 
 #include <QDir>
 #include <QFile>
@@ -11,6 +12,7 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 
+#include <string>
 #include <vector>
 
 #include "labelstore.h"
@@ -27,7 +29,7 @@ segcore::Segment MakeSegment(int class_id, std::vector<segcore::Point2D> points)
   return s;
 }
 
-const QStringList kAllFormats = {"segmentation", "bbox", "coco"};
+const QStringList kAllFormats = {"segmentation", "bbox", "coco", "mask"};
 
 DatasetExportFormat Format(const QString& name)
 {
@@ -125,12 +127,14 @@ class DatasetExporterTest : public ::testing::Test
 
 TEST(DatasetExportFormatTest, StringRoundTrip)
 {
-  for (DatasetExportFormat f : {DatasetExportFormat::kSegmentation,
-                                DatasetExportFormat::kBoundingBox, DatasetExportFormat::kCocoJson})
+  for (DatasetExportFormat f :
+       {DatasetExportFormat::kSegmentation, DatasetExportFormat::kBoundingBox,
+        DatasetExportFormat::kCocoJson, DatasetExportFormat::kMaskPng})
   {
     EXPECT_EQ(DatasetExportFormatFromString(DatasetExportFormatToString(f)), f);
   }
   EXPECT_EQ(DatasetExportFormatToString(DatasetExportFormat::kBoundingBox), "bbox");
+  EXPECT_EQ(DatasetExportFormatToString(DatasetExportFormat::kMaskPng), "mask");
   EXPECT_FALSE(DatasetExportFormatFromString("").has_value());
   EXPECT_FALSE(DatasetExportFormatFromString("yolo-obb").has_value());
 }
@@ -546,6 +550,300 @@ TEST_F(DatasetExporterTest, Utf8FileNameInCoco)
                 .toObject()["file_name"]
                 .toString(),
             name);
+}
+
+namespace
+{
+
+class MaskExportTest : public DatasetExporterTest
+{
+ protected:
+  void SetUp() override
+  {
+    DatasetExporterTest::SetUp();
+    request_.options.format = DatasetExportFormat::kMaskPng;
+    AddImage("s.png", 6, 4);
+    request_.images = {"s.png"};
+  }
+
+  void Label(const QString& image, const std::vector<segcore::Segment>& segments, int width = 6,
+             int height = 4)
+  {
+    ASSERT_TRUE(store_.WriteLabels(image, segments, width, height));
+  }
+
+  // The pixel values as digits, one string per row; the file has to be 8-bit greyscale.
+  std::vector<std::string> ReadMask(const QString& name) const
+  {
+    const QByteArray bytes = ReadFile(output_ + "/masks/" + name);
+    EXPECT_GT(bytes.size(), 26);
+    if (bytes.size() <= 26)
+      return {};
+    EXPECT_EQ(bytes[24], 8);  // IHDR: bit depth
+    EXPECT_EQ(bytes[25], 0);  // IHDR: colour type greyscale
+    for (const char* chunk : {"PLTE", "gAMA", "sRGB", "iCCP", "tRNS"})
+      EXPECT_FALSE(bytes.contains(chunk)) << chunk;
+    const QImage mask = QImage::fromData(bytes);
+    EXPECT_EQ(mask.format(), QImage::Format_Grayscale8);
+    std::vector<std::string> rows;
+    for (int y = 0; y < mask.height(); ++y)
+    {
+      std::string row;
+      for (int x = 0; x < mask.width(); ++x)
+        row += static_cast<char>('0' + mask.constScanLine(y)[x]);
+      rows.push_back(row);
+    }
+    return rows;
+  }
+
+  QJsonArray Classes() const
+  {
+    const QJsonObject json = ReadJson(output_ + "/mask_classes.json");
+    EXPECT_EQ(json["background"].toInt(-1), 0);
+    return json["classes"].toArray();
+  }
+};
+
+using Rows = std::vector<std::string>;
+
+segcore::Segment Square(int class_id, double x0, double y0, double x1, double y1)
+{
+  return MakeSegment(class_id, {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}});
+}
+
+}  // namespace
+
+TEST_F(MaskExportTest, WritesClassValuesAndLaterPolygonWins)
+{
+  Label("s.png", {Square(1, 0, 0, 3, 3), Square(0, 2, 1, 5, 4)});
+  const DatasetExportResult result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok) << result.error.toStdString();
+  EXPECT_EQ(result.exported_images, 1);
+  EXPECT_EQ(result.exported_polygons, 2);
+  EXPECT_EQ(result.skipped_polygons, 0);
+  EXPECT_EQ(result.written_files,
+            (QStringList{output_ + "/mask_classes.json", output_ + "/masks/s.png"}));
+  EXPECT_EQ(ReadMask("s.png"), (Rows{"222000", "221110", "221110", "001110"}));
+  EXPECT_FALSE(QFile::exists(output_ + "/labels"));
+}
+
+// The value follows the order of the project classes, not their ids; ids only found in label
+// files come after them.
+TEST_F(MaskExportTest, ClassesFileNamesTheValues)
+{
+  request_.classes = {{5, "foot"}, {2, "leg"}};
+  Label("s.png", {Square(9, 0, 0, 1, 1), Square(7, 1, 0, 2, 1), Square(2, 2, 0, 3, 1),
+                  Square(5, 3, 0, 4, 1)});
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  EXPECT_EQ(ReadMask("s.png"), (Rows{"432100", "000000", "000000", "000000"}));
+  const QJsonArray classes = Classes();
+  ASSERT_EQ(classes.size(), 4);
+  const QVector<int> ids = {5, 2, 7, 9};
+  const QStringList names = {"foot", "leg", "class_7", "class_9"};
+  for (int i = 0; i < 4; ++i)
+  {
+    const QJsonObject entry = classes[i].toObject();
+    EXPECT_EQ(entry["value"].toInt(), i + 1);
+    EXPECT_EQ(entry["class_id"].toInt(), ids[i]);
+    EXPECT_EQ(entry["name"].toString(), names[i]);
+  }
+}
+
+TEST_F(MaskExportTest, AtMost255Classes)
+{
+  request_.classes.clear();
+  for (int i = 0; i < 255; ++i)
+    request_.classes.append({i, QString("c%1").arg(i)});
+  Label("s.png", {Square(254, 0, 0, 6, 4)});
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  const QImage mask(output_ + "/masks/s.png");
+  ASSERT_EQ(mask.format(), QImage::Format_Grayscale8);
+  EXPECT_EQ(mask.constScanLine(3)[5], 255);
+
+  request_.output_directory = output_dir_.path() + "/refused";
+  request_.classes.append({255, "one too many"});
+  const DatasetExportResult result = ExportDataset(request_);
+  EXPECT_FALSE(result.ok);
+  EXPECT_TRUE(result.error.contains("255")) << result.error.toStdString();
+  EXPECT_FALSE(QFile::exists(request_.output_directory));
+}
+
+TEST_F(MaskExportTest, HolesAndPolygonsBeyondTheImage)
+{
+  // A ring around the pixels (2, 1) and (3, 1), connected by a bridge
+  Label("s.png",
+        {MakeSegment(
+            0, {{1, 0}, {2, 1}, {2, 2}, {4, 2}, {4, 1}, {2, 1}, {1, 0}, {5, 0}, {5, 3}, {1, 3}})});
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  EXPECT_EQ(ReadMask("s.png"), (Rows{"011110", "010010", "011110", "000000"}));
+
+  // A triangle that leaves the image on the left: clamped vertices would change its slope
+  WriteFile(project_ + "/labels/s.txt", "0 -0.5 0 0.5 0 -0.5 1.5\n");
+  request_.replace_previous = true;
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  EXPECT_EQ(ReadMask("s.png"), (Rows{"110000", "100000", "000000", "000000"}));
+}
+
+// Only an image reviewed as empty is a negative example.
+TEST_F(MaskExportTest, OnlyReviewedEmptyImagesGiveZeroMasks)
+{
+  for (const QString& name : {QString("blank.png"), QString("bad.png"), QString("tiny.png"),
+                              QString("line.png"), QString("none.png")})
+    AddImage(name, 6, 4);
+  request_.images = {"s.png", "blank.png", "bad.png", "tiny.png", "line.png", "none.png"};
+  WriteFile(project_ + "/labels/s.txt", "");
+  WriteFile(project_ + "/labels/blank.txt", "\n");
+  WriteFile(project_ + "/labels/bad.txt", "0 0.1 0.2 0.3 0.4\n");
+  Label("tiny.png", {Square(0, 1.6, 1.6, 2.4, 2.4)});
+  Label("line.png", {MakeSegment(0, {{0.5, 0.5}, {1.5, 1.5}, {3.5, 3.5}}),
+                     MakeSegment(0, {{2, 2}, {2, 2}, {2, 2}})});
+  const DatasetExportResult result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok) << result.error.toStdString();
+  EXPECT_EQ(result.exported_images, 2);
+  EXPECT_EQ(result.exported_polygons, 0);
+  EXPECT_EQ(result.skipped_polygons, 4);
+  EXPECT_EQ(ReadMask("s.png"), Rows(4, "000000"));
+  EXPECT_EQ(ReadMask("blank.png"), Rows(4, "000000"));
+  EXPECT_EQ(SkippedNames(result), (QStringList{"bad.png", "line.png", "tiny.png"}));
+  EXPECT_EQ(ReasonFor(result, "tiny.png"), "no polygon covers the centre of a pixel");
+  EXPECT_EQ(QDir(output_ + "/masks").entryList(QDir::Files).size(), 2);
+
+  // Nothing but skipped images: no file at all
+  request_.images = {"tiny.png"};
+  request_.output_directory = output_dir_.path() + "/none";
+  const DatasetExportResult nothing = ExportDataset(request_);
+  EXPECT_FALSE(nothing.ok);
+  EXPECT_TRUE(nothing.error.startsWith("Nothing to export"));
+  EXPECT_TRUE(nothing.written_files.isEmpty());
+}
+
+TEST_F(MaskExportTest, SelfIntersectingPolygonIsDrawn)
+{
+  // Both triangles have the same area, so the signed area is zero
+  Label("s.png", {MakeSegment(0, {{0, 0}, {4, 3.2}, {4, 0}, {0, 3.2}})});
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  EXPECT_EQ(ReadMask("s.png"), (Rows{"100100", "111100", "100100", "000000"}));
+}
+
+TEST_F(MaskExportTest, TracingTheMaskGivesTheSameLabels)
+{
+  const std::vector<segcore::Point2D> shape = {{1, 0}, {4, 0}, {4, 2}, {5, 2},
+                                               {5, 4}, {2, 4}, {2, 2}, {1, 2}};
+  Label("s.png", {MakeSegment(0, shape)});
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  const QImage image(output_ + "/masks/s.png");
+  std::vector<uint8_t> mask;
+  for (int y = 0; y < image.height(); ++y)
+    mask.insert(mask.end(), image.constScanLine(y), image.constScanLine(y) + image.width());
+  const segcore::MaskPolygons traced = segcore::TraceMask(mask, 6, 4);
+  ASSERT_EQ(traced.outer.size(), 1U);
+  EXPECT_TRUE(traced.holes.empty());
+  EXPECT_EQ(traced.outer[0], shape);
+}
+
+TEST_F(MaskExportTest, FileNamesAndSharedStem)
+{
+  AddImage("s.bmp", 6, 4, "BMP");
+  AddImage("x.y.PNG", 6, 4);
+  request_.images = {"s.png", "s.bmp", "x.y.PNG"};
+  request_.splits = {{"s.png", "train"}, {"x.y.PNG", "val"}};  // not used by masks
+  Label("s.png", {Square(0, 0, 0, 1, 1)});
+  Label("x.y.PNG", {Square(0, 0, 0, 1, 1)});
+  const DatasetExportResult result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok);
+  EXPECT_EQ(SkippedNames(result), QStringList{"s.bmp"});
+  EXPECT_EQ(QDir(output_ + "/masks").entryList(QDir::Files), (QStringList{"s.png", "x.y.png"}));
+}
+
+TEST_F(MaskExportTest, ReplacesExactlyTheFilesOfAnEarlierExport)
+{
+  Label("s.png", {Square(0, 0, 0, 1, 1)});
+  ASSERT_TRUE(ExportDataset(request_).ok);
+  WriteFile(output_ + "/masks/stale.png", "old");
+  WriteFile(output_ + "/masks/notes.txt", "keep");
+  WriteFile(output_ + "/labels/stale.txt", "old");
+  EXPECT_EQ(FindPreviousExportFiles(output_),
+            (QStringList{output_ + "/labels/stale.txt", output_ + "/masks/s.png",
+                         output_ + "/masks/stale.png", output_ + "/mask_classes.json"}));
+  EXPECT_FALSE(ExportDataset(request_).ok);
+
+  request_.replace_previous = true;
+  DatasetExportResult result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok) << result.error.toStdString();
+  EXPECT_EQ(result.removed_files,
+            (QStringList{output_ + "/labels/stale.txt", output_ + "/masks/stale.png"}));
+
+  request_.options.format = DatasetExportFormat::kSegmentation;
+  result = ExportDataset(request_);
+  ASSERT_TRUE(result.ok) << result.error.toStdString();
+  EXPECT_FALSE(QFile::exists(output_ + "/masks/s.png"));
+  EXPECT_FALSE(QFile::exists(output_ + "/mask_classes.json"));
+  EXPECT_TRUE(QFile::exists(output_ + "/masks/notes.txt"));
+}
+
+// PNG files in masks/ without the classes file belong to the user.
+TEST_F(MaskExportTest, ForeignMasksAreNeverTouched)
+{
+  Label("s.png", {Square(0, 0, 0, 1, 1)});
+  WriteFile(output_ + "/masks/s.png", "mine");
+  EXPECT_TRUE(FindPreviousExportFiles(output_).isEmpty());
+  request_.replace_previous = true;
+  const DatasetExportResult result = ExportDataset(request_);
+  EXPECT_FALSE(result.ok);
+  EXPECT_TRUE(result.error.contains("not from an export")) << result.error.toStdString();
+  request_.options.format = DatasetExportFormat::kCocoJson;
+  EXPECT_TRUE(ExportDataset(request_).ok);
+  EXPECT_EQ(ReadFile(output_ + "/masks/s.png"), QByteArray("mine"));
+}
+
+TEST_F(MaskExportTest, MasksFolderOfTheProjectIsRefused)
+{
+  SKIP_ON_WINDOWS("needs symbolic links");
+  Label("s.png", {Square(0, 0, 0, 1, 1)});
+  const QByteArray image = ReadFile(project_ + "/images/s.png");
+  // The project's images/ is a link to the folder the masks would go to
+  ASSERT_TRUE(QDir().mkpath(output_));
+  ASSERT_TRUE(QDir().rename(project_ + "/images", output_ + "/masks"));
+  ASSERT_TRUE(QFile::link(output_ + "/masks", project_ + "/images"));
+  request_.replace_previous = true;
+  EXPECT_TRUE(ExportDataset(request_).error.contains("/images"));
+
+  request_.output_directory = output_dir_.path() + "/linked";
+  ASSERT_TRUE(QDir().mkpath(request_.output_directory));
+  ASSERT_TRUE(QFile::link(output_ + "/masks", request_.output_directory + "/masks"));
+  EXPECT_TRUE(ExportDataset(request_).error.contains("symbolic link"));
+  // A classes file would make the other formats clean up masks/
+  WriteFile(request_.output_directory + "/mask_classes.json", "{}");
+  request_.options.format = DatasetExportFormat::kSegmentation;
+  EXPECT_TRUE(ExportDataset(request_).error.contains("symbolic link"));
+  EXPECT_EQ(ReadFile(output_ + "/masks/s.png"), image);
+}
+
+TEST_F(MaskExportTest, WriteFailuresAreReported)
+{
+  Label("s.png", {Square(0, 0, 0, 1, 1)});
+  ASSERT_TRUE(QDir().mkpath(output_ + "/masks/s.png"));  // a directory: cannot be written
+  DatasetExportResult result = ExportDataset(request_);
+  EXPECT_FALSE(result.ok);
+  EXPECT_TRUE(result.error.contains("masks/s.png")) << result.error.toStdString();
+
+  request_.output_directory = output_dir_.path() + "/other";
+  ASSERT_TRUE(QDir().mkpath(request_.output_directory + "/mask_classes.json"));
+  request_.replace_previous = true;
+  result = ExportDataset(request_);
+  EXPECT_FALSE(result.ok);
+  EXPECT_TRUE(result.error.contains("mask_classes.json")) << result.error.toStdString();
+  EXPECT_FALSE(QFile::exists(request_.output_directory + "/masks"));
+}
+
+TEST_F(MaskExportTest, ImpossibleImageSizeIsSkipped)
+{
+  WriteFile(project_ + "/labels/s.txt", "");
+  request_.image_size = [](const QString&) { return QSize(2000000000, 2000000000); };
+  const DatasetExportResult result = ExportDataset(request_);
+  EXPECT_FALSE(result.ok);
+  EXPECT_TRUE(ReasonFor(result, "s.png").startsWith("not enough memory"))
+      << ReasonFor(result, "s.png").toStdString();
 }
 
 TEST(DatasetExporterArgsTest, RequiresDirectories)

@@ -56,6 +56,20 @@ TEST(ProjectConfigExportTest, SaveLoadRoundTrip)
   EXPECT_EQ(export_json["precision"].toInt(), 3);
 }
 
+TEST(ProjectConfigExportTest, MaskFormatRoundTrip)
+{
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  ProjectConfig saved;
+  DatasetExportOptions options;
+  options.format = DatasetExportFormat::kMaskPng;
+  saved.SetExportOptions(options);
+  ASSERT_TRUE(saved.SaveToFile(dir.filePath("p.polyseg")));
+  ProjectConfig loaded;
+  ASSERT_TRUE(loaded.LoadFromFile(dir.filePath("p.polyseg")));
+  EXPECT_EQ(loaded.GetExportOptions().format, DatasetExportFormat::kMaskPng);
+}
+
 // Projects saved before the export options existed open with the defaults.
 TEST(ProjectConfigExportTest, LegacyProjectUsesDefaults)
 {

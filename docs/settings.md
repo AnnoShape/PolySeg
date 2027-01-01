@@ -100,8 +100,8 @@ Used by **File > Export Dataset** (see [Dataset Export](import-export.md#dataset
 
 | Setting | Options | Description |
 |---------|---------|-------------|
-| Export Format | Segmentation (normalized), Bounding Box (normalized), COCO JSON (pixels) | Default: Segmentation |
-| Coordinate Precision | 3-10 | Decimals of the normalized `.txt` formats (default 6); not used by COCO JSON |
+| Export Format | Segmentation (normalized), Bounding Box (normalized), COCO JSON (pixels), PNG masks (class per pixel) | Default: Segmentation |
+| Coordinate Precision | 3-10 | Decimals of the normalized `.txt` formats (default 6); not used by COCO JSON and PNG masks |
 
 These settings do not change the project's own `labels/*.txt`, which always use 6 decimals.
 
