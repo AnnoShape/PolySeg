@@ -28,6 +28,8 @@ The section of a version is also the text of its release page.
   image per image, with the class as pixel value. Images reviewed as "no objects" give empty masks.
 - Value Wand (Edge Assist, `W`): click an object to outline it by its pixel values, without a plugin.
   The threshold is that of Otsu's method plus a constant that `Shift+Wheel` changes.
+- Thermal TXT files with one line per image column (`320 240`, then 320 lines of 240 values) are read.
+  They were refused before.
 
 ## 1.0.0
 

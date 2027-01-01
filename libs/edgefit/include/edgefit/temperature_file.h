@@ -45,7 +45,9 @@ struct TemperatureMatrix
 // reshaped). If expected_width/height are given (> 0) and the block holds exactly
 // width*height numbers as irregular rows, a flat list, or equal rows shorter than
 // expected_width (wrapped rows, other than the exact transpose), it is reshaped to
-// the expected size.
+// the expected size. Lines that hold the columns of the image are turned into rows: that is so
+// when the header row says "W H", the block has exactly W lines of H values, W != H, and no other
+// size is expected.
 TemperatureMatrix ParseTemperatureText(const std::string& text, int expected_width = 0,
                                        int expected_height = 0, std::string* error = nullptr);
 

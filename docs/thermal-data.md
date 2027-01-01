@@ -13,12 +13,17 @@ PolySeg is used with frames from different cameras and resolutions, for example:
 | Camera export | Size | Layout |
 |---------------|------|--------|
 | TXT matrix | 320x240 | First line `320 240`, then one row of values per line, space separated, decimal comma (`22,7`) |
+| TXT matrix by columns | 320x240 | First line `320 240`, then 320 lines of 240 values: one line per image column |
 | ASC export | 640x480 | Header lines (for example a `[Settings]` block), then tab separated values with decimal comma |
 
 The temperature parser used by Edge Assist and temperature statistics
 accepts whitespace, tab, `;` or `,` separators, decimal comma or decimal point, free-text header
 lines, an optional `width height` header row and a leading row-index column. It decides per file
 whether `,` is a decimal separator or a value separator.
+
+Files that hold one line per image column are recognised by their first line: `320 240` followed by
+exactly 320 lines of 240 values. Without the size in the first line such a file is read as written, a
+240x320 matrix.
 
 ## How Temperature Data Reaches a Project
 

@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <utility>
 
 using edgefit::GrayToTemperature;
 using edgefit::ParseTemperatureText;
@@ -293,6 +294,37 @@ TEST(TemperatureFileTest, TransposedUniformRowsKeepOwnShape)
   EXPECT_EQ(m.width, 3);
   EXPECT_EQ(m.height, 2);
   EXPECT_FLOAT_EQ(m.values[3], 4.0f);
+}
+
+// The header says 4 x 3, the four lines are the columns of the image.
+TEST(TemperatureFileTest, LinesWithColumnsAreTransposed)
+{
+  const std::string text = "4 3\n1 5 9\n2 6 10\n3 7 11\n4 8 12\n";
+  for (const auto& [w, h] : {std::pair{0, 0}, std::pair{4, 3}})
+  {
+    std::string err;
+    const auto m = ParseTemperatureText(text, w, h, &err);
+    ASSERT_TRUE(m.IsValid()) << err;
+    EXPECT_EQ(m.width, 4);
+    EXPECT_EQ(m.height, 3);
+    for (size_t i = 0; i < m.values.size(); ++i)
+      EXPECT_FLOAT_EQ(m.values[i], static_cast<float>(i + 1)) << i;
+  }
+  // An image of the shape of the lines: the header names rows and columns
+  std::string err;
+  const auto as_written = ParseTemperatureText(text, 3, 4, &err);
+  ASSERT_TRUE(as_written.IsValid()) << err;
+  EXPECT_EQ(as_written.width, 3);
+  EXPECT_FLOAT_EQ(as_written.values[1], 5.0f);
+}
+
+TEST(TemperatureFileTest, MissingCellOfAColumnFileIsFilledFromItsNeighbour)
+{
+  std::string err;
+  const auto m = ParseTemperatureText("4 3\n1 1 1\n1 1 1\n9 9 9\n9 -9999 9\n", 0, 0, &err);
+  ASSERT_TRUE(m.IsValid()) << err;
+  EXPECT_EQ(m.missing_count, 1u);
+  EXPECT_FLOAT_EQ(m.values[7], 9.0f);
 }
 
 struct ShapeCase

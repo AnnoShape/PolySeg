@@ -336,6 +336,9 @@ TemperatureMatrix ParseLines(const std::vector<std::string>& lines, bool comma_d
                                [&](const auto& l, const auto& r) { return total(l) < total(r); });
   std::vector<std::vector<float>> rows = *best;
 
+  // The size in the header row; 0 without one.
+  size_t header_width = 0;
+  size_t header_height = 0;
   // Optional "width height" header row, followed by rows of any width other than two
   // (two-column rows would make a data row indistinguishable from the header).
   if (rows.size() > 1 && rows.front().size() == 2 && rows[1].size() != 2 &&
@@ -345,6 +348,8 @@ TemperatureMatrix ParseLines(const std::vector<std::string>& lines, bool comma_d
     const int hh = static_cast<int>(rows.front()[1]);
     if (static_cast<size_t>(hw) * static_cast<size_t>(hh) == total(rows) - 2)
     {
+      header_width = static_cast<size_t>(hw);
+      header_height = static_cast<size_t>(hh);
       if (expected_width <= 0)
         expected_width = hw;
       if (expected_height <= 0)
@@ -373,6 +378,19 @@ TemperatureMatrix ParseLines(const std::vector<std::string>& lines, bool comma_d
   const auto w = static_cast<size_t>(std::max(expected_width, 0));
   const auto h = static_cast<size_t>(std::max(expected_height, 0));
   const bool transposed = uniform && cols == h && rows.size() == w;
+  // Some cameras write one line per image column: the header tells it from a matrix of H x W,
+  // unless the image has the shape of the lines.
+  const bool column_wise = transposed && header_width == w && header_height == h && w != h;
+  if (column_wise)
+  {
+    result.width = expected_width;
+    result.height = expected_height;
+    result.values.reserve(n);
+    for (size_t y = 0; y < h; ++y)
+      for (const auto& column : rows)
+        result.values.push_back(column[y]);
+    return FillMissing(&result, error) ? result : TemperatureMatrix{};
+  }
   if (has_expected && n == w * h && !transposed)
   {
     // Irregular rows, flat list, one value per line or wrapped rows.
