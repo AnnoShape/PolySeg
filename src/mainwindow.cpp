@@ -3617,6 +3617,15 @@ void MainWindow::ApplyShortcuts()
       if (action)
       {
         action->setShortcut(QKeySequence(it.value()));
+        // Tooltips of the form "Name (key) - description" name the key in use.
+        static const QRegularExpression kKeyInTip("^([^()]+?)(?: \\(.*?\\))? - ");
+        const QString key = action->shortcut().toString(QKeySequence::NativeText);
+        const QRegularExpressionMatch tip = kKeyInTip.match(action->toolTip());
+        if (tip.hasMatch())
+        {
+          action->setToolTip(tip.captured(1) + (key.isEmpty() ? "" : " (" + key + ")") + " - " +
+                             action->toolTip().mid(tip.capturedLength()));
+        }
       }
     }
   }

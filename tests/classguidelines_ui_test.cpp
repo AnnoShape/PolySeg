@@ -14,8 +14,10 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QToolTip>
@@ -226,7 +228,10 @@ TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowDecodesImagesAtDisplaySiz
   const QUrl url = QUrl::fromLocalFile(QFileInfo(path).canonicalFilePath());
   const QImage shown =
       browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>();
-  EXPECT_EQ(shown.size(), QSize(240, 120));
+  // As wide as the window allows, without a horizontal scroll bar
+  EXPECT_GE(shown.width(), 240);
+  EXPECT_LT(shown.width(), window.width());
+  EXPECT_EQ(shown.height(), shown.width() / 2);
 
   // Same content: the document is not rebuilt (the registered image stays).
   QImage marker(1, 1, QImage::Format_RGB32);
@@ -234,6 +239,63 @@ TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowDecodesImagesAtDisplaySiz
   window.ShowClass(config_, project_.path(), leg->id);
   EXPECT_EQ(browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>().size(),
             QSize(1, 1));
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, GuidelineWindowImagesFollowItsWidth)
+{
+  QImage big(1200, 600, QImage::Format_RGB32);
+  big.fill(Qt::green);
+  ASSERT_TRUE(big.save(project_.filePath("big.png")));
+  ProjectClass* leg = config_.GetClass(config_.GetClasses()[0].id);
+  leg->example_images = {"big.png"};
+  ClassGuidelineWindow window;
+  window.ShowClass(config_, project_.path(), leg->id);
+  auto* browser = window.findChild<QTextBrowser*>();
+  ASSERT_NE(browser, nullptr);
+  const QUrl url = QUrl::fromLocalFile(QFileInfo(project_.filePath("big.png")).canonicalFilePath());
+  const auto width = [&]()
+  {
+    return browser->document()->resource(QTextDocument::ImageResource, url).value<QImage>().width();
+  };
+  const int before = width();
+
+  window.resize(window.width() + 200, window.height());
+  EXPECT_TRUE(QTest::qWaitFor([&]() { return width() == before + 200; }, 2000)) << width();
+  EXPECT_TRUE(window.Html().contains(QString("width=\"%1\"").arg(before + 200)));
+  EXPECT_EQ(browser->horizontalScrollBar()->maximum(), 0);
+}
+
+TEST_F(ProjectSettingsTabGuidelineTest, AddButtonTellsWhyItIsDisabled)
+{
+  const auto button = [](const ProjectSettingsTab& tab)
+  { return tab.findChild<QPushButton*>("guideline_add_button_"); };
+
+  ProjectSettingsTab unsaved(config_, QString());
+  unsaved.LoadFromConfig(config_);
+  unsaved.SelectClassRow(0);
+  EXPECT_FALSE(button(unsaved)->isEnabled());
+  EXPECT_TRUE(button(unsaved)->toolTip().contains("Save the project"));
+
+  ProjectConfig empty;
+  ProjectSettingsTab no_class(empty, project_.path());
+  no_class.LoadFromConfig(empty);
+  EXPECT_FALSE(button(no_class)->isEnabled());
+  EXPECT_TRUE(button(no_class)->toolTip().contains("Select a class"));
+
+  ProjectSettingsTab tab(config_, project_.path());
+  tab.LoadFromConfig(config_);
+  tab.SelectClassRow(0);
+  EXPECT_TRUE(button(tab)->isEnabled());
+  EXPECT_TRUE(button(tab)->toolTip().isEmpty());
+  QStringList paths;
+  for (int i = 0; i < classguidelines::kMaxExampleImages; ++i)
+    paths.append(MakeImage(QString("img%1.png").arg(i)));
+  ASSERT_TRUE(tab.AddExampleImages(paths).isEmpty());
+  EXPECT_FALSE(button(tab)->isEnabled());
+  EXPECT_TRUE(button(tab)->toolTip().contains("at most"));
+  tab.RemoveExampleImage(0);
+  EXPECT_TRUE(button(tab)->isEnabled());
+  EXPECT_TRUE(button(tab)->toolTip().isEmpty());
 }
 
 TEST_F(ProjectSettingsTabGuidelineTest, SamePickTwiceUsesOneSlot)
@@ -329,6 +391,15 @@ TEST_F(ProjectSettingsTabGuidelineTest, ReadScaledImageFitsTheBoxWithoutUpscalin
   EXPECT_EQ(ClassGuidelineWindow::ReadScaledImage(path, 200, 0).size(), QSize(200, 50));
   EXPECT_EQ(ClassGuidelineWindow::ReadScaledImage(path, 800, 800).size(), QSize(400, 100));
   EXPECT_TRUE(ClassGuidelineWindow::ReadScaledImage(sources_.filePath("none.png"), 96, 96).isNull());
+
+  // HiDPI: same size on the screen, more pixels, but not more than the file has
+  const QImage sharp = ClassGuidelineWindow::ReadScaledImage(path, 96, 96, 2.0);
+  EXPECT_EQ(sharp.size(), QSize(192, 48));
+  EXPECT_EQ(sharp.deviceIndependentSize(), QSizeF(96, 24));
+  const QImage limited = ClassGuidelineWindow::ReadScaledImage(path, 320, 0, 2.0);
+  EXPECT_EQ(limited.size(), QSize(400, 100));
+  EXPECT_EQ(limited.deviceIndependentSize(), QSizeF(320, 80));
+  EXPECT_EQ(ClassGuidelineWindow::ReadScaledImage(path, 800, 800, 2.0).devicePixelRatio(), 1.0);
 }
 
 // Tooltips embed thumbnails, so showing one never decodes the full-size file.

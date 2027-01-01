@@ -418,6 +418,7 @@ target_link_libraries(classguidelines_ui_tests PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
+    Qt6::Test
 )
 
 target_include_directories(classguidelines_ui_tests PRIVATE

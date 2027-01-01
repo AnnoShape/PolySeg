@@ -16,6 +16,8 @@ The section of a version is also the text of its release page.
   Needs a plugin that answers clicks; the new Segment Anything example runs on the CPU.
 - FLIR JPEG files are shown as the temperatures they contain, in °C. On in new projects; in others see
   Project Settings > Import/Export.
+- Class guideline window: a click into it no longer takes the keyboard from the canvas, example images
+  follow its width and are sharp on HiDPI screens. Tooltips name the shortcut that is set.
 
 ## 1.0.0
 
