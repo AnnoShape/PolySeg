@@ -156,6 +156,7 @@ set(POLYSEG_SOURCES
     src/npyfile.cpp
     src/numerictiff.cpp
     src/rawdata.cpp
+    src/displaypalette.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
     src/wizardpages/pluginselectionpage.cpp
@@ -240,6 +241,7 @@ set(POLYSEG_HEADERS
     src/numerictiff.h
     src/pixelvalues.h
     src/rawdata.h
+    src/displaypalette.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h
     src/wizardpages/pluginselectionpage.h

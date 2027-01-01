@@ -80,6 +80,11 @@
     <property name="title">
      <string>View</string>
     </property>
+    <widget class="QMenu" name="menuColours">
+     <property name="title">
+      <string>Colours</string>
+     </property>
+    </widget>
     <addaction name="actionZoomIn"/>
     <addaction name="actionZoomOut"/>
     <addaction name="actionResetZoom"/>
@@ -91,6 +96,7 @@
     <addaction name="actionOutlinesOnly"/>
     <addaction name="actionCurrentClassOnly"/>
     <addaction name="separator"/>
+    <addaction name="menuColours"/>
     <addaction name="actionShowIsotherms"/>
     <addaction name="actionShowEdges"/>
     <addaction name="actionEdgeMapOnly"/>

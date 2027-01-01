@@ -84,6 +84,23 @@ FLIR does not publish the file layout. PolySeg follows the descriptions of
 [Thermimage](https://github.com/gtatters/Thermimage). Compare a few values with your camera software
 before you rely on them.
 
+## Colours on the Screen
+
+**View > Colours** draws data files that are opened in place (thermal text frames, numeric TIFF, 16-bit
+PNG, NumPy arrays and FLIR JPEG files) in the colours of a [palette](#thermal-palettes) instead of
+grey. The choice is remembered for all projects.
+
+- Only the screen changes. The values, edges, Value Wand, statistics, labels, exports and the picture
+  AI plugins get are the same as in grey.
+- The colours span the grey range of the project, or the automatic range of each file. NoData stays
+  red.
+- Palettes defined in °C (`absolute`, or with `min_temperature` or `max_temperature`) need values in
+  °C: text frames, FLIR files, and other files when the unit in **Project Settings > Import/Export**
+  is °C. For other values they cannot be chosen and the image is grey.
+- Ordinary pictures, also the ones made by *Import Data as Image*, keep their colours.
+- Your own palettes appear in the menu when it is opened, without a restart. After you edit the
+  palette in use, choose it again.
+
 ## Import Data as Image
 
 **File > Import Data as Image** turns numeric matrices (camera TXT exports, `.dat`, `.meta`) into
@@ -160,8 +177,9 @@ The copy in `thermal/` always holds the raw temperatures, so Selection Assistant
 coloured import use the matrix, not the colours. The last palette chosen is remembered (by name)
 for the next import.
 
-Palettes are JSON files, one palette per file, read from these folders in this order; a palette
-with the same name (case-insensitive) as an earlier one replaces it:
+The same palettes are offered in **View > Colours**. They are JSON files, one palette per file, read
+from these folders in this order; a palette with the same name (case-insensitive) as an earlier one
+replaces it:
 
 1. built-in: `iron.json`, `rainbow.json` and `body.json`, compiled into PolySeg; `cmake
    --install` also copies them to `share/PolySeg/palettes/` as templates;

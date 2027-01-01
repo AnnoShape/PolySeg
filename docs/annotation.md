@@ -50,7 +50,8 @@ on the screen, until another image is opened; the status bar shows the number), 
 - **Sequences**: annotate a few images of a sequence and let **Edit > Interpolate Between Images**
   fill the ones in between, see [below](#sequences).
 - **View**: zoom to cursor, fit to window, pan, hide polygons, fill with adjustable opacity,
-  outlines only, current class only.
+  outlines only, current class only. Data files can be shown in
+  [colours](thermal-data.md#colours-on-the-screen) instead of grey.
 - **Class guidelines**: a description and example images per class, shown with `F2` while you
   annotate; they are edited in the [Project tab](settings.md#project-tab).
 
