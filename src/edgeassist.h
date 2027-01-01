@@ -82,6 +82,8 @@ struct EdgeAssistSettings
   double canny_high = 0.3;
   // Canny on the temperature matrix when the image has a temperature file, else on grey levels
   bool edges_on_temperature = true;
+  // Value Wand: the threshold is that of Otsu's method plus this, in the unit of the values
+  double wand_offset = 0.0;
 
   static EdgeAssistSettings Load();
   void Save() const;           // all parameters -> QSettings
@@ -297,6 +299,8 @@ class EdgeAssist
   // nullptr with the grey-level fallback or without data. Loads the data if needed; use the
   // pointer at once (a new image, settings change or adopted field replaces the data).
   const std::vector<float>* FileTemperatures();
+  // The same matrix, also with the values of the grey-level fallback; nullptr without data.
+  const std::vector<float>* RawValues() { return EnsureTemperature() ? &temperature_ : nullptr; }
   // Why the grey-level fallback is used, or why there is no temperature data
   // (empty with a temperature file or before the temperature data is loaded).
   QString FallbackReason() const { return fallback_reason_; }

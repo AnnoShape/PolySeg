@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPixmap>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -29,7 +30,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <string>
+#include <utility>
 
 #include "polygoncanvas.h"
 
@@ -3602,4 +3605,272 @@ TEST(ClickToMaskClassTest, NeedsAClass)
   QTest::keyClick(&canvas, Qt::Key_Return);
   EXPECT_EQ(set.GetSegments().size(), 1u);
   canvas.SetAnnotationSet(nullptr);
+}
+
+// Value Wand on a 60 x 40 grey image: 50 with a 20 x 20 square of 200 and a 5 x 5 square of 120.
+// The grey levels stand for 0 to 255, so that the values are the grey levels.
+class ValueWandTest : public testing::Test
+{
+ protected:
+  static constexpr int kWidth = 60;
+  static constexpr int kHeight = 40;
+
+  void SetUp() override
+  {
+    EdgeAssistSettings settings;
+    settings.gray_t_min = 0.0;
+    settings.gray_t_max = 255.0;
+    settings.isotherm_step = 5.0;  // one wheel step is 1
+    canvas_.SetEdgeAssistSettings(settings);
+    canvas_.setPixmap(Squares());
+    canvas_.SetAnnotationSet(&set_);
+    canvas_.SetClassColors({Qt::red, Qt::green});
+    canvas_.StartNewPolygon(1, Qt::green);
+    canvas_.show();
+    canvas_.SetValueWand(true);
+  }
+  void TearDown() override { canvas_.SetAnnotationSet(nullptr); }
+
+  static QPixmap Squares(const QColor& background = QColor(50, 50, 50))
+  {
+    QImage image(kWidth, kHeight, QImage::Format_RGB32);
+    image.fill(background);
+    QPainter painter(&image);
+    painter.fillRect(10, 10, 20, 20, QColor(200, 200, 200));
+    painter.fillRect(45, 15, 5, 5, QColor(120, 120, 120));
+    painter.end();
+    return QPixmap::fromImage(image);
+  }
+  void Click(const QPoint& pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    QTest::mouseClick(&canvas_, Qt::LeftButton, modifiers, pos);
+  }
+  void DragBox(const QPoint& from, const QPoint& to)
+  {
+    for (const auto& [type, pos] :
+         {std::pair(QEvent::MouseButtonPress, from), std::pair(QEvent::MouseMove, to),
+          std::pair(QEvent::MouseButtonRelease, to)})
+    {
+      QMouseEvent event(type, QPointF(pos), QPointF(canvas_.mapToGlobal(pos)),
+                        type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                        type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                        Qt::NoModifier);
+      QApplication::sendEvent(&canvas_, &event);
+    }
+  }
+  void Wheel(int steps, Qt::KeyboardModifiers modifiers = Qt::ShiftModifier)
+  {
+    SendWheel(&canvas_, {20, 20}, steps * 120, modifiers);
+  }
+  double Area() const { return segcore::PolygonDoubleArea(canvas_.PromptOutline()) / 2.0; }
+  QString Message() const { return message_.isEmpty() ? QString() : message_.last()[0].toString(); }
+
+  segcore::AnnotationSet set_;
+  PolygonCanvas canvas_;
+  QSignalSpy message_{&canvas_, &PolygonCanvas::EdgeAssistMessage};
+  QSignalSpy prompts_{&canvas_, &PolygonCanvas::PromptChanged};
+  QSignalSpy mode_{&canvas_, &PolygonCanvas::ValueWandChanged};
+};
+
+TEST_F(ValueWandTest, ClickOutlinesTheObjectAndEnterAddsIt)
+{
+  QSignalSpy changed(&canvas_, &PolygonCanvas::PolygonsChanged);
+  const QImage before = canvas_.grab().toImage();
+  Click({20, 20});
+  EXPECT_DOUBLE_EQ(Area(), 400.0);
+  EXPECT_NE(canvas_.grab().toImage(), before);
+  EXPECT_EQ(prompts_.count(), 0);  // no plugin is asked
+  EXPECT_EQ(Message(),
+            "Threshold 160 (Otsu 160 + 0, grey levels as 0 to 255). Shift+wheel changes it, Enter "
+            "adds the polygon");
+  EXPECT_EQ(changed.count(), 0);
+
+  QTest::keyClick(&canvas_, Qt::Key_Return);
+  ASSERT_EQ(set_.GetSegments().size(), 1u);
+  EXPECT_EQ(set_.GetSegments()[0].class_id, 1);
+  EXPECT_EQ(set_.GetSegments()[0].points.size(), 4u);
+  EXPECT_EQ(changed.count(), 1);
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_TRUE(canvas_.IsValueWand());
+
+  // Below the threshold: everything around, with the square as a filled hole
+  Click({59, 39});
+  EXPECT_DOUBLE_EQ(Area(), static_cast<double>(kWidth * kHeight));
+  QTest::mouseClick(&canvas_, Qt::RightButton, Qt::NoModifier, {5, 5});
+  EXPECT_EQ(set_.GetSegments().size(), 2u);
+  canvas_.Undo();
+  EXPECT_EQ(set_.GetSegments().size(), 1u);
+}
+
+TEST_F(ValueWandTest, ShiftWheelChangesTheConstant)
+{
+  Click({20, 20});
+  Click({47, 17});
+  EXPECT_DOUBLE_EQ(Area(), 2400.0);  // 120 is below 160, with the background
+  Wheel(-50);
+  EXPECT_NEAR(canvas_.WandOffset(), -50.0, 1e-9);
+  EXPECT_DOUBLE_EQ(Area(), 425.0);
+  EXPECT_TRUE(Message().startsWith("Threshold 110 (Otsu 160 - 50,")) << Message().toStdString();
+  // Horizontal, as some platforms report it
+  QWheelEvent horizontal(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(6000, 0), Qt::NoButton,
+                         Qt::ShiftModifier, Qt::NoScrollPhase, false);
+  QApplication::sendEvent(&canvas_, &horizontal);
+  EXPECT_DOUBLE_EQ(canvas_.WandOffset(), 0.0);
+  EXPECT_DOUBLE_EQ(Area(), 2400.0);
+
+  // Small movements of a touchpad add up
+  for (int i = 0; i < 3; ++i)
+    SendWheel(&canvas_, {5, 5}, 40, Qt::ShiftModifier);
+  EXPECT_NEAR(canvas_.WandOffset(), 1.0, 1e-9);
+
+  // Plain and Ctrl+Shift wheel do what they did
+  Wheel(1, Qt::NoModifier);
+  Wheel(1, Qt::ControlModifier | Qt::ShiftModifier);
+  EXPECT_NEAR(canvas_.WandOffset(), 1.0, 1e-9);
+  EXPECT_GT(canvas_.GetZoom(), 1.0);
+}
+
+TEST_F(ValueWandTest, TheConstantStaysForTheNextImageUntilTheSettingChanges)
+{
+  Wheel(3);  // without a click only the constant is shown
+  EXPECT_EQ(Message(), "Threshold = Otsu + 3");
+  Click({20, 20});
+  canvas_.setPixmap(Squares());
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_NEAR(canvas_.WandOffset(), 3.0, 1e-9);
+  Click({20, 20});
+  EXPECT_TRUE(Message().startsWith("Threshold 163 (Otsu 160 + 3,")) << Message().toStdString();
+
+  EdgeAssistSettings settings = canvas_.GetEdgeAssist().Settings();
+  settings.snap_radius = 9.0;
+  canvas_.SetEdgeAssistSettings(settings);
+  EXPECT_NEAR(canvas_.WandOffset(), 3.0, 1e-9);
+  settings.wand_offset = 100.0;  // above every value: the whole image is below
+  canvas_.SetEdgeAssistSettings(settings);
+  EXPECT_DOUBLE_EQ(canvas_.WandOffset(), 100.0);
+  EXPECT_DOUBLE_EQ(Area(), 2400.0);
+}
+
+TEST_F(ValueWandTest, BoxLimitsThresholdAndRegion)
+{
+  DragBox({40, 10}, {55, 25});
+  EXPECT_DOUBLE_EQ(Area(), 25.0);  // 120 is above the threshold of the box
+  EXPECT_TRUE(Message().startsWith("Threshold 85.0 (Otsu 85.0")) << Message().toStdString();
+  Click({20, 20});
+  EXPECT_TRUE(Message().contains("inside the box"));
+  Click({42, 12});
+  EXPECT_DOUBLE_EQ(Area(), 225.0);
+  canvas_.Undo();
+  EXPECT_DOUBLE_EQ(Area(), 25.0);
+  Wheel(100);
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_TRUE(Message().contains("nothing in the box is above it")) << Message().toStdString();
+  canvas_.Undo();
+  QTest::keyClick(&canvas_, Qt::Key_Return);
+  EXPECT_TRUE(set_.GetSegments().empty());
+
+  DragBox({1, 1}, {8, 8});
+  EXPECT_TRUE(Message().contains("no two different values")) << Message().toStdString();
+}
+
+TEST_F(ValueWandTest, UndoAndEscapeTakeBackClicks)
+{
+  Click({20, 20});
+  Click({2, 2});
+  EXPECT_DOUBLE_EQ(Area(), 2400.0);
+  canvas_.Undo();
+  EXPECT_DOUBLE_EQ(Area(), 400.0);
+  Click({2, 2}, Qt::ShiftModifier);  // nothing to exclude in this mode
+  EXPECT_DOUBLE_EQ(Area(), 400.0);
+  EXPECT_TRUE(Message().contains("Shift+click removes nothing"));
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_TRUE(canvas_.IsValueWand());
+  QTest::keyClick(&canvas_, Qt::Key_Escape);
+  EXPECT_FALSE(canvas_.IsValueWand());
+  Wheel(1);
+  EXPECT_DOUBLE_EQ(canvas_.WandOffset(), 0.0);
+}
+
+TEST_F(ValueWandTest, OnlyOneOfWandAndClickToMaskIsOn)
+{
+  QSignalSpy mask(&canvas_, &PolygonCanvas::ClickToMaskChanged);
+  Click({20, 20});
+  canvas_.SetClickToMask(true);
+  EXPECT_TRUE(canvas_.IsClickToMask());
+  EXPECT_FALSE(canvas_.IsValueWand());
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  ASSERT_EQ(mode_.count(), 2);
+  EXPECT_FALSE(mode_.last()[0].toBool());
+  canvas_.SetValueWand(false);  // off already: the other mode stays
+  EXPECT_TRUE(canvas_.IsClickToMask());
+  canvas_.SetValueWand(true);
+  EXPECT_FALSE(canvas_.IsClickToMask());
+  ASSERT_EQ(mask.count(), 2);
+  EXPECT_FALSE(mask.last()[0].toBool());
+
+  canvas_.SetReadOnly(true);
+  Wheel(1);
+  EXPECT_DOUBLE_EQ(canvas_.WandOffset(), 0.0);
+  canvas_.SetValueWand(false);
+  canvas_.SetValueWand(true);
+  EXPECT_FALSE(canvas_.IsValueWand());
+  EXPECT_FALSE(mode_.last()[0].toBool());
+}
+
+TEST_F(ValueWandTest, ColourImageWithoutDataGetsAMessage)
+{
+  canvas_.setPixmap(Squares(QColor(200, 30, 30)));
+  Click({20, 20});
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_TRUE(Message().contains("colour image has no values")) << Message().toStdString();
+}
+
+TEST_F(ValueWandTest, UsesTheTemperatureFile)
+{
+  QTemporaryDir dir;
+  QFile file(dir.filePath("a.txt"));
+  ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+  for (int y = 0; y < kHeight; ++y)
+  {
+    for (int x = 0; x < kWidth; ++x)
+      file.write(x >= 30 && y >= 20 ? "31.5 " : "22.5 ");
+    file.write("\n");
+  }
+  file.close();
+  canvas_.setPixmap(Squares(QColor(200, 30, 30)), dir.filePath("a.png"));
+  EdgeAssistSettings settings = canvas_.GetEdgeAssist().Settings();
+  settings.isotherm_step = 0.5;
+  settings.wand_offset = 2.2;
+  canvas_.SetEdgeAssistSettings(settings);
+  Click({40, 30});
+  EXPECT_DOUBLE_EQ(Area(), 600.0);
+  EXPECT_TRUE(Message().startsWith(QStringLiteral("Threshold 29.2 \u00B0C (Otsu 27.0 + 2.2). ")))
+      << Message().toStdString();
+}
+
+TEST_F(ValueWandTest, UsesPixelValuesWithTheirUnitAndSkipsNoData)
+{
+  auto values = std::make_shared<PixelValues>();
+  values->width = kWidth;
+  values->height = kHeight;
+  values->unit = "K";
+  values->isoline_step = 0.05;
+  for (int i = 0; i < kWidth * kHeight; ++i)
+    values->values.push_back(i % kWidth < 20 ? 0.25f : 0.75f);
+  values->values[30] = std::numeric_limits<float>::quiet_NaN();
+  segcore::ImageArtifact image;
+  image.pixels = polyseg::Frame<segcore::Rgb24>(kWidth, kHeight, segcore::Rgb24{10, 200, 30});
+  segcore::Artifact artifact;
+  artifact.payload = image;
+  canvas_.SetPixelValues(values);
+  canvas_.LoadArtifact(artifact);
+  Click({40, 20});
+  EXPECT_NEAR(Area(), 1599.0, 0.5);  // without the pixel at the border, simplified
+  EXPECT_TRUE(Message().startsWith("Threshold 0.500 K (Otsu 0.500 + 0.000). "))
+      << Message().toStdString();
+  canvas_.Undo();
+  ClickAt(&canvas_, {30, 0});
+  EXPECT_TRUE(canvas_.PromptOutline().empty());
+  EXPECT_TRUE(Message().contains("there is no value at this place")) << Message().toStdString();
 }

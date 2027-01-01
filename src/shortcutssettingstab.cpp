@@ -79,6 +79,7 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Reject & Clear"] = "Ctrl+Backspace";
   defaults["Keyboard Shortcuts"] = "F1";
   defaults["Show Isotherms"] = "Ctrl+I";
+  defaults["Value Wand"] = "W";
   defaults["Show Edges"] = "Ctrl+Shift+I";
   defaults["Snap to Thermal Edge"] = "Ctrl+G";
   defaults["Snap to Polygons"] = "Ctrl+Shift+G";

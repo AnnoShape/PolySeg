@@ -72,6 +72,7 @@ class EdgeAssistSettingsDialog : public QDialog
   QDoubleSpinBox* stats_ring_width_;
   QCheckBox* export_stats_csv_;
   QComboBox* edge_algorithm_;
+  QDoubleSpinBox* wand_offset_;
   QDoubleSpinBox* canny_sigma_;
   QCheckBox* canny_auto_;
   QDoubleSpinBox* canny_low_;
