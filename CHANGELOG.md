@@ -22,6 +22,8 @@ The section of a version is also the text of its release page.
   in between, as detections to review.
 - 16-bit greyscale PNG files can be shown as the values they contain, with scale, offset, unit and
   NoData like numeric TIFF files. On in new projects; in others see Project Settings > Import/Export.
+- NumPy arrays (`.npy`, two-dimensional) are annotated like numeric TIFF files. Listed in new projects;
+  in others add `npy` to Project Settings > Import/Export > Raw Data Files > Extensions.
 
 ## 1.0.0
 

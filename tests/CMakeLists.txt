@@ -7,6 +7,7 @@ set(POLYSEG_TEST_SOURCES
     datafileimport_test.cpp
     flirimage_test.cpp
     numericpng_test.cpp
+    npyfile_test.cpp
     numerictiff_test.cpp
     rawdata_test.cpp
     thermalpalette_test.cpp

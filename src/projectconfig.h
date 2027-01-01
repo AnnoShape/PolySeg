@@ -82,23 +82,24 @@ struct CropConfig
   static CropConfig FromJson(const QJsonObject& json);
 };
 
-// Data files (thermal TXT, numeric TIFF, 16-bit PNG, FLIR JPEG) of images/ that are annotated in
-// place, see rawdata.h
+// Data files (thermal TXT, numeric TIFF, 16-bit PNG, NumPy, FLIR JPEG) of images/ that are
+// annotated in place, see rawdata.h
 struct RawDataConfig
 {
-  // Lower-case, without a dot; empty = raw files are not listed.
+  // Lower-case, without a dot; empty = raw files are not listed. New projects have npy as well
+  // (projectcreator.cpp); others may keep arrays in images/ that are not images.
   QStringList extensions{"txt", "tif", "tiff"};
   // Grey levels: from the 1st to the 99th percentile of each file, or range_min (black) to
   // range_max (white) for all files.
   bool auto_range = true;
   double range_min = 10.0;
   double range_max = 40.0;
-  // Numeric TIFF and 16-bit PNG files only: value = stored value * scale + offset, in `unit` (free
-  // text). The range above applies to these values, not to the stored ones.
+  // Numeric TIFF, 16-bit PNG and NumPy files only: value = stored value * scale + offset, in `unit`
+  // (free text). The range above applies to these values, not to the stored ones.
   double scale = 1.0;
   double offset = 0.0;
   QString unit;
-  // Stored value that means "no data"; nullopt = the one each file declares.
+  // Stored value that means "no data"; nullopt = the one a file declares (TIFF and PNG).
   std::optional<double> nodata;
   double isoline_step = 0.0;  // in `unit`; 0 = from the display range of each file
   // Show FLIR JPEG files as the temperatures they contain instead of the camera's picture. Off

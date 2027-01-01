@@ -18,6 +18,7 @@ User manual of PolySeg. For a first look, start with the [project README](../REA
 |------|---------|
 | [Thermal Data](thermal-data.md) | Temperature matrices (TXT, ASC): supported files, matching them to images, Import Data as Image, FLIR JPEG, palettes |
 | [Numeric TIFF Images](numeric-tiff.md) | One-band uint16, int16 and float32 TIFF, 16-bit greyscale PNG: supported files, scale, offset, unit, NoData |
+| [NumPy Arrays](numpy.md) | Two-dimensional .npy arrays: supported data types and shapes, precision, listing |
 | [Edge Assist](edge-assist.md) | Isotherms and isolines, snapping, livewire, fitting polygons to edges, temperature statistics, edge maps |
 
 ## Labels and Datasets
