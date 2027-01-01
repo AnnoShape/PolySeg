@@ -12,7 +12,7 @@ The section of a version is also the text of its release page.
   points common to several polygons can be moved together.
 - Objects with holes and with several parts: Edit > Join With Polygon and Split Into Polygons. They
   stay one line of the label file. COCO import and export keep them.
-- Click to Mask (AI Tools, `M`): click an object or drag a box around it and the plugin outlines it.
+- Click to Mask (Selection Assistant, `M`): click an object or drag a box around it and the plugin outlines it.
   Needs a plugin that answers clicks; the new Segment Anything example runs on the CPU.
 - FLIR JPEG files are shown as the temperatures they contain, in °C. On in new projects; in others see
   Project Settings > Import/Export.
@@ -26,7 +26,7 @@ The section of a version is also the text of its release page.
   in others add `npy` to Project Settings > Import/Export > Raw Data Files > Extensions.
 - File > Export Dataset can write PNG masks for semantic segmentation (U-Net and others): one 8-bit
   image per image, with the class as pixel value. Images reviewed as "no objects" give empty masks.
-- Value Wand (Edge Assist, `W`): click an object to outline it by its pixel values, without a plugin.
+- Value Wand (Selection Assistant, `W`): click an object to outline it by its pixel values, without a plugin.
   The threshold is that of Otsu's method plus a constant that `Shift+Wheel` changes.
 - Thermal TXT files with one line per image column (`320 240`, then 320 lines of 240 values) are read.
   They were refused before.
@@ -34,6 +34,9 @@ The section of a version is also the text of its release page.
 - With Livewire on, `Ctrl+Click` leads the outline of the selected polygon through the clicked point
   along the image edges, and shows the line while `Ctrl` is held.
 - The livewire line is thicker and has a dark band, so that it stands out from the image.
+- Menus: View holds only what is shown, the new Go menu moves between images, and Selection Assistant
+  (before: Edge Assist) holds the tools that place an outline. Clearer names: Follow Edges (Livewire),
+  Snap to Strongest Edge Nearby, Snap to Shown Edges. Shortcuts are unchanged.
 
 ## 1.0.0
 

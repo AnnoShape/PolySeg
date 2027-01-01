@@ -648,7 +648,7 @@ TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
   EXPECT_TRUE(
       html.contains(row(Child<QAction>(&window, "actionOpenProject")->shortcut(), "Open Project")));
   // A menu action outside the shortcut map, and a map entry without a default key.
-  EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+E"), "Snap to Edges")));
+  EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+E"), "Snap to Shown Edges")));
   EXPECT_TRUE(html.contains("<b>(unassigned)</b></td><td>Fit All Polygons to Edges"));
   // Keys that no action carries.
   EXPECT_TRUE(html.contains("<b>Ctrl+Shift+Click</b>"));
@@ -742,6 +742,34 @@ TEST(MainWindowActionsTest, EveryUiActionIsReachable)
         << action->objectName().toStdString() << " is in no menu, toolbar or widget";
   }
   EXPECT_GT(checked, 20);
+}
+
+// What is shown, what places an outline and what moves between images are menus of their own.
+TEST(MainWindowActionsTest, EveryActionIsInOneMenu)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+
+  const auto menus_of = [](const QAction* action)
+  {
+    QStringList names;
+    for (QObject* object : action->associatedObjects())
+      if (qobject_cast<QMenu*>(object) != nullptr)
+        names << object->objectName();
+    return names;
+  };
+  for (const QAction* action : window.findChildren<QAction*>())
+    EXPECT_LE(menus_of(action).size(), 1) << action->text().toStdString();
+
+  const QList<std::pair<const char*, const char*>> expected = {
+      {"actionShowIsotherms", "menuView"},  {"actionShowEdges", "menuView"},
+      {"actionEdgeMapOnly", "menuView"},    {"actionSnapToEdges", "menuEdgeAssist"},
+      {"actionLiveWire", "menuEdgeAssist"}, {"actionClickToMask", "menuEdgeAssist"},
+      {"actionNextImage", "menuGo"},        {"actionGoToImage", "menuGo"},
+      {"actionNextUnlabeled", "menuGo"},    {"actionNextClass", "menuEdit"},
+  };
+  for (const auto& [action, menu] : expected)
+    EXPECT_EQ(menus_of(Child<QAction>(&window, action)), QStringList{menu}) << action;
 }
 
 // ---------------------------------------------------------------------------

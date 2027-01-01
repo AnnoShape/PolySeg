@@ -71,7 +71,7 @@ struct EdgeAssistSettings
   // with real temperatures (not grey levels). The CSV is a snapshot from the
   // last save of that image; labels written by plugins / batch jobs get none.
   bool export_stats_csv = false;
-  // Edge detector of Show Edges, Snap to Edges and Edge Map Only (project: it moves snapped
+  // Edge detector of Show Edges, Snap to Shown Edges and Edge Map Only (project: it moves snapped
   // points). Canny thresholds are fractions of the strongest gradient of the image.
   static constexpr int kEdgeLoG = 0;    // Laplacian of Gaussian with an Otsu threshold
   static constexpr int kEdgeCanny = 1;  // Canny (edgefit::Canny)

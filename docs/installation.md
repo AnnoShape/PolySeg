@@ -29,7 +29,7 @@ built or installed. The computer needs:
 | FUSE | `fusermount3` or `fusermount`, used to mount the AppImage; Ubuntu desktops have it. `libfuse2` is not needed. Without FUSE (containers, some minimal systems) start it with `--appimage-extract-and-run` |
 | User | A normal user account: PolySeg refuses to run as root (see [Running as root](#running-as-root)) |
 | RAM, disk, display | As in [System](#system) above |
-| Python | Not needed for annotation, import, Edge Assist or export; only for [AI plugins](#ai-plugins-optional) |
+| Python | Not needed for annotation, import, Selection Assistant or export; only for [AI plugins](#ai-plugins-optional) |
 
 ### AI Plugins (optional)
 
@@ -123,7 +123,7 @@ rm -f ~/.local/share/applications/polyseg.desktop
 rm -f ~/.local/share/icons/hicolor/256x256/apps/polyseg.png
 ```
 
-Your settings (recent projects, shortcuts, view and Edge Assist display options, trusted plugin
+Your settings (recent projects, shortcuts, view and Selection Assistant display options, trusted plugin
 commands) are in `~/.config/PolySeg/PolySeg.conf`, your own palettes in
 `~/.config/PolySeg/palettes/`; delete `~/.config/PolySeg` to remove them too. Projects are plain
 folders wherever you created them; uninstalling never touches them, and a Python environment

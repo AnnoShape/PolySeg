@@ -144,7 +144,7 @@ class PolygonCanvas : public QLabel
   bool HasClipboard() const;
 
   // Edge map (EdgeDetector, algorithm and parameters from the edge assist settings): drawn as
-  // an overlay (Show Edges) or alone (Edge Map Only), and the target of Snap to Edges. It is
+  // an overlay (Show Edges) or alone (Edge Map Only), and the target of Snap to Shown Edges. It is
   // computed once per image and settings, never while painting.
   void SetSnapToEdges(bool enabled);
   void SetEdgeMapOnly(bool enabled);
@@ -270,7 +270,7 @@ class PolygonCanvas : public QLabel
   const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
-  // Snap to Edges, Edge Map Only or Show Edges is on
+  // Snap to Shown Edges, Edge Map Only or Show Edges is on
   bool EdgeMapNeeded() const { return snap_to_edges_ || edge_map_only_ || edges_visible_; }
   // Computes the edge map if a mode needs it and it is not cached
   void EnsureEdges();

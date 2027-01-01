@@ -96,7 +96,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
                                                    bool offer_save_as_defaults)
     : QDialog(parent), image_width_(image_width), offer_save_as_defaults_(offer_save_as_defaults)
 {
-  setWindowTitle("Edge Assist Settings");
+  setWindowTitle("Selection Assistant Settings");
   // Groups scroll on small screens; the storage note and the buttons stay visible
   auto* outer = new QVBoxLayout(this);
   auto* content = new QWidget;
@@ -192,12 +192,13 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   wand->addRow("Constant added to Otsu:", wand_offset_);
   layout->addWidget(wand_box);
 
-  auto* edges_box = new QGroupBox("Edges: Show Edges / Snap to Edges / Edge Map Only (project)");
+  auto* edges_box =
+      new QGroupBox("Edges: Show Edges / Snap to Shown Edges / Edge Map Only (project)");
   auto* edges = new QFormLayout(edges_box);
   edge_algorithm_ = new QComboBox;
   edge_algorithm_->addItem("Laplacian of Gaussian (Otsu threshold)", EdgeAssistSettings::kEdgeLoG);
   edge_algorithm_->addItem("Canny", EdgeAssistSettings::kEdgeCanny);
-  edge_algorithm_->setToolTip("Detector of the edge map that Snap to Edges moves points to");
+  edge_algorithm_->setToolTip("Detector of the edge map that Snap to Shown Edges moves points to");
   canny_sigma_ = MakeSpin("canny_sigma", 0.1, 2, " px");
   canny_sigma_->setToolTip(
       "Gaussian blur before the gradient, in image pixels (not scaled). "
@@ -636,7 +637,7 @@ TemperatureStatsDialog::TemperatureStatsDialog(
   {
     auto* warning = new QLabel(
         "No temperature file: the values below are derived from grey levels with the mapping "
-        "set in Edge Assist Settings and are NOT real temperatures.\nReason: " +
+        "set in Selection Assistant Settings and are NOT real temperatures.\nReason: " +
         view.fallback_reason);
     warning->setObjectName("grey_warning");
     warning->setWordWrap(true);

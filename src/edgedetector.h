@@ -11,7 +11,7 @@
 
 #include "edgeassist.h"
 
-// Edge map of an image for Show Edges, Snap to Edges and Edge Map Only: Laplacian of Gaussian
+// Edge map of an image for Show Edges, Snap to Shown Edges and Edge Map Only: Laplacian of Gaussian
 // with an Otsu threshold, or Canny (edgefit::Canny) on the grey levels or the temperatures.
 class EdgeDetector
 {

@@ -315,7 +315,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   polygon_temperature_label->setObjectName("polygon_temperature_label");
   polygon_temperature_label->setToolTip(
       "Temperatures or pixel values of the polygon under the cursor, or of the selected polygon.\n"
-      "delta-T, delta: mean of the polygon minus mean of its background ring (Edge Assist "
+      "delta-T, delta: mean of the polygon minus mean of its background ring (Selection Assistant "
       "Settings).");
   // The unit of pixel values is text from the project file
   polygon_temperature_label->setTextFormat(Qt::PlainText);
@@ -1711,9 +1711,9 @@ void MainWindow::SetupImageListDock()
   go_to_image_action_ = new QAction("Go to Image...", this);
   go_to_image_action_->setObjectName("actionGoToImage");
   connect(go_to_image_action_, &QAction::triggered, this, &MainWindow::GoToImage);
-  ui->menuView->insertAction(ui->actionProjectStatistics, go_to_image_action_);
-  ui->menuView->insertAction(ui->actionProjectStatistics, image_list_dock_->toggleViewAction());
-  ui->menuView->insertSeparator(ui->actionProjectStatistics);
+  ui->menuGo->insertAction(ui->actionFirstImage, go_to_image_action_);
+  ui->menuView->insertAction(ui->actionTemperatureStatistics, image_list_dock_->toggleViewAction());
+  ui->menuView->insertSeparator(ui->actionTemperatureStatistics);
 
   // Batch detection writes .meta files for many images; a single detection for the shown one
   connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, image_list_model_,
@@ -1727,7 +1727,8 @@ void MainWindow::SetupObjectListDock()
   object_list_model_ = new ObjectListModel(this);
   object_list_dock_ = new ObjectListDock(object_list_model_, this);
   addDockWidget(Qt::LeftDockWidgetArea, object_list_dock_);
-  ui->menuView->insertAction(go_to_image_action_, object_list_dock_->toggleViewAction());
+  ui->menuView->insertAction(image_list_dock_->toggleViewAction(),
+                             object_list_dock_->toggleViewAction());
   // Its context menu
   object_list_dock_->View()->addActions(
       {ui->actionDelete, ui->actionJoinPolygons, ui->actionSplitPolygon});
@@ -3016,7 +3017,7 @@ void MainWindow::ShowEdgeAssistSettings()
       // Nothing is stored: the canvas goes back to the saved settings as well
       project_config_.SetEdgeAssistSettings(previous);
       canvas->SetEdgeAssistSettings(original);
-      QMessageBox::warning(this, "Edge Assist Settings",
+      QMessageBox::warning(this, "Selection Assistant Settings",
                            "The project file could not be written, so the settings were not "
                            "changed.\n\n" +
                                last_save_error_);

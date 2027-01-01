@@ -340,7 +340,7 @@ int main(int argc, char** argv)
         return false;
       });
 
-  // 3. Edge Assist: isotherms, zoomed to the legs and hooves, a hoof selected.
+  // 3. Selection Assistant: isotherms, zoomed to the legs and hooves, a hoof selected.
   canvas->SetZoom(kIsothermZoom);
   canvas->SelectPolygon(kHoofPoint);
   if (QAction* isotherms = Action(*window, "actionShowIsotherms"))

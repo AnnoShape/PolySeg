@@ -43,7 +43,7 @@ them too. Example: a depth image in millimetres with 0 for missing pixels needs 
 - A PNG with a temperature file of the same name in `images/`, `thermal/` or `temperature/` stays a
   picture, and the temperatures come from that file
   (see [Thermal Data](thermal-data.md#how-temperature-data-reaches-a-project)). The folder set in
-  *Edge Assist Settings > Temperature folder* does not count, because it is not part of the project.
+  *Selection Assistant Settings > Temperature folder* does not count, because it is not part of the project.
 
 The setting is on in new projects, unless they take over the settings of an open project in which it
 is off. It is off in projects made by older versions. Switching it changes only what is shown: the
@@ -73,9 +73,9 @@ The surface temperature band ST_B10 of Landsat Collection 2 holds uint16 numbers
 0 as NoData. With scale `0.00341802`, offset `149`, unit `K` and NoData `0`, a pixel stored as 44000
 is shown as `299.3929 K`. Offset `-124.15` and unit `°C` give degrees Celsius.
 
-## Edge Assist and Statistics
+## Selection Assistant and Statistics
 
-The Edge Assist commands work on these images as on thermal frames, with these differences:
+The Selection Assistant commands work on these images as on thermal frames, with these differences:
 
 - The status bar always shows the pixel value under the cursor, also with isotherms off.
 - **Show Isotherms** uses the isoline step above, not the isotherm step in °C.

@@ -32,7 +32,7 @@ on the screen, until another image is opened; the status bar shows the number), 
 - **Whole polygon**: `Alt+Drag` inside a polygon moves it, `Alt+Arrows` moves the selected one by
   1 pixel and `Alt+Shift+Arrows` by 10. It stops at the image border. If the window manager uses
   `Alt+Drag` to move windows, use the keys or change that setting of the desktop.
-- **Shared edges** of touching objects, without gaps or overlaps: turn on **Edge Assist > Snap to
+- **Shared edges** of touching objects, without gaps or overlaps: turn on **Selection Assistant > Snap to
   Polygons** (`Ctrl+Shift+G`) and points land exactly on the points or edges of other polygons. To
   reuse a whole stretch of a neighbour's outline, place a point on it and `Alt+Click` where the
   common edge ends (`Alt+Shift+Click` takes the longer way round); a dashed line shows the path.
@@ -62,7 +62,7 @@ For frames of a moving object, such as a recording of a thermal camera:
 2. Choose **Edit > Interpolate Between Images** and the range of images. Every image of the range with
    a label is a key frame; the dialog tells how many images get polygons.
 3. Check the result with **AI Tools > Review > Next Unreviewed** (`Ctrl+U`), correct and approve it.
-   **Edge Assist > Fit All Polygons to Edges** can move the outlines to the thermal edges.
+   **Selection Assistant > Fit All Polygons to Edges** can move the outlines to the thermal edges.
 
 The polygons are written as [detections to review](review.md) (`.meta`), so nothing is approved
 without you and saved labels never change. Images follow the order of the image list, which is the
@@ -76,7 +76,7 @@ review**.
 A plugin can outline the object you click, without any training. Set up the
 [Segment Anything plugin](example-plugins.md#segment-anything-click-to-mask) in the project first.
 
-1. Choose a class and turn on **AI Tools > Click to Mask** (`M`).
+1. Choose a class and turn on **Selection Assistant > Click to Mask** (`M`).
 2. Click the object, or drag a box around it. A dashed line shows the outline.
 3. Is a part missing? Click it. Is there too much? `Shift+Click` it. `Ctrl+Z` takes back the last
    click.
@@ -93,7 +93,7 @@ grey PolySeg shows. Holes are not outlined; see "Holes and parts" above.
    the cursor in the status bar.
 3. Draw with snapping (`Ctrl+G`) or livewire (`Ctrl+W`) so vertices land on thermal edges, or draw
    roughly and use **Fit Selected Polygon to Edges** (`Ctrl+Shift+F`).
-4. Open **Edge Assist > Temperature Statistics** to check the result per polygon.
+4. Open **View > Temperature Statistics** to check the result per polygon.
 
 ## AI-Assisted Annotation
 

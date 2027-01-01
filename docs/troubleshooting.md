@@ -31,7 +31,7 @@ The project has no images yet, or splits are disabled. Add images and reopen the
 
 Every image already has an approved `.txt` label (an empty `.txt` also counts as reviewed).
 
-## Edge Assist uses the grey-level fallback
+## Selection Assistant uses the grey-level fallback
 
 The temperature file was not found or its size differs from the image. Check the base name and the
 folders listed in [Thermal Data](thermal-data.md#how-temperature-data-reaches-a-project); the status

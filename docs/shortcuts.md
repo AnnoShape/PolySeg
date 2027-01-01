@@ -37,7 +37,8 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Shift+F` | Fill polygons |
 | | `O` | Outlines only |
 | | `C` | Current class only |
-| | `Ctrl+E` / `Ctrl+Shift+E` | Snap to image edges / show edge map only |
+| | `Ctrl+I` | Isotherms |
+| | `Ctrl+Shift+I` / `Ctrl+Shift+E` | Show edges over the image / alone |
 | Classes | `Tab` / `Shift+Tab` | Next / previous class (canvas focused) |
 | | `1`-`9` | Select class (for the next polygon; never changes the selected one) |
 | | `Ctrl+1`-`Ctrl+9` | Select class and move the selected polygon to it |
@@ -51,12 +52,11 @@ the keys currently set on the menu actions, plus the canvas keys and mouse gestu
 | | `Ctrl+U` | Next unreviewed |
 | | `Ctrl+Enter` | Approve & save |
 | | `Ctrl+Backspace` | Reject & clear |
-| Edge Assist | `Ctrl+I` | Isotherms |
-| | `Ctrl+Shift+I` | Show edges (overlay of the edge map) |
-| | `Ctrl+G` | Snap to thermal edge (toggle) |
+| Selection Assistant | `Ctrl+G` | Snap to the strongest edge nearby (toggle) |
+| | `Ctrl+E` | Snap to shown edges (toggle) |
 | | `Shift+Click` / `Shift+Drag` | Snap this vertex (inverts the toggle) |
 | | `Ctrl+Shift+G` | Snap to other polygons (toggle) |
-| | `Ctrl+W` | Livewire (toggle) |
+| | `Ctrl+W` | Follow edges, livewire (toggle) |
 | | `W` | Value Wand (toggle) |
 | | `Click` / drag / `Shift+Wheel` | In the Value Wand: add a region / limit to a box / change the threshold |
 | | `Enter` or right click / `Esc` | In the Value Wand: add the polygon / start over, then leave |
