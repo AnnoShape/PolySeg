@@ -82,8 +82,8 @@ struct CropConfig
   static CropConfig FromJson(const QJsonObject& json);
 };
 
-// Data files (thermal TXT, numeric TIFF, FLIR JPEG) of images/ that are annotated in place, see
-// rawdata.h
+// Data files (thermal TXT, numeric TIFF, 16-bit PNG, FLIR JPEG) of images/ that are annotated in
+// place, see rawdata.h
 struct RawDataConfig
 {
   // Lower-case, without a dot; empty = raw files are not listed.
@@ -93,24 +93,28 @@ struct RawDataConfig
   bool auto_range = true;
   double range_min = 10.0;
   double range_max = 40.0;
-  // Numeric TIFF files only: value = stored value * scale + offset, in `unit` (free text). The
-  // range above applies to these values, not to the stored ones.
+  // Numeric TIFF and 16-bit PNG files only: value = stored value * scale + offset, in `unit` (free
+  // text). The range above applies to these values, not to the stored ones.
   double scale = 1.0;
   double offset = 0.0;
   QString unit;
-  // Stored value that means "no data"; nullopt = the GDAL NoData tag of each file.
+  // Stored value that means "no data"; nullopt = the one each file declares.
   std::optional<double> nodata;
   double isoline_step = 0.0;  // in `unit`; 0 = from the display range of each file
   // Show FLIR JPEG files as the temperatures they contain instead of the camera's picture. Off
   // for projects saved without the setting: their labels may belong to a cropped picture.
   bool flir_jpeg = false;
+  // Show 16-bit greyscale PNG files as the values they contain instead of as a picture. Off for
+  // projects saved without the setting.
+  bool png16 = false;
 
   bool operator==(const RawDataConfig& other) const
   {
     return extensions == other.extensions && auto_range == other.auto_range &&
            range_min == other.range_min && range_max == other.range_max && scale == other.scale &&
            offset == other.offset && unit == other.unit && nodata == other.nodata &&
-           isoline_step == other.isoline_step && flir_jpeg == other.flir_jpeg;
+           isoline_step == other.isoline_step && flir_jpeg == other.flir_jpeg &&
+           png16 == other.png16;
   }
   bool operator!=(const RawDataConfig& other) const { return !(*this == other); }
   QJsonObject ToJson() const;

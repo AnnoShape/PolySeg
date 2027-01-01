@@ -15,6 +15,7 @@
 #include "datasetexportrequest.h"
 #include "edgeassist.h"
 #include "flirfixture.h"
+#include "pngfixture.h"
 #include "skiponwindows.h"
 #include "tifffixture.h"
 
@@ -589,4 +590,150 @@ TEST_F(RawDataTest, FlirJpegIsShownAsTemperatures)
 
   EXPECT_EQ(RawDataConfig::FromJson(raw_.ToJson()), raw_);
   EXPECT_FALSE(RawDataConfig().ToJson().contains("flir_jpeg"));
+}
+
+TEST_F(RawDataTest, Png16IsShownAsValuesWhenSwitchedOn)
+{
+  Write("images/a.png", pngfixture::Grey16({1000, 1500, 2000, 0}, 4, 1));
+  WriteImage("b.png");
+  const QString path = ImagePath("a.png");
+  std::shared_ptr<const PixelValues> values;
+
+  // Off, as in projects saved before the setting existed: an ordinary picture
+  EXPECT_FALSE(RawDataConfig().ToJson().contains("png16"));
+  EXPECT_FALSE(rawdata::IsRawFile(path, raw_));
+  EXPECT_EQ(rawdata::LoadImage(path, raw_, &error_, &values), QImageReader(path).read());
+  EXPECT_EQ(values, nullptr);
+  EXPECT_EQ(rawdata::PluginImagePath(Project(), path, raw_, &error_), path);
+  const QStringList listed = rawdata::ListImages(Project(), config_);
+  EXPECT_EQ(listed, (QStringList{"a.png", "b.png"}));
+
+  raw_.png16 = true;
+  raw_.scale = 0.01;
+  raw_.offset = -5.0;
+  raw_.unit = "m";
+  raw_.nodata = 0.0;
+  EXPECT_EQ(RawDataConfig::FromJson(raw_.ToJson()), raw_);
+  EXPECT_NE(raw_, RawDataConfig());
+  config_.SetRawDataConfig(raw_);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), listed);
+  EXPECT_TRUE(rawdata::IsRawFile(path, raw_));
+  EXPECT_TRUE(rawdata::HeaderProblem(path, raw_).isEmpty());
+  EXPECT_EQ(rawdata::ImageSize(path, raw_), QSize(4, 1));
+  const QImage image = rawdata::LoadImage(path, raw_, &error_, &values);
+  ASSERT_EQ(image.size(), QSize(4, 1)) << error_.toStdString();
+  ASSERT_NE(values, nullptr);
+  EXPECT_EQ(values->At(0, 0), 5.0f);
+  EXPECT_EQ(values->At(1, 0), 10.0f);
+  EXPECT_EQ(values->At(2, 0), 15.0f);
+  EXPECT_TRUE(std::isnan(values->At(3, 0)));
+  EXPECT_EQ(values->unit, "m");
+  EXPECT_EQ(qGray(image.pixel(0, 0)), 0);
+  EXPECT_EQ(qGray(image.pixel(2, 0)), 255);
+  EXPECT_EQ(image.pixel(3, 0), rawdata::kNoDataColor);
+
+  // Plugins get the same picture, rendered again after a change of the settings
+  const auto rendered = [&]()
+  { return QImage(rawdata::PluginImagePath(Project(), path, raw_, &error_)); };
+  EXPECT_EQ(rendered().pixel(3, 0), rawdata::kNoDataColor);
+  raw_.nodata.reset();
+  EXPECT_NE(rendered().pixel(3, 0), rawdata::kNoDataColor);
+
+  // 8-bit files are not affected
+  EXPECT_FALSE(rawdata::IsRawFile(ImagePath("b.png"), raw_));
+  EXPECT_FALSE(rawdata::LoadImage(ImagePath("b.png"), raw_, &error_, &values).isNull());
+  EXPECT_EQ(values, nullptr);
+}
+
+// GDAL writes the NoData value of a 16-bit PNG as its transparent grey level.
+TEST_F(RawDataTest, Png16TransparentValueIsNoData)
+{
+  raw_.png16 = true;
+  pngfixture::Options options;
+  options.width = 3;
+  options.height = 1;
+  options.before_pixels = pngfixture::Chunk("tRNS", QByteArray("\x03\xe7", 2));
+  Write("images/a.png", pngfixture::Png(pngfixture::Samples({1, 999, 3}), options));
+  std::shared_ptr<const PixelValues> values;
+  ASSERT_FALSE(rawdata::LoadImage(ImagePath("a.png"), raw_, &error_, &values).isNull());
+  EXPECT_EQ(values->At(0, 0), 1.0f);
+  EXPECT_TRUE(std::isnan(values->At(1, 0)));
+
+  raw_.nodata = 3.0;  // the value of the project replaces it
+  ASSERT_FALSE(rawdata::LoadImage(ImagePath("a.png"), raw_, &error_, &values).isNull());
+  EXPECT_EQ(values->At(1, 0), 999.0f);
+  EXPECT_TRUE(std::isnan(values->At(2, 0)));
+}
+
+TEST_F(RawDataTest, Png16WithATemperatureFileStaysAPicture)
+{
+  raw_.png16 = true;
+  config_.SetRawDataConfig(raw_);
+  const QByteArray png = pngfixture::Grey16({1, 2, 3, 4, 5, 6}, 3, 2);
+  Write("images/a.png", png);
+  Write("images/a.txt", kFrame);
+  Write("images/b.png", png);
+  Write("images/c.png", png);
+  ASSERT_TRUE(QDir(Project()).mkpath("thermal"));
+  Write("thermal/b.txt", kFrame);
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"a.png", "b.png", "c.png"}));
+  for (const char* name : {"a.png", "b.png"})
+  {
+    std::shared_ptr<const PixelValues> values;
+    EXPECT_FALSE(rawdata::IsRawFile(ImagePath(name), raw_)) << name;
+    EXPECT_EQ(rawdata::LoadImage(ImagePath(name), raw_, &error_, &values),
+              QImageReader(ImagePath(name)).read());
+    EXPECT_EQ(values, nullptr) << name;
+  }
+  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("c.png"), raw_));
+}
+
+// The label file images/a.txt is not a temperature file.
+TEST_F(RawDataTest, Png16WithTheLabelsInTheImageFolder)
+{
+  SKIP_ON_WINDOWS("needs symbolic links");
+  raw_.png16 = true;
+  config_.SetRawDataConfig(raw_);
+  Write("images/a.png", pngfixture::Grey16({1, 2}, 2, 1));
+  Write("images/a.txt", "0 0.1 0.1 0.9 0.1 0.9 0.9\n");
+  ASSERT_TRUE(QDir(Project()).rmdir("labels"));
+  ASSERT_TRUE(QFile::link("images", Project() + "/labels"));
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"a.png"}));
+  EXPECT_TRUE(rawdata::IsRawFile(ImagePath("a.png"), raw_));
+
+  ASSERT_TRUE(QDir(Project()).mkpath("thermal"));
+  Write("thermal/a.txt", "2 1\n10 20\n");
+  EXPECT_FALSE(rawdata::IsRawFile(ImagePath("a.png"), raw_));
+}
+
+// PNG in both extension lists: every file is listed once, whatever it contains.
+TEST_F(RawDataTest, PngInBothExtensionLists)
+{
+  raw_.png16 = true;
+  raw_.extensions = QStringList{"txt", "png"};
+  config_.SetRawDataConfig(raw_);
+  Write("images/a.png", pngfixture::Grey16({1, 2}, 2, 1));
+  WriteImage("b.png");
+  EXPECT_EQ(rawdata::ListImages(Project(), config_), (QStringList{"a.png", "b.png"}));
+}
+
+TEST_F(RawDataTest, UnreadablePng16IsReported)
+{
+  const QByteArray png = pngfixture::Grey16({1, 2, 3, 4, 5, 6}, 3, 2);
+  Write("images/cut.png", png.left(50));
+  pngfixture::Options options;
+  options.width = 40000;
+  options.height = 2;
+  Write("images/wide.png", pngfixture::Png({}, options));
+  raw_.png16 = true;
+  for (const char* name : {"cut.png", "wide.png"})
+  {
+    error_.clear();
+    EXPECT_TRUE(rawdata::LoadImage(ImagePath(name), raw_, &error_).isNull()) << name;
+    EXPECT_FALSE(error_.isEmpty()) << name;
+    EXPECT_TRUE(rawdata::IsRawFile(ImagePath(name), raw_)) << name;
+    EXPECT_TRUE(rawdata::PluginImagePath(Project(), ImagePath(name), raw_, &error_).isEmpty());
+  }
+  EXPECT_TRUE(rawdata::HeaderProblem(ImagePath("wide.png"), raw_).contains("40000 x 2"));
+  EXPECT_FALSE(rawdata::ImageSize(ImagePath("wide.png"), raw_).isValid());
 }

@@ -93,9 +93,11 @@ ProjectConfig TemplateFrom(const ProjectConfig& current, const QString& old_proj
   }
   if (old_project_dir.isEmpty())
   {
-    // Not a default of RawDataConfig, because projects without the setting must stay as they are
+    // Not defaults of RawDataConfig, because projects without these settings must stay as they
+    // are
     RawDataConfig raw = config.GetRawDataConfig();
     raw.flir_jpeg = true;
+    raw.png16 = true;
     config.SetRawDataConfig(raw);
   }
   config.GetSplitConfig().hash_salt = QUuid::createUuid().toString(QUuid::WithoutBraces);

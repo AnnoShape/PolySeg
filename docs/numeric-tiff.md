@@ -27,9 +27,31 @@ are marked red in the image list, and selecting one shows the reason. Georeferen
 8-bit, palette and RGB(A) TIFF files are ordinary pictures; they are listed when `tif, tiff` is in
 the image extensions (**Project Settings > Import/Export**).
 
+## 16-bit PNG Files
+
+Thermal and depth datasets often store measurements as greyscale PNG files with 16 bits per pixel.
+With **Project Settings > Import/Export > Show 16-bit greyscale PNG files as measured values**
+PolySeg treats them like uint16 TIFF files: the settings below and the rest of this page apply to
+them too. Example: a depth image in millimetres with 0 for missing pixels needs scale `0.001`, unit
+`m` and NoData `0`.
+
+- The bit depth and the colour type in the file decide, not its name. 8-bit, palette, RGB(A) and
+  grey PNG files with an alpha channel stay ordinary pictures.
+- Values are read exactly as stored. Gamma and colour profiles in the file are ignored; the grey
+  level a file declares transparent (`tRNS`, written by GDAL for NoData) is its NoData value.
+- The size limit is that of uint16 TIFF files.
+- A PNG with a temperature file of the same name in `images/`, `thermal/` or `temperature/` stays a
+  picture, and the temperatures come from that file
+  (see [Thermal Data](thermal-data.md#how-temperature-data-reaches-a-project)). The folder set in
+  *Edge Assist Settings > Temperature folder* does not count, because it is not part of the project.
+
+The setting is on in new projects, unless they take over the settings of an open project in which it
+is off. It is off in projects made by older versions. Switching it changes only what is shown: the
+image list, the image size and the labels stay the same.
+
 ## Settings
 
-These settings are stored in the project and apply to all its numeric TIFF files:
+These settings are stored in the project and apply to all its numeric TIFF and 16-bit PNG files:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -37,7 +59,7 @@ These settings are stored in the project and apply to all its numeric TIFF files
 | Black at / White at | 10 / 40 | The same range for all files, in the unit below, when the automatic range is off |
 | Scale, Offset | 1, 0 | Pixel value = stored value * scale + offset |
 | Unit | none | Free text of up to 32 characters, shown after every pixel value |
-| NoData value | from the file | Stored value (before scale and offset) of pixels without data. It replaces the `GDAL_NODATA` tag (42113) of the files |
+| NoData value | from the file | Stored value (before scale and offset) of pixels without data. It replaces the value in the files (TIFF tag `GDAL_NODATA`, 42113; PNG chunk `tRNS`) |
 | Isoline step | automatic | Distance between isolines; automatic gives about ten lines over the display range |
 
 NoData pixels are drawn red and left out of the range, the statistics and the edges. NaN,
@@ -65,7 +87,7 @@ The Edge Assist commands work on these images as on thermal frames, with these d
 
 AI plugins get the rendered PNG from `rendered/images/`, with NoData in red. It is made again after
 the file or one of the settings above changed. The project crop is not applied to these images, and
-in a COCO export `file_name` is the name of the TIFF file.
+in a COCO export `file_name` is the name of the TIFF or PNG file.
 
 ## Building from Source
 

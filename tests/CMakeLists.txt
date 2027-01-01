@@ -6,6 +6,7 @@ set(POLYSEG_TEST_SOURCES
     metadataimporter_test.cpp
     datafileimport_test.cpp
     flirimage_test.cpp
+    numericpng_test.cpp
     numerictiff_test.cpp
     rawdata_test.cpp
     thermalpalette_test.cpp

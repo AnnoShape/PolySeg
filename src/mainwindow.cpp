@@ -2810,6 +2810,12 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
   const bool raw_data_changed = config.GetRawDataConfig() != project_config_.GetRawDataConfig();
   const bool extensions_changed =
       raw_data_changed || config.GetImageExtensions() != project_config_.GetImageExtensions();
+  const auto shows_raw_file = [this]()
+  {
+    return current_image_index_ >= 0 &&
+           rawdata::IsRawFile(current_image_path_, project_config_.GetRawDataConfig());
+  };
+  const bool raw_file_shown = raw_data_changed && shows_raw_file();
   project_config_ = config;
   ai_plugin_manager_->OnPluginConfigChanged();
   // The image list depends on the extensions; the rescan also updates the statistics saved below.
@@ -2827,9 +2833,9 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
     {
       statusBar()->showMessage("Image kept: " + kept_reason, kSaveErrorTimeoutMs);
     }
-    // A raw data file on screen gets the new grey range
-    if (raw_data_changed && current_image_index_ >= 0 &&
-        rawdata::IsRawFile(current_image_path_, project_config_.GetRawDataConfig()))
+    // A raw data file on screen gets the new grey range; a file shown as values before may be an
+    // ordinary picture now
+    if (raw_data_changed && current_image_index_ >= 0 && (raw_file_shown || shows_raw_file()))
       LoadImageAtIndex(current_image_index_);
   }
   const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();

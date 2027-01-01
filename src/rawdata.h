@@ -18,17 +18,19 @@
 // A TIFF file is a raw file when its pixels are measurements (numerictiff.h), whichever list
 // has its extension: the project's image extensions or the raw data extensions. Other TIFF
 // files stay ordinary images. In the same way a JPEG file with the sensor data of a FLIR camera
-// (flirimage.h) is a raw file when RawDataConfig::flir_jpeg is on.
+// (flirimage.h) is a raw file when RawDataConfig::flir_jpeg is on, and a 16-bit greyscale PNG
+// (numericpng.h) when RawDataConfig::png16 is on and the project has no temperature file for it.
 //
 // Every function also accepts raster images, so callers need not tell the two apart.
 namespace rawdata
 {
 
-// Colour of the NoData pixels in a rendered numeric TIFF; every valid pixel is grey.
+// Colour of the NoData pixels in a rendered numeric TIFF or PNG; every valid pixel is grey.
 constexpr QRgb kNoDataColor = 0xffb02030;
 
-// True when the suffix of `path` is one of `config.extensions`, ignoring case. For TIFF and JPEG
-// files the content decides instead of the extension; it is read on every call.
+// True when the suffix of `path` is one of `config.extensions`, ignoring case. For TIFF, JPEG
+// and (with RawDataConfig::png16) PNG files the content decides instead of the extension; it is
+// read on every call.
 bool IsRawFile(const QString& path, const RawDataConfig& config);
 
 // Files of <project>/images shown as project images, sorted by name: raster images, and raw
@@ -37,14 +39,14 @@ bool IsRawFile(const QString& path, const RawDataConfig& config);
 // when images/ and labels/ are the same directory: its label file would replace it.
 QStringList ListImages(const QString& project_directory, const ProjectConfig& config);
 
-// Why the raw file cannot be shown, from its first line or TIFF header only (cheap, for every
-// file of a scan); empty when the header is fine and for raster images. JPEG
+// Why the raw file cannot be shown, from its first line or its TIFF or PNG header only (cheap,
+// for every file of a scan); empty when the header is fine and for raster images. JPEG
 // files are not opened. The values are checked by
 // LoadImage().
 QString HeaderProblem(const QString& path, const RawDataConfig& config);
 
 // The image to annotate; null with `error` set when the file cannot be read. `values` receives
-// the numbers of a numeric TIFF or FLIR JPEG, and null for every other file.
+// the numbers of a numeric TIFF, 16-bit PNG or FLIR JPEG, and null for every other file.
 QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error,
                  std::shared_ptr<const PixelValues>* values = nullptr);
 

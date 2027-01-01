@@ -15,10 +15,12 @@
 #include <utility>
 
 #include "datafileimport.h"
+#include "edgeassist.h"
 #include "flirimage.h"
 #include "imageextensions.h"
 #include "importedimagename.h"
 #include "metadataimporter.h"
+#include "numericpng.h"
 #include "numerictiff.h"
 #include "thermalpalette.h"
 
@@ -52,7 +54,8 @@ QString RenderKey(const QString& path, const RawDataConfig& config)
                           .arg(info.size())
                           .arg(info.lastModified().toMSecsSinceEpoch())
                           .arg(range);
-  if (!numerictiff::HasTiffSuffix(path) && !flirimage::HasJpegSuffix(path))
+  if (!numerictiff::HasTiffSuffix(path) && !numericpng::HasPngSuffix(path) &&
+      !flirimage::HasJpegSuffix(path))
     return key;
   const auto exact = [](double value) { return QString::number(value, 'g', 17); };
   return QString("%1|%2..%3|%4|%5|%6")
@@ -61,11 +64,46 @@ QString RenderKey(const QString& path, const RawDataConfig& config)
            config.nodata ? exact(*config.nodata) + "+lowest" : QString("file"));
 }
 
+// True when the project has a text file with the temperatures of the picture. The folder of Edge
+// Assist Settings is left out: it belongs to the user, not to the project.
+bool HasTemperatureFile(const QString& path)
+{
+  const QFileInfo folder(QFileInfo(path).absolutePath());
+  // With the labels in the image folder, a text file there is the label file
+  const bool holds_labels =
+      QFileInfo(folder.filePath() + "/../labels").canonicalFilePath() == folder.canonicalFilePath();
+  const QStringList candidates = EdgeAssist::TemperatureFileCandidates(path, QString());
+  return std::any_of(
+      candidates.begin(), candidates.end(),
+      [&](const QString& file)
+      {
+        return QFileInfo::exists(file) &&
+               !(holds_labels && QFileInfo(file).absolutePath() == folder.filePath());
+      });
+}
+
+// The header of a 16-bit PNG when the project shows its values; kOther for every other file.
+numerictiff::Header PngHeader(const QString& path, const RawDataConfig& config)
+{
+  if (!config.png16 || !numericpng::HasPngSuffix(path))
+    return {};
+  const numerictiff::Header header = numericpng::ReadHeader(path);
+  return header.kind == numerictiff::Kind::kOther || HasTemperatureFile(path)
+             ? numerictiff::Header()
+             : header;
+}
+
+// True when the content of a file with this suffix decides, not the list of extensions.
+bool DecidedByContent(const QString& path, const RawDataConfig& config)
+{
+  return numerictiff::HasTiffSuffix(path) || (config.png16 && numericpng::HasPngSuffix(path));
+}
+
 // True when the raw data extensions list the file and the content does not say otherwise.
 bool IsListedRawFile(const QString& path, const RawDataConfig& config)
 {
   return imageextensions::Matches(path, config.extensions) &&
-         (!numerictiff::HasTiffSuffix(path) || IsRawFile(path, config));
+         (!DecidedByContent(path, config) || IsRawFile(path, config));
 }
 
 // Range of the display: the project's, or the percentiles used for thermal frames. When the
@@ -163,12 +201,13 @@ QImage Render(std::shared_ptr<PixelValues> pixels, const RawDataConfig& config, 
   return image;
 }
 
-QImage LoadNumericTiff(const QString& path, const numerictiff::Header& header,
-                       const RawDataConfig& config, QString* error,
-                       std::shared_ptr<const PixelValues>* values)
+// A numeric TIFF or a 16-bit PNG.
+QImage LoadNumericFile(const QString& path, numerictiff::Header header, const RawDataConfig& config,
+                       QString* error, std::shared_ptr<const PixelValues>* values)
 {
   auto pixels = std::make_shared<PixelValues>();
-  pixels->values = numerictiff::ReadValues(path, header, error);
+  pixels->values = numerictiff::HasTiffSuffix(path) ? numerictiff::ReadValues(path, header, error)
+                                                    : numericpng::ReadValues(path, &header, error);
   if (pixels->values.empty())
     return {};
   pixels->width = header.size.width();
@@ -205,6 +244,8 @@ bool IsRawFile(const QString& path, const RawDataConfig& config)
     return numerictiff::ReadHeader(path).kind != numerictiff::Kind::kOther;
   if (flirimage::HasJpegSuffix(path))
     return FlirFrame(path, config).has_value();
+  if (DecidedByContent(path, config))
+    return PngHeader(path, config).kind != numerictiff::Kind::kOther;
   return imageextensions::Matches(path, config.extensions);
 }
 
@@ -241,6 +282,8 @@ QString HeaderProblem(const QString& path, const RawDataConfig& config)
 {
   if (numerictiff::HasTiffSuffix(path))
     return numerictiff::ReadHeader(path).problem;
+  if (DecidedByContent(path, config))
+    return PngHeader(path, config).problem;
   if (flirimage::HasJpegSuffix(path) || !IsRawFile(path, config))
     return {};
   QFile file(path);
@@ -264,14 +307,14 @@ QImage LoadImage(const QString& path, const RawDataConfig& config, QString* erro
   if (values != nullptr)
     values->reset();
   const bool tiff = numerictiff::HasTiffSuffix(path);
-  const numerictiff::Header header = tiff ? numerictiff::ReadHeader(path) : numerictiff::Header();
+  const numerictiff::Header header = tiff ? numerictiff::ReadHeader(path) : PngHeader(path, config);
   if (header.kind == numerictiff::Kind::kUnsupported)
   {
     *error = header.problem;
     return {};
   }
   if (header.kind == numerictiff::Kind::kNumeric)
-    return LoadNumericTiff(path, header, config, error, values);
+    return LoadNumericFile(path, header, config, error, values);
   if (const auto frame = FlirFrame(path, config))
     return LoadFlirImage(*frame, config, error, values);
   if (tiff || !IsRawFile(path, config))
@@ -303,6 +346,9 @@ QSize ImageSize(const QString& path, const RawDataConfig& config)
       return {};
     return header.kind == numerictiff::Kind::kNumeric ? header.size : QImageReader(path).size();
   }
+  const numerictiff::Header png = PngHeader(path, config);
+  if (png.kind != numerictiff::Kind::kOther)
+    return png.size;  // invalid when the file is refused
   if (const auto frame = FlirFrame(path, config))
     return frame->size;
   if (!IsRawFile(path, config))

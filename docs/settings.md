@@ -67,18 +67,19 @@ measurements are always handled as [numeric TIFF](numeric-tiff.md).
 Data files in `images/` that are annotated in place, without a PNG copy: temperature matrices (first
 line `width height`, then the values, or an ASC export) and [numeric TIFF](numeric-tiff.md) files
 (one band, uint16, int16 or float32). JPEG files of FLIR cameras can be shown as the temperatures they
-contain.
+contain, and 16-bit greyscale PNG files as the values they contain.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Extensions | `txt, tif, tiff` | Data files listed as images; an empty field turns this off |
 | Show the temperatures of FLIR JPEG files | on in new projects | See [FLIR JPEG Files](thermal-data.md#flir-jpeg-files) |
+| Show 16-bit greyscale PNG files as measured values | on in new projects | See [16-bit PNG Files](numeric-tiff.md#16-bit-png-files) |
 | Automatic grey range | on | Black and white at the 1st and 99th percentile of each file |
 | Black at / White at | 10 / 40 | The same range for all files, when the automatic range is off |
-| Scale, Offset | 1, 0 | Numeric TIFF: pixel value = stored value * scale + offset |
-| Unit | none | Numeric TIFF: text shown after every pixel value |
-| NoData value | from the file | Numeric TIFF: stored value of pixels without data |
-| Isoline step | automatic | Numeric TIFF: distance between isolines, in the unit above |
+| Scale, Offset | 1, 0 | Numeric TIFF and 16-bit PNG: pixel value = stored value * scale + offset |
+| Unit | none | Numeric TIFF and 16-bit PNG: text shown after every pixel value |
+| NoData value | from the file | Numeric TIFF and 16-bit PNG: stored value of pixels without data |
+| Isoline step | automatic | Numeric TIFF and 16-bit PNG: distance between isolines, in the unit above |
 
 - A data file is not listed when it belongs to an image: `a.txt` next to `a.png` or
   `metadata_a_640x480.png` stays the temperature source of that image.
