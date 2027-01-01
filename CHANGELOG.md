@@ -39,6 +39,9 @@ The section of a version is also the text of its release page.
   Snap to Strongest Edge Nearby, Snap to Shown Edges. Shortcuts are unchanged.
 - Edge level: while edges are shown or snapped to, a slider in the status bar sets how many there are,
   from only the strongest to weak ones, with **Auto** to go back.
+- Edit > Simplify Polygon and Simplify All Polygons: fewer points, with a slider and a preview.
+  Livewire adds fewer points: the default tolerance is 1 pixel (was 0.5). Projects with a stored
+  value keep it.
 
 ## 1.0.0
 

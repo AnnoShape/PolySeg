@@ -301,6 +301,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           &PolygonCanvas::SetMoveSharedPoints);
   connect(ui->actionValueWand, &QAction::toggled, ui->label, &PolygonCanvas::SetValueWand);
   connect(ui->label, &PolygonCanvas::ValueWandChanged, ui->actionValueWand, &QAction::setChecked);
+  connect(ui->actionSimplifyPolygon, &QAction::triggered, this,
+          [this]() { SimplifyPolygons(true); });
+  connect(ui->actionSimplifyAllPolygons, &QAction::triggered, this,
+          [this]() { SimplifyPolygons(false); });
   connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
           [this]() { FitPolygonsToEdges(true); });
   connect(ui->actionFitAllToEdges, &QAction::triggered, this,
@@ -2974,6 +2978,45 @@ void MainWindow::FitPolygonsToEdges(bool selected_only)
       5000);
 }
 
+void MainWindow::SimplifyPolygons(bool selected_only)
+{
+  const QString title = "Simplify Polygons";
+  PolygonCanvas* canvas = ui->label;
+  const segcore::IAnnotationSet* set = canvas->GetAnnotationSet();
+  if (set != nullptr && set->GetInProgress() != nullptr)
+  {
+    QMessageBox::information(this, title,
+                             "Finish (Enter) or cancel (Esc) the polygon being drawn first.");
+    return;
+  }
+  constexpr double kFirstTolerance = 1.5;
+  PolygonCanvas::FitProposal proposal =
+      canvas->ComputeSimplifyProposal(selected_only, kFirstTolerance);
+  if (proposal.IsEmpty())
+  {
+    QMessageBox::information(this, title,
+                             selected_only ? "Select a polygon first, or use Simplify All Polygons."
+                                           : "There are no polygons on this image.");
+    return;
+  }
+  QString label_path;
+  if (!project_directory_.isEmpty() && !current_image_path_.isEmpty())
+    label_path = Labels().RelativeLabelPath(current_image_path_);
+  EdgeFitPreviewDialog dialog(
+      canvas->GetPixmap().toImage(), proposal.before, [canvas, selected_only](double tolerance)
+      { return canvas->ComputeSimplifyProposal(selected_only, tolerance).after; }, kFirstTolerance,
+      label_path, this);
+  dialog.resize(1000, 800);
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  proposal.after = dialog.GetAfter();
+  const int changed = canvas->ApplyFitProposal(proposal);
+  statusBar()->showMessage(changed > 0
+                               ? QString("Simplified %1 polygon(s) (Ctrl+Z to undo)").arg(changed)
+                               : QString("Simplify: no polygon changed"),
+                           5000);
+}
+
 void MainWindow::ShowEdgeAssistSettings()
 {
   StoreEdgeLevel();
@@ -3071,7 +3114,7 @@ void MainWindow::SetupEdgeLevelBar()
             EdgeAssistSettings settings = canvas->GetEdgeAssist().Settings();
             settings.canny_auto_thresholds = false;
             settings.canny_high = high;
-            settings.canny_low = edgefit::kAutoLowRatio * high;
+            settings.canny_low = static_cast<double>(edgefit::kAutoLowRatio) * high;
             change(settings);
           });
   connect(edge_level_bar_, &EdgeLevelBar::AutomaticPicked, this,
@@ -3693,6 +3736,8 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Change Class of Selected"] = ui->actionChangeSelectedClass;
   action_map["Join With Polygon"] = ui->actionJoinPolygons;
   action_map["Split Into Polygons"] = ui->actionSplitPolygon;
+  action_map["Simplify Polygon"] = ui->actionSimplifyPolygon;
+  action_map["Simplify All Polygons"] = ui->actionSimplifyAllPolygons;
   action_map["Move Polygon Left"] = move_polygon_actions_.value("Move Polygon Left");
   action_map["Move Polygon Left 10 px"] = move_polygon_actions_.value("Move Polygon Left 10 px");
   action_map["Move Polygon Right"] = move_polygon_actions_.value("Move Polygon Right");

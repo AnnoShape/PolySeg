@@ -191,6 +191,7 @@ class MainWindow : public QMainWindow
 
   // Edge assist (thermal edges)
   void FitPolygonsToEdges(bool selected_only);
+  void SimplifyPolygons(bool selected_only);
   void ShowEdgeAssistSettings();
   // Writes changed settings to the project file and the user settings; false, with a message and
   // nothing stored, when the project file cannot be written.

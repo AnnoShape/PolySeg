@@ -29,6 +29,7 @@
 #include "edgedetector.h"
 #include "logger.h"
 #include "pluginpoints.h"
+#include "polygonsimplify.h"
 #include "qtadapter.h"
 
 namespace {
@@ -2579,9 +2580,10 @@ std::vector<segcore::Point2D> PolygonCanvas::ClosedLiveWirePoints(const segcore:
 }
 
 void PolygonCanvas::AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPointF& to,
-                                       bool include_end)
+                                       bool include_end, double min_margin_share)
 {
-  const QVector<QPointF> path = edge_assist_.LiveWire(qt_adapter::ToQPointF(pts.back()), to);
+  const QVector<QPointF> path =
+      edge_assist_.LiveWire(qt_adapter::ToQPointF(pts.back()), to, min_margin_share);
   // path[0] is the last vertex already in pts; the end point is added only on request
   qsizetype end = path.size();
   if (!path.isEmpty() && path.back() == to)
@@ -2603,8 +2605,8 @@ bool PolygonCanvas::InsertLiveWirePoint(const segcore::Segment& seg, const QPoin
   const auto to = seg.points.begin() + ends.to;
   // The stretch may contain the end of the list: then the kept vertices are in one piece
   std::vector<segcore::Point2D> points(ends.from < ends.to ? seg.points.begin() : to, from + 1);
-  AppendLiveWirePath(points, pos, true);
-  AppendLiveWirePath(points, qt_adapter::ToQPointF(*to), false);
+  AppendLiveWirePath(points, pos, true, DETOUR_MARGIN_SHARE);
+  AppendLiveWirePath(points, qt_adapter::ToQPointF(*to), false, DETOUR_MARGIN_SHARE);
   if (!edge_assist_.Field().IsValid())
     return false;
   if (ends.from < ends.to)
@@ -2725,8 +2727,10 @@ void PolygonCanvas::RecomputeLiveWirePreview()
         segcore::FindDetourEnds(seg->points, segcore::InsertionIndex(*seg, point), point);
     const auto at = [seg](int i)
     { return qt_adapter::ToQPointF(seg->points[static_cast<size_t>(i)]); };
-    livewire_preview_ = edge_assist_.LiveWire(at(ends.from), *livewire_target_);
-    livewire_closing_preview_ = edge_assist_.LiveWire(*livewire_target_, at(ends.to));
+    livewire_preview_ =
+        edge_assist_.LiveWire(at(ends.from), *livewire_target_, DETOUR_MARGIN_SHARE);
+    livewire_closing_preview_ =
+        edge_assist_.LiveWire(*livewire_target_, at(ends.to), DETOUR_MARGIN_SHARE);
     return;
   }
   const segcore::Segment* ip =
@@ -2866,6 +2870,26 @@ PolygonCanvas::FitProposal PolygonCanvas::ComputeFitProposal(bool selected_only,
     for (const segcore::Outline& ring : rings)
       fitted.push_back(edge_assist_.FitPolygon(ring, snap_vertices));
     proposal.after.push_back(fitted == rings ? seg.points : segcore::JoinRings(std::move(fitted)));
+  }
+  return proposal;
+}
+
+PolygonCanvas::FitProposal PolygonCanvas::ComputeSimplifyProposal(bool selected_only,
+                                                                  double tolerance) const
+{
+  FitProposal proposal;
+  if (annotation_set_ == nullptr)
+    return proposal;
+  const auto& segments = annotation_set_->GetSegments();
+  const segcore::SegmentId selected = annotation_set_->GetSelectedSegmentId();
+  for (const segcore::Segment& seg : segments)
+  {
+    if ((selected_only && seg.id != selected) || seg.points.size() < 3)
+      continue;
+    proposal.ids.push_back(seg.id);
+    proposal.before.push_back(seg.points);
+    proposal.after.push_back(polygonsimplify::Simplify(
+        seg.points, tolerance, polygonsimplify::SharedPoints(seg, segments)));
   }
   return proposal;
 }

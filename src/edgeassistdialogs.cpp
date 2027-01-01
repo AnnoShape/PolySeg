@@ -22,6 +22,7 @@
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -541,6 +542,43 @@ EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isoth
 
   after_ = initial_after.size() == before_.size() ? initial_after : before_;
   UpdateStats();
+}
+
+EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, const Polygons& before,
+                                           SimplifyFn simplify, double tolerance,
+                                           const QString& target_file, QWidget* parent)
+    : EdgeFitPreviewDialog(image, nullptr, before, simplify(tolerance), nullptr, target_file,
+                           parent)
+{
+  setWindowTitle("Simplify Polygons - Preview");
+  show_isotherms_->hide();
+  snap_vertices_->hide();
+
+  constexpr int kStepsPerPixel = 10;
+  constexpr int kLargestTolerance = 5;
+  auto* value = new QLabel;
+  auto* slider = new QSlider(Qt::Horizontal);
+  slider->setObjectName("simplify_tolerance");
+  slider->setRange(1, kLargestTolerance * kStepsPerPixel);
+  slider->setPageStep(kStepsPerPixel / 2);
+  slider->setValue(static_cast<int>(std::lround(tolerance * kStepsPerPixel)));
+  slider->setToolTip("How far the outline may move from a point that is left out");
+  const auto show_value = [value](int step)
+  { value->setText(QString("%1 px").arg(static_cast<double>(step) / kStepsPerPixel, 0, 'f', 1)); };
+  show_value(slider->value());
+  auto* row = new QHBoxLayout;
+  row->addWidget(new QLabel("Tolerance: more points"));
+  row->addWidget(slider, 1);
+  row->addWidget(new QLabel("fewer"));
+  row->addWidget(value);
+  qobject_cast<QVBoxLayout*>(layout())->insertLayout(1, row);
+  connect(slider, &QSlider::valueChanged, this,
+          [this, simplify, show_value](int step)
+          {
+            show_value(step);
+            after_ = simplify(static_cast<double>(step) / kStepsPerPixel);
+            UpdateStats();
+          });
 }
 
 void EdgeFitPreviewDialog::Recompute()

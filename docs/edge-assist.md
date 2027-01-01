@@ -26,7 +26,7 @@ their own class.
 | Show Isotherms | `Ctrl+I` | Lines of constant temperature every *step* °C (default 0.5), every 4th line bold, computed on the Gaussian-smoothed field (sigma 1 px). Opacity is configurable. With isotherms on, the status bar shows the temperature under the cursor. |
 | Show Edges | `Ctrl+Shift+I` | Overlay of the [image edge map](#image-edges-show-edges-snap-to-shown-edges) as thin magenta lines, with the isotherm opacity. Works on any image. |
 | Snap to Strongest Edge Nearby | `Ctrl+G` (toggle), `Shift` (one click) | When a vertex is added or dragged, it moves to the nearest maximum of the temperature-gradient magnitude within radius R (default 4 px), searched along the contour normal (or in a disk for the first vertex). `Shift` inverts the toggle for that click or drag. A green cross shows where the vertex will land. |
-| Follow Edges (Livewire) | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (0.5 px). The closing edge is traced on `Enter` or right click. One click is one undo step. In a finished, selected polygon `Ctrl+Click` leads the outline through the clicked point in the same way; holding `Ctrl` shows the new line first. The farther the point is from the outline, the longer the stretch that is replaced. |
+| Follow Edges (Livewire) | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (1 px). The closing edge is traced on `Enter` or right click. One click is one undo step. In a finished, selected polygon `Ctrl+Click` leads the outline through the clicked point in the same way; holding `Ctrl` shows the new line first. The farther the point is from the outline, the longer the stretch that is replaced. |
 | Value Wand | `W` (toggle) | Outlines the object you click by its pixel values, see [Value Wand](#value-wand). |
 | Fit Selected Polygon to Edges... | `Ctrl+Shift+F` | Re-traces every edge of the selected polygon with livewire, limited to a maximum offset (default 6 px) from the original edge. A before/after preview shows vertex count, offset and area change, with an option to snap the original vertices first. Nothing changes until **Apply**, which is one undo step. |
 | Fit All Polygons to Edges... | - | The same for all polygons of the current image. |
@@ -104,7 +104,7 @@ precedence: while it is active (toggle or `Shift`), Snap to Shown Edges is not a
 | Snap radius R | 4 px | project | |
 | Livewire epsilon / length penalty | 0.05 / 0.05 | project | gradient is normalized by its 99th percentile |
 | Livewire corridor | 10 px | project | while drawing |
-| Simplify tolerance | 0.5 px | project | Douglas-Peucker |
+| Simplify tolerance | 1 px | project | Douglas-Peucker; larger gives fewer points |
 | Fit max offset | 6 px | project | |
 | Statistics ring gap / width | 2 px / 5 px | project | background ring for delta-T |
 | Scale pixel parameters with image width | on, reference 320 px | project | values apply as given to 320x240 frames and are doubled for 640x480 frames; the dialog shows the effective values |

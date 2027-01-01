@@ -122,6 +122,7 @@ set(POLYSEG_SOURCES
     src/classlookup.cpp
     src/imagelistmodel.cpp
     src/edgelevelbar.cpp
+    src/polygonsimplify.cpp
     src/imagestateicon.cpp
     src/imageresume.cpp
     src/imagelistdock.cpp
@@ -200,6 +201,7 @@ set(POLYSEG_HEADERS
     src/classlookup.h
     src/imagelistmodel.h
     src/edgelevelbar.h
+    src/polygonsimplify.h
     src/imagestateicon.h
     src/imageresume.h
     src/imagelistdock.h

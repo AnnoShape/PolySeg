@@ -125,6 +125,8 @@
     <addaction name="actionChangeSelectedClass"/>
     <addaction name="actionJoinPolygons"/>
     <addaction name="actionSplitPolygon"/>
+    <addaction name="actionSimplifyPolygon"/>
+    <addaction name="actionSimplifyAllPolygons"/>
     <addaction name="separator"/>
     <addaction name="actionNextClass"/>
     <addaction name="actionPreviousClass"/>
@@ -294,6 +296,22 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+G</string>
+   </property>
+  </action>
+  <action name="actionSimplifyPolygon">
+   <property name="text">
+    <string>Simplify Polygon...</string>
+   </property>
+   <property name="toolTip">
+    <string>Fewer points for the selected polygon, with a preview</string>
+   </property>
+  </action>
+  <action name="actionSimplifyAllPolygons">
+   <property name="text">
+    <string>Simplify All Polygons...</string>
+   </property>
+   <property name="toolTip">
+    <string>Fewer points for all polygons of the image, with a preview</string>
    </property>
   </action>
   <action name="actionInterpolate">

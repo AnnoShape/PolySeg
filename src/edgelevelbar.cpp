@@ -40,6 +40,8 @@ EdgeLevelBar::EdgeLevelBar(QWidget* parent)
   layout->addWidget(slider_);
   layout->addWidget(new QLabel("more", this));
   layout->addWidget(automatic_);
+  // The status bar would spread the parts over the free width
+  setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
 
   settle_timer_.setSingleShot(true);
   settle_timer_.setInterval(kSettleMs);

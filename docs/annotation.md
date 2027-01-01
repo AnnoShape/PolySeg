@@ -32,6 +32,9 @@ on the screen, until another image is opened; the status bar shows the number), 
 - **Whole polygon**: `Alt+Drag` inside a polygon moves it, `Alt+Arrows` moves the selected one by
   1 pixel and `Alt+Shift+Arrows` by 10. It stops at the image border. If the window manager uses
   `Alt+Drag` to move windows, use the keys or change that setting of the desktop.
+- **Fewer points**: **Edit > Simplify Polygon** (or **Simplify All Polygons**) leaves out points that
+  hardly change the outline. The slider sets how far it may move, the preview shows the number of
+  points before and after. Points shared with a neighbour stay. One undo step.
 - **Shared edges** of touching objects, without gaps or overlaps: turn on **Selection Assistant > Snap to
   Polygons** (`Ctrl+Shift+G`) and points land exactly on the points or edges of other polygons. To
   reuse a whole stretch of a neighbour's outline, place a point on it and `Alt+Click` where the

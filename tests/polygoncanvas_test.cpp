@@ -1997,6 +1997,7 @@ EdgeAssistSettings SharpEdgeAssistSettings()
   settings.scale_with_image = false;
   settings.smoothing_sigma = 0.0;
   settings.temperature_dir.clear();
+  settings.simplify_tolerance = 0.5;  // the traced paths differ from a straight line by less than 1
   return settings;
 }
 
@@ -3121,6 +3122,24 @@ TEST_F(PolygonCanvasLiveWireInsertTest, EdgeBackToTheFirstVertex)
   const std::vector<segcore::Point2D> after = Points();
   ASSERT_GT(after.size(), before.size() + 1);
   EXPECT_TRUE(std::equal(before.begin(), before.end(), after.begin()));
+}
+
+TEST_F(PolygonCanvasLiveWireInsertTest, SimplifyProposalKeepsPointsOfTheNeighbour)
+{
+  set_.ReplacePoints({{id_, {{8, 2}, {14, 2.1}, {20, 2}, {20, 10}, {20, 18}, {8, 18}}}});
+  set_.AddSegment(0, {{20, 2}, {30, 2}, {30, 10}, {20, 10}});
+  set_.SelectSegment(id_);
+  const PolygonCanvas::FitProposal proposal = canvas_->ComputeSimplifyProposal(true, 1.0);
+  ASSERT_EQ(proposal.after.size(), 1u);
+  // (14, 2.1) goes; (20, 10) lies on a straight line too, but the neighbour has it
+  EXPECT_EQ(proposal.after[0].size(), 5u);
+  EXPECT_EQ(
+      std::count(proposal.after[0].begin(), proposal.after[0].end(), segcore::Point2D{20, 10}), 1);
+  EXPECT_EQ(canvas_->ApplyFitProposal(proposal), 1);
+  EXPECT_EQ(Points().size(), 5u);
+  set_.Undo();
+  EXPECT_EQ(Points().size(), 6u);
+  EXPECT_EQ(canvas_->ComputeSimplifyProposal(false, 1.0).ids.size(), 2u);
 }
 
 TEST_F(PolygonCanvasLiveWireInsertTest, WithoutLiveWireOnePointIsInserted)

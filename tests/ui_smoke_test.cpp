@@ -18,7 +18,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
-#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequenceEdit>
@@ -28,7 +27,6 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QPixmap>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -45,7 +43,6 @@
 #include <QTest>
 #include <QTextEdit>
 #include <QTimer>
-#include <QToolButton>
 #include <QToolButton>
 #include <QWheelEvent>
 
@@ -1267,6 +1264,21 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
   EXPECT_TRUE(last_snap);
   // The recomputed proposal replaces the initial one.
   EXPECT_EQ(dialog.GetAfter(), snapped);
+}
+
+TEST(EdgeFitPreviewDialogTest, SimplifySliderChangesTheProposal)
+{
+  QImage image(64, 48, QImage::Format_Grayscale8);
+  image.fill(128);
+  const EdgeFitPreviewDialog::Polygons before = {{{10, 10}, {20, 9}, {30, 10}, {30, 30}, {10, 30}}};
+  const EdgeFitPreviewDialog::Polygons square = {{{10, 10}, {30, 10}, {30, 30}, {10, 30}}};
+  const auto simplify = [&](double tolerance) { return tolerance < 1.0 ? before : square; };
+  EdgeFitPreviewDialog dialog(image, before, simplify, 1.5, "labels/a.txt");
+  EXPECT_EQ(dialog.GetAfter(), square);
+  auto* slider = Child<QSlider>(&dialog, "simplify_tolerance");
+  EXPECT_EQ(slider->value(), 15);
+  slider->setValue(5);
+  EXPECT_EQ(dialog.GetAfter(), before);
 }
 
 TEST(EdgeFitPreviewDialogTest, WithoutCallbacksAfterEqualsBefore)
