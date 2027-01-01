@@ -121,6 +121,7 @@ set(POLYSEG_SOURCES
     src/labelimportdialog.cpp
     src/classlookup.cpp
     src/imagelistmodel.cpp
+    src/imagestateicon.cpp
     src/imageresume.cpp
     src/imagelistdock.cpp
     src/objectlist.cpp
@@ -197,6 +198,7 @@ set(POLYSEG_HEADERS
     src/labelimportdialog.h
     src/classlookup.h
     src/imagelistmodel.h
+    src/imagestateicon.h
     src/imageresume.h
     src/imagelistdock.h
     src/objectlist.h

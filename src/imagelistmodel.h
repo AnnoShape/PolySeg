@@ -34,8 +34,8 @@ QString ImageStateName(ImageState state);
 // SetImages()/RefreshAll() and once by RefreshImage(), never by data(), so painting a list of
 // 10 000 images reads no file.
 //
-// Roles: DisplayRole "<1-based number>  <file name>", DecorationRole a QColor per state (the
-// view paints it as a colored square), ToolTipRole "<file name> - <state>", kStateRole the
+// Roles: DisplayRole "<1-based number>  <file name>", DecorationRole the icon of the
+// state (imagestateicon.h), ToolTipRole "<file name> - <state>", kStateRole the
 // ImageState as int, kNameRole the file name.
 class ImageListModel : public QAbstractListModel
 {

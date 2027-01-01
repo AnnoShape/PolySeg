@@ -2,13 +2,17 @@
 
 #include <gtest/gtest.h>
 
-#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QIcon>
+#include <QImage>
 #include <QTemporaryDir>
 #include <QVector>
 
+#include <vector>
+
+#include "imagestateicon.h"
 #include "labelstore.h"
 
 namespace
@@ -92,7 +96,7 @@ TEST(ImageStateTest, EveryStateHasAName)
   }
 }
 
-TEST(ImageListModelTest, ShowsNumberNameStateAndColor)
+TEST(ImageListModelTest, ShowsNumberNameStateAndIcon)
 {
   FakeStates fake;
   fake.states["b.png"] = ImageState::kAnnotated;
@@ -106,10 +110,29 @@ TEST(ImageListModelTest, ShowsNumberNameStateAndColor)
   EXPECT_EQ(b.data(ImageListModel::kStateRole).toInt(), static_cast<int>(ImageState::kAnnotated));
   EXPECT_EQ(b.data(Qt::ToolTipRole).toString(), "b.png - Annotated");
   EXPECT_EQ(model.StateAt(0), ImageState::kUntouched);
-  // Each state has its own marker color.
-  EXPECT_NE(b.data(Qt::DecorationRole).value<QColor>(),
-            model.index(0).data(Qt::DecorationRole).value<QColor>());
+  EXPECT_EQ(b.data(Qt::DecorationRole).value<QIcon>().cacheKey(),
+            ImageStateIcon(ImageState::kAnnotated).cacheKey());
   EXPECT_EQ(model.rowCount(model.index(0)), 0);
+}
+
+// The sign differs, not only the colour: the icons differ in grey levels as well.
+TEST(ImageStateIconTest, EveryStateHasItsOwnSharpIcon)
+{
+  std::vector<QImage> seen;
+  for (ImageState state :
+       {ImageState::kUntouched, ImageState::kPendingReview, ImageState::kReviewedEmpty,
+        ImageState::kAnnotated, ImageState::kUnreadable})
+  {
+    const QIcon icon = ImageStateIcon(state);
+    EXPECT_EQ(icon.pixmap(QSize(16, 16), 3.0).size(), QSize(48, 48));
+    const QImage image = icon.pixmap(QSize(16, 16), 1.0).toImage();
+    EXPECT_EQ(image.pixelColor(0, 0).alpha(), 0);
+    EXPECT_EQ(icon.pixmap(QSize(16, 16), 1.0, QIcon::Selected).toImage(), image);
+    const QImage shape = image.convertToFormat(QImage::Format_Grayscale8);
+    for (const QImage& other : seen)
+      EXPECT_NE(shape, other);
+    seen.push_back(shape);
+  }
 }
 
 TEST(ImageListModelTest, ReadsStatesOnceAndNeverWhilePainting)

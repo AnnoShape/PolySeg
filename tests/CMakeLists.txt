@@ -18,7 +18,6 @@ set(POLYSEG_TEST_SOURCES
     viewtransform_test.cpp
     viewfiltersummary_test.cpp
     classlookup_test.cpp
-    imagelistmodel_test.cpp
     imageresume_test.cpp
     projectconfig_export_test.cpp
     plugincommand_test.cpp
@@ -342,6 +341,7 @@ set_tests_properties(pluginservesession_unit_tests PROPERTIES
 
 add_executable(ui_smoke_tests
     ui_smoke_test.cpp
+    imagelistmodel_test.cpp
 )
 
 target_link_libraries(ui_smoke_tests PRIVATE

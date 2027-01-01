@@ -1,8 +1,8 @@
 #include "imagelistmodel.h"
 
-#include <QColor>
 #include <QFileInfo>
 
+#include "imagestateicon.h"
 #include "labelstore.h"
 
 ImageState ImageStateFromLabels(const LabelStore& labels, const QString& image)
@@ -36,29 +36,6 @@ QString ImageStateName(ImageState state)
   }
   return {};
 }
-
-namespace
-{
-
-QColor StateColor(ImageState state)
-{
-  switch (state)
-  {
-    case ImageState::kUntouched:
-      return QColor(160, 160, 160);
-    case ImageState::kPendingReview:
-      return QColor(230, 150, 0);
-    case ImageState::kReviewedEmpty:
-      return QColor(70, 140, 220);
-    case ImageState::kAnnotated:
-      return QColor(50, 170, 70);
-    case ImageState::kUnreadable:
-      return QColor(210, 40, 40);
-  }
-  return {};
-}
-
-}  // namespace
 
 ImageListModel::ImageListModel(StateFunction state_of, QObject* parent)
     : QAbstractListModel(parent), state_of_(std::move(state_of))
@@ -125,7 +102,7 @@ QVariant ImageListModel::data(const QModelIndex& index, int role) const
     case Qt::DisplayRole:
       return QStringLiteral("%1  %2").arg(row + 1).arg(images_[row]);
     case Qt::DecorationRole:
-      return StateColor(states_[row]);
+      return ImageStateIcon(states_[row]);
     case Qt::ToolTipRole:
       return images_[row] + " - " + ImageStateName(states_[row]);
     case kStateRole:

@@ -9,6 +9,7 @@
 #include <QVBoxLayout>
 
 #include "imagelistmodel.h"
+#include "imagestateicon.h"
 
 ImageListDock::ImageListDock(ImageListModel* model, QWidget* parent)
     : QDockWidget(QStringLiteral("Images"), parent),
@@ -36,7 +37,7 @@ ImageListDock::ImageListDock(ImageListModel* model, QWidget* parent)
        {ImageState::kUntouched, ImageState::kPendingReview, ImageState::kReviewedEmpty,
         ImageState::kAnnotated, ImageState::kUnreadable})
   {
-    state_filter_->addItem(ImageStateName(state), static_cast<int>(state));
+    state_filter_->addItem(ImageStateIcon(state), ImageStateName(state), static_cast<int>(state));
   }
   filters->addWidget(state_filter_);
   layout->addLayout(filters);
