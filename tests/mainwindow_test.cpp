@@ -28,6 +28,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBrowser>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolTip>
@@ -1158,12 +1159,44 @@ TEST_F(MainWindowGuidelineTest, ActionTogglesWindowWithoutTakingFocus)
   EXPECT_EQ(window_->focusWidget(), canvas);
   EXPECT_TRUE(guideline->Html().contains("Lower limb"));
 
+  // A click into it does not take the activation from the main window, even when the
+  // window manager activates it: F2, Enter and 1-9 keep working.
+  EXPECT_TRUE(guideline->windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus));
+  window_->activateWindow();
+  auto* tool = const_cast<ClassGuidelineWindow*>(guideline);
+  QTest::mouseClick(tool->findChild<QTextBrowser*>()->viewport(), Qt::LeftButton);
+  EXPECT_TRUE(QTest::qWaitFor([&]() { return window_->isActiveWindow(); }, 2000));
+  QEvent activate(QEvent::WindowActivate);
+  QApplication::sendEvent(tool, &activate);
+  EXPECT_TRUE(QTest::qWaitFor([&]() { return window_->isActiveWindow(); }, 2000));
+  EXPECT_EQ(QApplication::focusWidget(), canvas);
+
   // The open window follows the current class.
   window_->SelectClassByNumber(2);
   EXPECT_TRUE(guideline->Html().contains("<b>arm</b>"));
 
   action->trigger();
   EXPECT_FALSE(guideline->isVisible());
+}
+
+TEST_F(MainWindowGuidelineTest, ActionTooltipNamesTheKeyInUse)
+{
+  EXPECT_TRUE(GuidelineAction()->toolTip().startsWith("Class Guideline (F2) - Show"))
+      << GuidelineAction()->toolTip().toStdString();
+
+  QSettings settings("PolySeg", "PolySeg");
+  for (const auto& [key, tip] : {std::pair<QString, QString>{"F9", "Class Guideline (F9) - Show"},
+                                 {"", "Class Guideline - Show"},
+                                 {"Ctrl+(", "Class Guideline (Ctrl+() - Show"}})
+  {
+    settings.setValue("Shortcuts/Class Guideline", key);
+    settings.sync();
+    const MainWindow window;
+    const auto* action = window.findChild<QAction*>("actionShowClassGuideline");
+    ASSERT_NE(action, nullptr);
+    EXPECT_TRUE(action->toolTip().startsWith(tip)) << action->toolTip().toStdString();
+  }
+  settings.remove("Shortcuts");
 }
 
 TEST_F(MainWindowGuidelineTest, DefaultShortcutsContainClassGuideline)

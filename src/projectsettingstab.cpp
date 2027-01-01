@@ -436,8 +436,8 @@ void ProjectSettingsTab::RefreshGuideline()
       item->setToolTip("<p>" + relative.toHtmlEscaped() +
                        (path.isEmpty() ? " (missing or outside the project)" : "") + "</p>");
       // Decoded at thumbnail size: the full-size file (up to 50 MB) is never loaded here
-      const QImage thumbnail =
-          ClassGuidelineWindow::ReadScaledImage(path, kThumbnailSize, kThumbnailSize);
+      const QImage thumbnail = ClassGuidelineWindow::ReadScaledImage(
+          path, kThumbnailSize, kThumbnailSize, devicePixelRatioF());
       if (!thumbnail.isNull())
       {
         item->setIcon(QIcon(QPixmap::fromImage(thumbnail)));
@@ -446,8 +446,22 @@ void ProjectSettingsTab::RefreshGuideline()
   }
 
   // Images can only be copied into a project that exists on disk.
-  add_example_button_->setEnabled(pc != nullptr && !project_dir_.isEmpty() &&
-                                  pc->example_images.size() < classguidelines::kMaxExampleImages);
+  QString reason;
+  if (pc == nullptr)
+  {
+    reason = "Select a class in the table first";
+  }
+  else if (project_dir_.isEmpty())
+  {
+    reason = "Save the project first: the images are copied into its folder";
+  }
+  else if (pc->example_images.size() >= classguidelines::kMaxExampleImages)
+  {
+    reason = QString("A class has at most %1 example images; remove one first")
+                 .arg(classguidelines::kMaxExampleImages);
+  }
+  add_example_button_->setEnabled(reason.isEmpty());
+  add_example_button_->setToolTip(reason);
   remove_example_button_->setEnabled(pc != nullptr && example_list_->currentRow() >= 0);
 }
 
