@@ -10,6 +10,7 @@
 
 #include "pixelvalues.h"
 #include "projectconfig.h"
+#include "thermalpalette.h"
 
 // Raw data files (thermal TXT frames, numeric TIFF files and NumPy arrays, RawDataConfig) used as
 // project images without a PNG copy in images/. They are rendered in memory with
@@ -51,6 +52,12 @@ QString HeaderProblem(const QString& path, const RawDataConfig& config);
 // file.
 QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error,
                  std::shared_ptr<const PixelValues>* values = nullptr);
+
+// The picture of LoadImage() in the colours of `palette`, with the same range and NoData colour.
+// `values` are the ones LoadImage() gave for the file; a file without them (a thermal text frame)
+// is read again. Null for raster images, and with `error` set when the file cannot be read.
+QImage ColourImage(const QString& path, const RawDataConfig& config, const PixelValues* values,
+                   const thermalpalette::Palette& palette, QString* error);
 
 // Size of LoadImage() without rendering; invalid when unknown.
 QSize ImageSize(const QString& path, const RawDataConfig& config);

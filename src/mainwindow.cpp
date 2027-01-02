@@ -62,6 +62,7 @@
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "datasetimporter.h"
+#include "displaypalette.h"
 #include "edgeassistdialogs.h"
 #include "edgelevelbar.h"
 #include "filestamp.h"
@@ -282,6 +283,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   ui->label->SetFillOpacity(
       QSettings("PolySeg", "PolySeg").value("View/fillOpacity", ui->label->GetFillOpacity())
           .toDouble());
+
+  display_palette_menu_ = new DisplayPaletteMenu(ui->menuColours, this);
+  connect(display_palette_menu_, &DisplayPaletteMenu::PaletteChanged, this,
+          &MainWindow::UpdateDisplayColours);
 
   connect(ui->actionSnapToEdges, &QAction::toggled, ui->label,
           &PolygonCanvas::SetSnapToEdges);
@@ -1532,6 +1537,7 @@ void MainWindow::LoadImageAtIndex(int index)
 
   ui->label->SetPixelValues(std::move(pixel_values));
   ui->label->LoadArtifact(*project_core_.GetArtifact(current_artifact_id_));
+  UpdateDisplayColours();
   ui->label->SetAnnotationSet(&project_core_.GetAnnotations(current_artifact_id_));
 
   // Restore clipboard to new image
@@ -1590,6 +1596,15 @@ void MainWindow::LoadImageAtIndex(int index)
 
   OnImageShown();
   ui->label->setFocus();
+}
+
+void MainWindow::UpdateDisplayColours()
+{
+  const PixelValues* values = ui->label->GetEdgeAssist().ImagePixelValues();
+  display_palette_menu_->SetCelsius(displaypalette::IsCelsius(values));
+  ui->label->SetDisplayImage(displaypalette::Render(current_image_path_,
+                                                    project_config_.GetRawDataConfig(), values,
+                                                    display_palette_menu_->Current()));
 }
 
 bool MainWindow::BeginImageNavigation()
@@ -1879,6 +1894,7 @@ void MainWindow::CreateNewProject()
   // Open new project in a new window
   MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = created.directory;
+  newWindow->display_palette_menu_->SetProjectDirectory(created.directory);
   newWindow->project_file_path_ = created.project_file;
   newWindow->project_config_ = created.config;
   newWindow->project_file_stamp_ = FileStamp::Capture(created.project_file);
@@ -3965,6 +3981,7 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   config.StoreModelPathsRelative();
   project_config_ = config;
   project_directory_ = project_dir;
+  display_palette_menu_->SetProjectDirectory(project_directory_);
   project_file_path_ = project_file;
   project_file_stamp_ = FileStamp::Capture(project_file);
   project_save_error_.clear();

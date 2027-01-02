@@ -23,7 +23,6 @@
 #include "npyfile.h"
 #include "numericpng.h"
 #include "numerictiff.h"
-#include "thermalpalette.h"
 
 namespace rawdata
 {
@@ -163,14 +162,41 @@ void ApplyScale(const RawDataConfig& config, const numerictiff::Header& header,
   }
 }
 
+// The picture of the values over `range`, NaN in kNoDataColor: grey, or in the colours of
+// `palette`.
+QImage DrawValues(const std::vector<double>& numbers, int width, int height,
+                  const thermalpalette::Range& range, const RawDataConfig& config,
+                  const std::optional<thermalpalette::Palette>& palette)
+{
+  MetadataImporter::ImportSettings settings = RenderSettings(config);
+  settings.auto_range = false;
+  settings.range_min = range.min;
+  settings.range_max = range.max;
+  settings.palette = palette;
+  QImage image = MetadataImporter::RenderValues(numbers, width, height, settings);
+  if (std::none_of(numbers.begin(), numbers.end(), [](double v) { return std::isnan(v); }))
+    return image;
+  image = image.convertToFormat(QImage::Format_RGB32);
+  for (int y = 0; y < height; ++y)
+  {
+    auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+    const double* row = numbers.data() + static_cast<size_t>(y) * width;
+    for (int x = 0; x < width; ++x)
+    {
+      if (std::isnan(row[x]))
+        line[x] = kNoDataColor;
+    }
+  }
+  return image;
+}
+
 // The grey picture of the values, NaN in kNoDataColor. Sets the isoline step of `pixels` and
 // hands it over to `values`, which may be null.
 QImage Render(std::shared_ptr<PixelValues> pixels, const RawDataConfig& config, QString* error,
               std::shared_ptr<const PixelValues>* values)
 {
-  const auto missing = std::count_if(pixels->values.begin(), pixels->values.end(),
-                                     [](float v) { return std::isnan(v); });
-  if (missing == static_cast<std::ptrdiff_t>(pixels->values.size()))
+  if (std::all_of(pixels->values.begin(), pixels->values.end(),
+                  [](float v) { return std::isnan(v); }))
   {
     *error = "Every pixel is NoData";
     return {};
@@ -179,24 +205,7 @@ QImage Render(std::shared_ptr<PixelValues> pixels, const RawDataConfig& config, 
   const std::vector<double> numbers(pixels->values.begin(), pixels->values.end());
   const thermalpalette::Range range = DisplayRange(numbers, config);
   pixels->isoline_step = config.isoline_step > 0.0 ? config.isoline_step : AutoIsolineStep(range);
-  MetadataImporter::ImportSettings settings = RenderSettings(config);
-  settings.auto_range = false;
-  settings.range_min = range.min;
-  settings.range_max = range.max;
-  QImage image = MetadataImporter::RenderValues(numbers, pixels->width, pixels->height, settings);
-  if (missing > 0)
-  {
-    image = image.convertToFormat(QImage::Format_RGB32);
-    for (int y = 0; y < pixels->height; ++y)
-    {
-      auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
-      for (int x = 0; x < pixels->width; ++x)
-      {
-        if (std::isnan(pixels->At(x, y)))
-          line[x] = kNoDataColor;
-      }
-    }
-  }
+  QImage image = DrawValues(numbers, pixels->width, pixels->height, range, config, std::nullopt);
   if (values != nullptr)
     *values = std::move(pixels);
   return image;
@@ -363,6 +372,26 @@ QImage LoadImage(const QString& path, const RawDataConfig& config, QString* erro
   MetadataImporter::ImportError import_error{};
   const QImage image =
       MetadataImporter::ImportMetadataFileWithError(path, RenderSettings(config), import_error);
+  if (image.isNull())
+    *error = import_error.message;
+  return image;
+}
+
+QImage ColourImage(const QString& path, const RawDataConfig& config, const PixelValues* values,
+                   const thermalpalette::Palette& palette, QString* error)
+{
+  if (values != nullptr)
+  {
+    const std::vector<double> numbers(values->values.begin(), values->values.end());
+    return DrawValues(numbers, values->width, values->height, DisplayRange(numbers, config), config,
+                      palette);
+  }
+  if (!IsRawFile(path, config))
+    return {};
+  MetadataImporter::ImportSettings settings = RenderSettings(config);
+  settings.palette = palette;
+  MetadataImporter::ImportError import_error{};
+  const QImage image = MetadataImporter::ImportMetadataFileWithError(path, settings, import_error);
   if (image.isNull())
     *error = import_error.message;
   return image;

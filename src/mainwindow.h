@@ -30,6 +30,7 @@ class AIPluginManager;
 struct BatchDetectSummary;
 struct ImportedDataset;
 class ClassGuidelineWindow;
+class DisplayPaletteMenu;
 class EdgeLevelBar;
 class ImageListDock;
 class ObjectListDock;
@@ -284,6 +285,8 @@ class MainWindow : public QMainWindow
   // Removes the shown image and its annotations from the canvas (labels stay on disk).
   // Does nothing and returns false when ConfirmCurrentImageSaved() keeps the image.
   bool ClearShownImage();
+  // Draws the shown data file in the colours chosen in View > Colours.
+  void UpdateDisplayColours();
   void UpdateStatusBar();
   // Reject & Clear applies only to AI detections under review: enabled when the current image
   // has a .meta file.
@@ -423,6 +426,7 @@ class MainWindow : public QMainWindow
   EdgeLevelBar* edge_level_bar_ = nullptr;
   std::optional<EdgeAssistSettings> edge_level_before_;  // not stored yet, see StoreEdgeLevel()
   QAction* go_to_image_action_ = nullptr;
+  DisplayPaletteMenu* display_palette_menu_ = nullptr;
 
   segcore::Project project_core_;
   segcore::ArtifactId current_artifact_id_ = segcore::kInvalidArtifactId;

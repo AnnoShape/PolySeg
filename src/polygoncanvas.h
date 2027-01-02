@@ -169,6 +169,10 @@ class PolygonCanvas : public QLabel
   void SetTemperatureCropOffset(std::optional<QPoint> offset);
   // Numbers of the next image given to LoadArtifact (numeric TIFF); that call takes them.
   void SetPixelValues(std::shared_ptr<const PixelValues> values);
+  // Picture drawn instead of the current image, which stays the source of edges, values,
+  // GetPixmap() and everything else. Null (or another size) = draw the image; a new image resets
+  // it.
+  void SetDisplayImage(const QImage& image);
   EdgeAssist& GetEdgeAssist() { return edge_assist_; }
   // Previewed livewire path from the last vertex to the cursor (the next click)
   const QVector<QPointF>& LiveWirePreview() const { return livewire_preview_; }
@@ -473,6 +477,7 @@ class PolygonCanvas : public QLabel
   bool colour_image_warned_ = false;   // the "colour image without temperatures" message was shown
   std::optional<QPoint> temperature_crop_offset_;
   std::shared_ptr<const PixelValues> next_pixel_values_;  // see SetPixelValues
+  QPixmap display_pixmap_;                                // see SetDisplayImage
   bool isotherms_visible_ = false;
   // Pixel and visibility of the last CursorTemperatureChanged, to emit only on change
   QPoint readout_pixel_{-1, -1};

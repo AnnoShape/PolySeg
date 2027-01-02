@@ -84,6 +84,9 @@ The Selection Assistant commands work on these images as on thermal frames, with
   temperature columns, and the suggested file name is `<name>.value_stats.csv`.
 - No temperature file is looked up.
 
+To see the values in colours instead of grey, use
+[View > Colours](thermal-data.md#colours-on-the-screen).
+
 ## AI Plugins and Export
 
 AI plugins get the rendered PNG from `rendered/images/`, with NoData in red. It is made again after

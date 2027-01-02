@@ -61,6 +61,7 @@ PolygonCanvas::PolygonCanvas(QWidget* parent) : QLabel(parent)
 void PolygonCanvas::setPixmap(const QPixmap& pm, const QString& source_path)
 {
   QLabel::setPixmap(pm);
+  display_pixmap_ = QPixmap();
   UpdateCanvasSize();
   ResetDrag();
   temperature_crop_offset_.reset();
@@ -98,6 +99,7 @@ void PolygonCanvas::LoadArtifact(const segcore::Artifact& artifact)
   display_frame_ = segcore::NormaliseForDisplay(artifact);
   QLabel::setPixmap(
       QPixmap::fromImage(qt_adapter::FrameToQImage(display_frame_)));
+  display_pixmap_ = QPixmap();
   UpdateCanvasSize();
   QString source_path;
   if (const auto* img = std::get_if<segcore::ImageArtifact>(&artifact.payload))
@@ -1867,7 +1869,7 @@ bool PolygonCanvas::IsPointNearPosition(const QPointF& point, const QPointF& pos
 
 void PolygonCanvas::DrawImage(QPainter& painter)
 {
-  QPixmap pix = pixmap();
+  const QPixmap pix = display_pixmap_.isNull() ? pixmap() : display_pixmap_;
   if (pix.isNull()) return;
   const QRectF target = view_.ImageRectInView(pix.size());
   if (edge_map_only_)
@@ -2374,6 +2376,13 @@ void PolygonCanvas::SetEdgeAssistSettings(const EdgeAssistSettings& settings)
 void PolygonCanvas::SetPixelValues(std::shared_ptr<const PixelValues> values)
 {
   next_pixel_values_ = std::move(values);
+}
+
+void PolygonCanvas::SetDisplayImage(const QImage& image)
+{
+  const bool fits = !image.isNull() && image.size() == pixmap().size();
+  display_pixmap_ = fits ? QPixmap::fromImage(image) : QPixmap();
+  update();
 }
 
 void PolygonCanvas::SetTemperatureCropOffset(std::optional<QPoint> offset)

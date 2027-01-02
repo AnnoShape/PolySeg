@@ -386,6 +386,7 @@ add_executable(mainwindow_tests
     mainwindow_unsaved_test.cpp
     mainwindow_labelimport_test.cpp
     mainwindow_rawdata_test.cpp
+    displaypalette_test.cpp
 )
 
 target_link_libraries(mainwindow_tests PRIVATE
