@@ -44,6 +44,10 @@ The section of a version is also the text of its release page.
   value keep it.
 - View > Colours: data files (thermal frames, numeric TIFF, 16-bit PNG, NumPy, FLIR JPEG) can be shown
   in Rainbow, Iron, Body or your own palettes instead of grey. Only the screen changes.
+- View > Colours > Range spreads the colours over values you set, such as 15 to 40 °C, and a bar under
+  the image shows the scale.
+- View > Colours > Edit Palettes: make a palette by dragging colours, or import one from a file or a
+  picture of a colour bar. A project can have its own palette (Project Settings).
 
 ## 1.0.0
 

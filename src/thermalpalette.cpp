@@ -1,5 +1,6 @@
 #include "thermalpalette.h"
 
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 #include "logger.h"
 
@@ -36,6 +38,10 @@ namespace
 // Palette files are a few hundred bytes; anything this large is not one
 constexpr qint64 kMaxPaletteFileSize = 1024 * 1024;
 
+// Colours read from a picture of a colour bar, and the most stops made from them
+constexpr int kMaxPictureSamples = 256;
+constexpr size_t kMaxPictureStops = 24;
+
 const QSet<QString> kKeys = {
     "name",   "mode",       "stops", "below", "above", "min_temperature", "max_temperature",
     "nodata", "description"};
@@ -43,6 +49,61 @@ const QSet<QString> kKeys = {
 int Lerp(int a, int b, double f)
 {
   return static_cast<int>(std::lround(a + (b - a) * f));
+}
+
+QString ColorText(QRgb color)
+{
+  return QColor(color).name(QColor::HexRgb).toUpper();
+}
+
+// Largest channel difference of two colours.
+int ColorDistance(QRgb a, QRgb b)
+{
+  return std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
+                   std::abs(qBlue(a) - qBlue(b))});
+}
+
+// Douglas-Peucker on a gradient: the samples that are needed to stay within `tolerance`.
+std::vector<Stop> Simplify(const std::vector<Stop>& samples, int tolerance)
+{
+  std::vector<char> keep(samples.size(), 0);
+  keep.front() = 1;
+  keep.back() = 1;
+  std::vector<std::pair<size_t, size_t>> open{{0, samples.size() - 1}};
+  while (!open.empty())
+  {
+    const auto [from, to] = open.back();
+    open.pop_back();
+    const Stop& a = samples[from];
+    const Stop& b = samples[to];
+    int worst = tolerance;
+    size_t split = 0;
+    for (size_t i = from + 1; i < to; ++i)
+    {
+      const double f = (samples[i].at - a.at) / (b.at - a.at);
+      const QRgb line =
+          qRgb(Lerp(qRed(a.color), qRed(b.color), f), Lerp(qGreen(a.color), qGreen(b.color), f),
+               Lerp(qBlue(a.color), qBlue(b.color), f));
+      const int distance = ColorDistance(line, samples[i].color);
+      if (distance > worst)
+      {
+        worst = distance;
+        split = i;
+      }
+    }
+    if (split == 0)
+      continue;
+    keep[split] = 1;
+    open.emplace_back(from, split);
+    open.emplace_back(split, to);
+  }
+  std::vector<Stop> stops;
+  for (size_t i = 0; i < samples.size(); ++i)
+  {
+    if (keep[i] != 0)
+      stops.push_back(samples[i]);
+  }
+  return stops;
 }
 
 bool IsGreyRgb(int r, int g, int b, int tolerance)
@@ -294,6 +355,80 @@ std::optional<Palette> ParsePalette(const QByteArray& json, QString* error)
     if (!color.has_value())
       return std::nullopt;
     palette.nodata = *color;
+  }
+  return palette;
+}
+
+QByteArray ToJson(const Palette& palette)
+{
+  const bool relative = palette.mode == Palette::Mode::kRelative;
+  const auto outside = [](const std::optional<QRgb>& color)
+  {
+    return color.has_value() ? QJsonValue(QJsonObject{{"color", ColorText(*color)}})
+                             : QJsonValue("clamp");
+  };
+  QJsonArray stops;
+  for (const Stop& stop : palette.stops)
+  {
+    stops.append(QJsonObject{{relative ? "position" : "temperature", stop.at},
+                             {"color", ColorText(stop.color)}});
+  }
+  QJsonObject root{{"name", palette.name},
+                   {"mode", relative ? "relative" : "absolute"},
+                   {"stops", stops},
+                   {"below", outside(palette.below)},
+                   {"above", outside(palette.above)},
+                   {"nodata", ColorText(palette.nodata)}};
+  if (!palette.description.isEmpty())
+    root["description"] = palette.description;
+  if (palette.min_temperature.has_value())
+    root["min_temperature"] = *palette.min_temperature;
+  if (palette.max_temperature.has_value())
+    root["max_temperature"] = *palette.max_temperature;
+  return QJsonDocument(root).toJson();
+}
+
+std::optional<Palette> PaletteFromPicture(const QImage& picture, QString* error)
+{
+  const bool horizontal = picture.width() >= picture.height();
+  const int length = horizontal ? picture.width() : picture.height();
+  const int across = horizontal ? picture.height() : picture.width();
+  if (length < 2)
+  {
+    *error = "the picture is too small";
+    return std::nullopt;
+  }
+  const int count = std::min(length, kMaxPictureSamples);
+  const int first = across / 3;
+  const int last = std::max(first + 1, across - across / 3);
+  std::vector<Stop> samples;
+  for (int i = 0; i < count; ++i)
+  {
+    const double at = static_cast<double>(i) / (count - 1);
+    const int along = static_cast<int>(std::lround(at * (length - 1)));
+    int red = 0;
+    int green = 0;
+    int blue = 0;
+    for (int k = first; k < last; ++k)
+    {
+      const QRgb c = horizontal ? picture.pixel(along, k) : picture.pixel(k, length - 1 - along);
+      red += qRed(c);
+      green += qGreen(c);
+      blue += qBlue(c);
+    }
+    const int n = last - first;
+    samples.push_back({at, qRgb(red / n, green / n, blue / n)});
+  }
+  Palette palette;
+  // The fewest stops whose gradient stays close to the picture
+  for (int tolerance = 6; palette.stops.empty() || palette.stops.size() > kMaxPictureStops;
+       tolerance *= 2)
+    palette.stops = Simplify(samples, tolerance);
+  if (std::all_of(palette.stops.begin(), palette.stops.end(),
+                  [&](const Stop& s) { return s.color == palette.stops.front().color; }))
+  {
+    *error = "the picture has only one colour";
+    return std::nullopt;
   }
   return palette;
 }

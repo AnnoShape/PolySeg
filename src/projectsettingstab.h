@@ -9,6 +9,7 @@
 #include "settingstabbase.h"
 
 class ProjectConfig;
+class QComboBox;
 class QGroupBox;
 class QListWidget;
 class QPlainTextEdit;
@@ -83,6 +84,10 @@ class ProjectSettingsTab : public BaseSettingsTab
 
  private:
   void SetupGuidelineGroup();
+  void SetupColoursGroup();
+  // Fills the palette list and selects `name` (empty = as chosen in View).
+  void RefreshPalettes(const QString& name);
+  void EditPalettes();
   // Class of the selected table row, or nullptr.
   ProjectClass* SelectedClass();
   // Shows the guideline of the selected class in the guideline widgets.
@@ -96,6 +101,7 @@ class ProjectSettingsTab : public BaseSettingsTab
   // Label file usage, read on the first removal of a class.
   std::optional<classids::ClassUsage> label_usage_;
 
+  QComboBox* palette_combo_ = nullptr;
   QGroupBox* guideline_group_ = nullptr;
   QPlainTextEdit* description_edit_ = nullptr;
   QListWidget* example_list_ = nullptr;

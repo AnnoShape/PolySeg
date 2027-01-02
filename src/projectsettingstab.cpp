@@ -1,6 +1,7 @@
 #include "projectsettingstab.h"
 
 #include <QColorDialog>
+#include <QComboBox>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -22,7 +23,10 @@
 
 #include "classguidelines.h"
 #include "classguidelinewindow.h"
+#include "displaypalette.h"
+#include "paletteeditor.h"
 #include "projectconfig.h"
+#include "thermalpalette.h"
 #include "ui_projectsettingstab.h"
 
 namespace
@@ -59,6 +63,7 @@ ProjectSettingsTab::ProjectSettingsTab(ProjectConfig& config, const QString& pro
   connect(ui_->move_down_button_, &QPushButton::clicked, this, &ProjectSettingsTab::OnMoveClassDown);
 
   SetupGuidelineGroup();
+  SetupColoursGroup();
 }
 
 ProjectSettingsTab::~ProjectSettingsTab()
@@ -94,12 +99,14 @@ void ProjectSettingsTab::LoadFromConfig(const ProjectConfig& config)
   }
   ui_->classes_table_->resizeColumnToContents(0);
   RefreshGuideline();
+  RefreshPalettes(config.GetDisplayPalette());
 }
 
 void ProjectSettingsTab::SaveToConfig(ProjectConfig& config)
 {
   // Basic settings
   config.SetProjectName(ui_->project_name_edit_->text());
+  config.SetDisplayPalette(palette_combo_->currentData().toString());
   // The project file's annotation_type is not edited here: the canvas always
   // draws polygons, so the value is kept as loaded (see ProjectConfig).
 }
@@ -296,6 +303,61 @@ void ProjectSettingsTab::OnMoveClassDown()
   LoadFromConfig(config_);         // Refresh UI
   ui_->classes_table_->selectRow(row + 1);
   emit classesChanged();
+}
+
+void ProjectSettingsTab::SetupColoursGroup()
+{
+  auto* group = new QGroupBox(tr("Colours of Data Images"), this);
+  auto* layout = new QVBoxLayout(group);
+  auto* info = new QLabel(tr("The colours in which thermal frames and other files of numbers are "
+                             "shown to everyone who opens this project. Labels, exports and "
+                             "plugins do not see them."),
+                          group);
+  info->setStyleSheet("color: gray; font-size: 10px;");
+  info->setWordWrap(true);
+  layout->addWidget(info);
+  palette_combo_ = new QComboBox(group);
+  palette_combo_->setObjectName("display_palette_combo_");
+  auto* edit = new QPushButton(tr("Edit Palettes..."), group);
+  connect(edit, &QPushButton::clicked, this, &ProjectSettingsTab::EditPalettes);
+  auto* row = new QHBoxLayout();
+  row->addWidget(palette_combo_, 1);
+  row->addWidget(edit);
+  layout->addLayout(row);
+  ui_->content_layout_->insertWidget(ui_->content_layout_->indexOf(ui_->basic_group_) + 1, group);
+}
+
+void ProjectSettingsTab::RefreshPalettes(const QString& name)
+{
+  palette_combo_->clear();
+  palette_combo_->addItem(tr("As chosen in View > Colours"), QString());
+  palette_combo_->addItem(tr("Grey"), QString(displaypalette::kGreyName));
+  const thermalpalette::Library library =
+      thermalpalette::LoadPalettes(thermalpalette::DefaultSources(project_dir_));
+  for (const thermalpalette::Palette& palette : library.palettes)
+  {
+    // The project is opened by others, who do not have the user's own palettes
+    const QString text = palette.origin == "user"
+                             ? tr("%1 (only on this computer)").arg(palette.name)
+                             : palette.name;
+    palette_combo_->addItem(text, palette.name);
+  }
+  int index = palette_combo_->findData(name, Qt::UserRole, Qt::MatchFixedString);
+  if (index < 0)
+  {
+    palette_combo_->addItem(tr("%1 (not found)").arg(name), name);
+    index = palette_combo_->count() - 1;
+  }
+  palette_combo_->setCurrentIndex(index);
+}
+
+void ProjectSettingsTab::EditPalettes()
+{
+  QString chosen = palette_combo_->currentData().toString();
+  PaletteEditor editor(project_dir_, chosen, {15.0, 40.0}, this);
+  connect(&editor, &PaletteEditor::Saved, this, [&chosen](const QString& name) { chosen = name; });
+  editor.exec();
+  RefreshPalettes(chosen);
 }
 
 void ProjectSettingsTab::SetupGuidelineGroup()
