@@ -98,8 +98,40 @@ grey. The choice is remembered for all projects.
   °C: text frames, FLIR files, and other files when the unit in **Project Settings > Import/Export**
   is °C. For other values they cannot be chosen and the image is grey.
 - Ordinary pictures, also the ones made by *Import Data as Image*, keep their colours.
-- Your own palettes appear in the menu when it is opened, without a restart. After you edit the
-  palette in use, choose it again.
+- A palette file copied into one of the palette folders appears when the menu is opened, without a
+  restart. After you edit the file of the palette in use, choose it again.
+
+A bar under the image shows which colour stands for which value.
+
+### Range of the Colours
+
+**View > Colours > Range...** sets the values between which the colours are spread, for example 15 to
+40 °C. The image changes while you type.
+
+- **As in Project Settings** (default), **Automatic, for each image** (1st to 99th percentile), or
+  **From ... to** in the unit of the data. Values outside get the first or the last colour.
+- It works in grey as well. Palettes with fixed temperatures keep their own range.
+- The choice is yours alone: it is kept for this project on this computer, and the picture for AI
+  plugins still has the range of the project settings.
+
+### Your Own Palettes
+
+**View > Colours > Edit Palettes...** makes a palette without writing a file. Select one to start
+from and press **New**: built-in palettes stay as they are. The image shows every change at once.
+
+- Drag a handle under the gradient to move a colour, double-click the gradient to add one,
+  double-click a handle to choose its colour, press `Delete` to remove it. **Reverse** turns the
+  palette round.
+- **Over the range of the image** spreads the colours over the range described above. **Fixed**
+  ties them to temperatures in °C, the same in every image.
+- Values outside can get a colour of their own, for example black for a cold background.
+- **Import...** reads a palette file, or a picture of a colour bar such as one cut out of a camera
+  image. The bar must fill the picture, with the low values at the left or the bottom.
+- Save the palette for yourself (all projects) or in the project (everyone who opens it).
+
+**Project Settings > Project > Colours of Data Images** sets a palette for everyone who opens the
+project. Another choice in **View > Colours** then lasts until the project is closed. Save a palette
+of your own in the project before you set it here, otherwise others see grey.
 
 ## Import Data as Image
 

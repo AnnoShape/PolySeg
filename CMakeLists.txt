@@ -157,6 +157,11 @@ set(POLYSEG_SOURCES
     src/numerictiff.cpp
     src/rawdata.cpp
     src/displaypalette.cpp
+    src/displaycolours.cpp
+    src/displayrangedialog.cpp
+    src/colourbar.cpp
+    src/gradientedit.cpp
+    src/paletteeditor.cpp
     src/metadataimportsettingsdialog.cpp
     src/wizardpages/welcomepage.cpp
     src/wizardpages/pluginselectionpage.cpp
@@ -242,6 +247,11 @@ set(POLYSEG_HEADERS
     src/pixelvalues.h
     src/rawdata.h
     src/displaypalette.h
+    src/displaycolours.h
+    src/displayrangedialog.h
+    src/colourbar.h
+    src/gradientedit.h
+    src/paletteeditor.h
     src/metadataimportsettingsdialog.h
     src/wizardpages/welcomepage.h
     src/wizardpages/pluginselectionpage.h

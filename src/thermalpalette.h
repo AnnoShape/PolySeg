@@ -71,6 +71,14 @@ struct Palette
 // "<field>: <problem>" (the caller adds the file name).
 std::optional<Palette> ParsePalette(const QByteArray& json, QString* error);
 
+// The palette as the text of a palette file; ParsePalette() reads it back unchanged.
+QByteArray ToJson(const Palette& palette);
+
+// A relative palette from a picture of a colour bar: along its longer side, left or bottom = low.
+// Only the middle of the bar is used, so a thin frame beside it does not matter. Without a name.
+// On error (too small, or one colour) returns std::nullopt and sets *error.
+std::optional<Palette> PaletteFromPicture(const QImage& picture, QString* error);
+
 struct Source
 {
   QString directory;

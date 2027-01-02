@@ -76,10 +76,10 @@ constexpr int kMaxUnitLength = 32;
 // loaded key that is not listed is kept as unknown and written back unchanged,
 // so a key listed here that a later save omits is really removed.
 const QStringList kProjectKeys = {
-    "version",        "name",         "annotation_type", "modified",           "classes",
-    "plugin",         "statistics",   "crop_config",     "import_path_config", "image_extensions",
-    "export_options", "split_config", "image_splits",    "model_versions",     "edge_assist",
-    "raw_data"};
+    "version",        "name",           "annotation_type", "modified",           "classes",
+    "plugin",         "statistics",     "crop_config",     "import_path_config", "image_extensions",
+    "export_options", "split_config",   "image_splits",    "model_versions",     "edge_assist",
+    "raw_data",       "display_palette"};
 const QStringList kClassKeys = {"id", "index", "name", "color", "description", "example_images"};
 const QStringList kModelVersionKeys = {"name", "path", "timestamp", "training_images_count",
                                        "notes"};
@@ -820,6 +820,10 @@ QJsonObject ProjectConfig::ToJson() const
   {
     obj["raw_data"] = raw_data_config_.ToJson();
   }
+  if (!display_palette_.isEmpty())
+  {
+    obj["display_palette"] = display_palette_;
+  }
 
   // Dataset Export Options
   obj["export_options"] = ExportOptionsToJson(export_options_);
@@ -916,6 +920,7 @@ void ProjectConfig::FromJson(const QJsonObject& json)
   }
   SetImageExtensions(extensions);
   SetRawDataConfig(RawDataConfig::FromJson(json["raw_data"].toObject()));
+  SetDisplayPalette(json["display_palette"].toString());
   // Projects saved before the dataset export options existed use the defaults
   SetExportOptions(ExportOptionsFromJson(json["export_options"].toObject()));
   split_config_ = SplitConfig::FromJson(json["split_config"].toObject());

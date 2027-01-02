@@ -58,11 +58,12 @@
 #include "batchreport.h"
 #include "classguidelinewindow.h"
 #include "classlookup.h"
+#include "colourbar.h"
 #include "datafileimport.h"
 #include "datasetexporter.h"
 #include "datasetexportrequest.h"
 #include "datasetimporter.h"
-#include "displaypalette.h"
+#include "displaycolours.h"
 #include "edgeassistdialogs.h"
 #include "edgelevelbar.h"
 #include "filestamp.h"
@@ -284,9 +285,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
       QSettings("PolySeg", "PolySeg").value("View/fillOpacity", ui->label->GetFillOpacity())
           .toDouble());
 
-  display_palette_menu_ = new DisplayPaletteMenu(ui->menuColours, this);
-  connect(display_palette_menu_, &DisplayPaletteMenu::PaletteChanged, this,
-          &MainWindow::UpdateDisplayColours);
+  auto* colour_bar = new ColourBar(this);
+  ui->centralLayout->addWidget(colour_bar);
+  display_colours_ =
+      new DisplayColours(ui->menuColours, ui->label, colour_bar, &project_config_, this);
 
   connect(ui->actionSnapToEdges, &QAction::toggled, ui->label,
           &PolygonCanvas::SetSnapToEdges);
@@ -1537,7 +1539,7 @@ void MainWindow::LoadImageAtIndex(int index)
 
   ui->label->SetPixelValues(std::move(pixel_values));
   ui->label->LoadArtifact(*project_core_.GetArtifact(current_artifact_id_));
-  UpdateDisplayColours();
+  display_colours_->ShowImage(imagePath);
   ui->label->SetAnnotationSet(&project_core_.GetAnnotations(current_artifact_id_));
 
   // Restore clipboard to new image
@@ -1596,15 +1598,6 @@ void MainWindow::LoadImageAtIndex(int index)
 
   OnImageShown();
   ui->label->setFocus();
-}
-
-void MainWindow::UpdateDisplayColours()
-{
-  const PixelValues* values = ui->label->GetEdgeAssist().ImagePixelValues();
-  display_palette_menu_->SetCelsius(displaypalette::IsCelsius(values));
-  ui->label->SetDisplayImage(displaypalette::Render(current_image_path_,
-                                                    project_config_.GetRawDataConfig(), values,
-                                                    display_palette_menu_->Current()));
 }
 
 bool MainWindow::BeginImageNavigation()
@@ -1894,9 +1887,9 @@ void MainWindow::CreateNewProject()
   // Open new project in a new window
   MainWindow* newWindow = new MainWindow(nullptr, false);
   newWindow->project_directory_ = created.directory;
-  newWindow->display_palette_menu_->SetProjectDirectory(created.directory);
   newWindow->project_file_path_ = created.project_file;
   newWindow->project_config_ = created.config;
+  newWindow->display_colours_->SetProject(created.project_file, created.directory);
   newWindow->project_file_stamp_ = FileStamp::Capture(created.project_file);
   newWindow->ApplyProjectEdgeAssistSettings();
 
@@ -2307,6 +2300,7 @@ bool MainWindow::ClearShownImage()
   disconnect(ui->label, &PolygonCanvas::PolygonsChanged, this, &MainWindow::AutoSaveCurrentImage);
   ui->label->SetAnnotationSet(nullptr);
   ui->label->setPixmap(QPixmap());
+  display_colours_->ShowImage(QString());
   if (current_artifact_id_ != segcore::kInvalidArtifactId)
   {
     project_core_.RemoveArtifact(current_artifact_id_);
@@ -2867,6 +2861,8 @@ bool MainWindow::ApplyProjectConfigEdits(const ProjectConfig& config)
       LoadImageAtIndex(current_image_index_);
   }
   const bool saved = !project_file_path_.isEmpty() && SaveProjectConfig();
+
+  display_colours_->SetProject(project_file_path_, project_directory_);
 
   // Keep the current class if it still exists, otherwise select the first one, so the
   // canvas never keeps drawing with the id of a deleted class.
@@ -3981,8 +3977,8 @@ void MainWindow::ApplyLoadedProject(const QString& project_file, ProjectConfig c
   config.StoreModelPathsRelative();
   project_config_ = config;
   project_directory_ = project_dir;
-  display_palette_menu_->SetProjectDirectory(project_directory_);
   project_file_path_ = project_file;
+  display_colours_->SetProject(project_file, project_directory_);
   project_file_stamp_ = FileStamp::Capture(project_file);
   project_save_error_.clear();
   ApplyProjectEdgeAssistSettings();

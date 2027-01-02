@@ -1,9 +1,10 @@
 #ifndef DISPLAYPALETTE_H
 #define DISPLAYPALETTE_H
 
-#include <QImage>
 #include <QObject>
 #include <QString>
+
+#include <optional>
 
 #include "pixelvalues.h"
 #include "projectconfig.h"
@@ -17,22 +18,44 @@ class QMenu;
 namespace displaypalette
 {
 
+// Name of the grey picture where a palette name is stored. No own palette may be called so.
+inline constexpr char kGreyName[] = "Grey";
+
+// Black to white, for grey levels over another range than the one of the project.
+const thermalpalette::Palette& Grey();
+
 // True when the palette refers to temperatures in degrees C, not only to the display range.
 bool NeedsCelsius(const thermalpalette::Palette& palette);
 
-// True when the numbers of a raw file are degrees C. `values` is what rawdata::LoadImage() gave:
-// null for a thermal text frame, which always holds temperatures.
-bool IsCelsius(const PixelValues* values);
+bool IsCelsius(const PixelValues& values);
 
-// The picture to show instead of the grey one for the raw file `path`, of the same size. Null
-// when the grey picture is to be shown: without a palette, for an ordinary picture, and when the
-// palette needs degrees C and the file holds something else.
-QImage Render(const QString& path, const RawDataConfig& config, const PixelValues* values,
-              const thermalpalette::Palette* palette);
+// The user's range of the colours in one project. It is kept in the user's settings.
+struct RangeChoice
+{
+  enum class Mode
+  {
+    kProject,    // as in Project Settings
+    kAutomatic,  // of the values of each image
+    kFixed,      // from, to
+  };
+  Mode mode = Mode::kProject;
+  double from = 0.0;  // in the unit of the data
+  double to = 0.0;
+
+  // The range of `values`; `config` is the setting of the project.
+  thermalpalette::Range Resolve(const PixelValues& values, RawDataConfig config) const;
+  // Nothing is stored for kProject and without a project file.
+  static RangeChoice Load(const QString& project_file);
+  void Save(const QString& project_file) const;
+};
 
 }  // namespace displaypalette
 
-// Fills View > Colours with "Grey" and the palettes, and remembers the choice for all projects.
+// Fills View > Colours with "Grey", the palettes, "Range..." and "Edit Palettes...", and remembers
+// the chosen palette for all projects.
+//
+// A project may name its own palette. Then a choice in the menu holds for that project until it is
+// closed and the choice for the other projects stays.
 class DisplayPaletteMenu : public QObject
 {
   Q_OBJECT
@@ -42,18 +65,25 @@ class DisplayPaletteMenu : public QObject
   DisplayPaletteMenu(QMenu* menu, QObject* parent);
 
   // Palettes of the project are added to the built-in ones and the user's. Empty = no project.
-  void SetProjectDirectory(const QString& directory);
-  // False disables the palettes that refer to degrees C (the shown file holds other numbers).
-  void SetCelsius(bool celsius);
+  void SetProject(const QString& directory, const QString& palette);
+  // `values` is false when an ordinary picture is shown: it has no range. `celsius` is false when
+  // the shown file holds other numbers: then palettes in degrees C are disabled.
+  void SetData(bool values, bool celsius);
   // The chosen palette; nullptr for grey, also when the chosen one is not in this project.
-  const thermalpalette::Palette* Current() const { return library_.Find(selected_); }
+  const thermalpalette::Palette* Current() const { return library_.Find(SelectedName()); }
+  // Reads the palette files again; the chosen palette may have changed or be gone.
+  void Reload();
+  // Reload(), then chooses `name` like a click in the menu.
+  void ReloadAndChoose(const QString& name);
 
  signals:
   // Current() is another palette, or was chosen again after its file was edited.
   void PaletteChanged();
+  void RangeRequested();
+  void EditRequested();
 
  private:
-  void Reload();
+  const QString& SelectedName() const;
   void Rebuild();
   QAction* AddChoice(const QString& text, const QString& name);
   void Choose(const QString& name);
@@ -61,7 +91,10 @@ class DisplayPaletteMenu : public QObject
   QMenu* menu_;
   QString project_directory_;
   thermalpalette::Library library_;
-  QString selected_;  // name; empty = grey
+  QString selected_;                       // for all projects; empty = grey
+  QString project_palette_;                // set by the project; empty = none
+  std::optional<QString> project_choice_;  // chosen in the menu instead of project_palette_
+  bool has_values_ = false;
   bool celsius_ = true;
 };
 

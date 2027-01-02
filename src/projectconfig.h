@@ -289,6 +289,11 @@ class ProjectConfig
   const RawDataConfig& GetRawDataConfig() const { return raw_data_config_; }
   void SetRawDataConfig(const RawDataConfig& config);
 
+  // Name of the palette data files are shown in (displaypalette.h); empty = as the user chose in
+  // View > Colours. Saved as "display_palette" only when set.
+  const QString& GetDisplayPalette() const { return display_palette_; }
+  void SetDisplayPalette(const QString& name) { display_palette_ = name; }
+
   // Dataset export options (Import/Export Settings). The precision is clamped
   // by segcore::ClampNormalizedPrecision(). They only affect
   // File > Export Dataset; the project's labels/*.txt always use six decimals.
@@ -394,6 +399,7 @@ class ProjectConfig
 
   QStringList image_extensions_;
   RawDataConfig raw_data_config_;
+  QString display_palette_;
 
   // Import Path Configuration
   ImportPathConfig import_path_config_;

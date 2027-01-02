@@ -53,11 +53,16 @@ QString HeaderProblem(const QString& path, const RawDataConfig& config);
 QImage LoadImage(const QString& path, const RawDataConfig& config, QString* error,
                  std::shared_ptr<const PixelValues>* values = nullptr);
 
-// The picture of LoadImage() in the colours of `palette`, with the same range and NoData colour.
-// `values` are the ones LoadImage() gave for the file; a file without them (a thermal text frame)
-// is read again. Null for raster images, and with `error` set when the file cannot be read.
-QImage ColourImage(const QString& path, const RawDataConfig& config, const PixelValues* values,
-                   const thermalpalette::Palette& palette, QString* error);
+// The temperatures of the thermal text frame `path`, for which LoadImage() gives no values. Null
+// for other files and when the frame cannot be read.
+std::shared_ptr<const PixelValues> FrameValues(const QString& path, const RawDataConfig& config);
+
+// Range of the grey levels of a file: the one of the project, or the automatic one of the values.
+thermalpalette::Range DisplayRange(const PixelValues& values, const RawDataConfig& config);
+
+// The values in the colours of `palette` over `range`, NoData in kNoDataColor.
+QImage ColourImage(const PixelValues& values, const thermalpalette::Range& range,
+                   const thermalpalette::Palette& palette);
 
 // Size of LoadImage() without rendering; invalid when unknown.
 QSize ImageSize(const QString& path, const RawDataConfig& config);

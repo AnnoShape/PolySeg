@@ -1,5 +1,7 @@
 #include "rawdata.h"
 
+#include <edgefit/temperature_file.h>
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -19,6 +21,7 @@
 #include "flirimage.h"
 #include "imageextensions.h"
 #include "importedimagename.h"
+#include "logger.h"
 #include "metadataimporter.h"
 #include "npyfile.h"
 #include "numericpng.h"
@@ -377,24 +380,37 @@ QImage LoadImage(const QString& path, const RawDataConfig& config, QString* erro
   return image;
 }
 
-QImage ColourImage(const QString& path, const RawDataConfig& config, const PixelValues* values,
-                   const thermalpalette::Palette& palette, QString* error)
+std::shared_ptr<const PixelValues> FrameValues(const QString& path, const RawDataConfig& config)
 {
-  if (values != nullptr)
+  if (DecidedByContent(path, config) || npyfile::HasNpySuffix(path) ||
+      flirimage::HasJpegSuffix(path) || !IsRawFile(path, config))
+    return nullptr;
+  std::string error;
+  edgefit::TemperatureMatrix matrix =
+      edgefit::LoadTemperatureFile(path.toStdString(), 0, 0, &error);
+  if (!matrix.IsValid())
   {
-    const std::vector<double> numbers(values->values.begin(), values->values.end());
-    return DrawValues(numbers, values->width, values->height, DisplayRange(numbers, config), config,
-                      palette);
+    spdlog::warn("[RawData] {}: {}", path.toStdString(), error);
+    return nullptr;
   }
-  if (!IsRawFile(path, config))
-    return {};
-  MetadataImporter::ImportSettings settings = RenderSettings(config);
-  settings.palette = palette;
-  MetadataImporter::ImportError import_error{};
-  const QImage image = MetadataImporter::ImportMetadataFileWithError(path, settings, import_error);
-  if (image.isNull())
-    *error = import_error.message;
-  return image;
+  auto pixels = std::make_shared<PixelValues>();
+  pixels->width = matrix.width;
+  pixels->height = matrix.height;
+  pixels->values = std::move(matrix.values);
+  pixels->unit = QStringLiteral("\u00b0C");
+  return pixels;
+}
+
+thermalpalette::Range DisplayRange(const PixelValues& values, const RawDataConfig& config)
+{
+  return DisplayRange(std::vector<double>(values.values.begin(), values.values.end()), config);
+}
+
+QImage ColourImage(const PixelValues& values, const thermalpalette::Range& range,
+                   const thermalpalette::Palette& palette)
+{
+  const std::vector<double> numbers(values.values.begin(), values.values.end());
+  return DrawValues(numbers, values.width, values.height, range, RawDataConfig(), palette);
 }
 
 QSize ImageSize(const QString& path, const RawDataConfig& config)
