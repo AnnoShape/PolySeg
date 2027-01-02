@@ -16,9 +16,9 @@ to that class (which also becomes the class for drawing), or `Shift+C` (**Edit >
 Selected**) to move it to the current class. Plain `1`-`9` and `Tab` only choose the class of the
 next polygon, also while a polygon is selected. The change is one undo step and is auto-saved.
 
-The **Images** panel (View > Images) lists the project's images with a color marker per state (gray
-untouched, orange AI detections to review, blue reviewed with no objects, green annotated, red
-cannot be read) and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an
+The **Images** panel (View > Images) lists the project's images with an icon per state (gray ring:
+untouched, orange star: AI detections to review, blue bar: reviewed with no objects, green tick:
+annotated, red exclamation mark: cannot be read) and filters by state and by name; clicking an image opens it. `Ctrl+J` goes to an
 image by number or file name. A project reopens at the image shown last.
 
 The **Objects** panel (View > Objects) lists the polygons of the shown image with class, number of
@@ -32,7 +32,10 @@ on the screen, until another image is opened; the status bar shows the number), 
 - **Whole polygon**: `Alt+Drag` inside a polygon moves it, `Alt+Arrows` moves the selected one by
   1 pixel and `Alt+Shift+Arrows` by 10. It stops at the image border. If the window manager uses
   `Alt+Drag` to move windows, use the keys or change that setting of the desktop.
-- **Shared edges** of touching objects, without gaps or overlaps: turn on **Edge Assist > Snap to
+- **Fewer points**: **Edit > Simplify Polygon** (or **Simplify All Polygons**) leaves out points that
+  hardly change the outline. The slider sets how far it may move, the preview shows the number of
+  points before and after. Points shared with a neighbour stay. One undo step.
+- **Shared edges** of touching objects, without gaps or overlaps: turn on **Selection Assistant > Snap to
   Polygons** (`Ctrl+Shift+G`) and points land exactly on the points or edges of other polygons. To
   reuse a whole stretch of a neighbour's outline, place a point on it and `Alt+Click` where the
   common edge ends (`Alt+Shift+Click` takes the longer way round); a dashed line shows the path.
@@ -62,7 +65,7 @@ For frames of a moving object, such as a recording of a thermal camera:
 2. Choose **Edit > Interpolate Between Images** and the range of images. Every image of the range with
    a label is a key frame; the dialog tells how many images get polygons.
 3. Check the result with **AI Tools > Review > Next Unreviewed** (`Ctrl+U`), correct and approve it.
-   **Edge Assist > Fit All Polygons to Edges** can move the outlines to the thermal edges.
+   **Selection Assistant > Fit All Polygons to Edges** can move the outlines to the thermal edges.
 
 The polygons are written as [detections to review](review.md) (`.meta`), so nothing is approved
 without you and saved labels never change. Images follow the order of the image list, which is the
@@ -76,7 +79,7 @@ review**.
 A plugin can outline the object you click, without any training. Set up the
 [Segment Anything plugin](example-plugins.md#segment-anything-click-to-mask) in the project first.
 
-1. Choose a class and turn on **AI Tools > Click to Mask** (`M`).
+1. Choose a class and turn on **Selection Assistant > Click to Mask** (`M`).
 2. Click the object, or drag a box around it. A dashed line shows the outline.
 3. Is a part missing? Click it. Is there too much? `Shift+Click` it. `Ctrl+Z` takes back the last
    click.
@@ -93,7 +96,7 @@ grey PolySeg shows. Holes are not outlined; see "Holes and parts" above.
    the cursor in the status bar.
 3. Draw with snapping (`Ctrl+G`) or livewire (`Ctrl+W`) so vertices land on thermal edges, or draw
    roughly and use **Fit Selected Polygon to Edges** (`Ctrl+Shift+F`).
-4. Open **Edge Assist > Temperature Statistics** to check the result per polygon.
+4. Open **View > Temperature Statistics** to check the result per polygon.
 
 ## AI-Assisted Annotation
 

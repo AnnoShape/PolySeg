@@ -22,6 +22,7 @@
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -96,7 +97,7 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
                                                    bool offer_save_as_defaults)
     : QDialog(parent), image_width_(image_width), offer_save_as_defaults_(offer_save_as_defaults)
 {
-  setWindowTitle("Edge Assist Settings");
+  setWindowTitle("Selection Assistant Settings");
   // Groups scroll on small screens; the storage note and the buttons stay visible
   auto* outer = new QVBoxLayout(this);
   auto* content = new QWidget;
@@ -192,12 +193,13 @@ EdgeAssistSettingsDialog::EdgeAssistSettingsDialog(const EdgeAssistSettings& s, 
   wand->addRow("Constant added to Otsu:", wand_offset_);
   layout->addWidget(wand_box);
 
-  auto* edges_box = new QGroupBox("Edges: Show Edges / Snap to Edges / Edge Map Only (project)");
+  auto* edges_box =
+      new QGroupBox("Edges: Show Edges / Snap to Shown Edges / Edge Map Only (project)");
   auto* edges = new QFormLayout(edges_box);
   edge_algorithm_ = new QComboBox;
   edge_algorithm_->addItem("Laplacian of Gaussian (Otsu threshold)", EdgeAssistSettings::kEdgeLoG);
   edge_algorithm_->addItem("Canny", EdgeAssistSettings::kEdgeCanny);
-  edge_algorithm_->setToolTip("Detector of the edge map that Snap to Edges moves points to");
+  edge_algorithm_->setToolTip("Detector of the edge map that Snap to Shown Edges moves points to");
   canny_sigma_ = MakeSpin("canny_sigma", 0.1, 2, " px");
   canny_sigma_->setToolTip(
       "Gaussian blur before the gradient, in image pixels (not scaled). "
@@ -542,6 +544,43 @@ EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, IsothermFn isoth
   UpdateStats();
 }
 
+EdgeFitPreviewDialog::EdgeFitPreviewDialog(const QImage& image, const Polygons& before,
+                                           SimplifyFn simplify, double tolerance,
+                                           const QString& target_file, QWidget* parent)
+    : EdgeFitPreviewDialog(image, nullptr, before, simplify(tolerance), nullptr, target_file,
+                           parent)
+{
+  setWindowTitle("Simplify Polygons - Preview");
+  show_isotherms_->hide();
+  snap_vertices_->hide();
+
+  constexpr int kStepsPerPixel = 10;
+  constexpr int kLargestTolerance = 5;
+  auto* value = new QLabel;
+  auto* slider = new QSlider(Qt::Horizontal);
+  slider->setObjectName("simplify_tolerance");
+  slider->setRange(1, kLargestTolerance * kStepsPerPixel);
+  slider->setPageStep(kStepsPerPixel / 2);
+  slider->setValue(static_cast<int>(std::lround(tolerance * kStepsPerPixel)));
+  slider->setToolTip("How far the outline may move from a point that is left out");
+  const auto show_value = [value](int step)
+  { value->setText(QString("%1 px").arg(static_cast<double>(step) / kStepsPerPixel, 0, 'f', 1)); };
+  show_value(slider->value());
+  auto* row = new QHBoxLayout;
+  row->addWidget(new QLabel("Tolerance: more points"));
+  row->addWidget(slider, 1);
+  row->addWidget(new QLabel("fewer"));
+  row->addWidget(value);
+  qobject_cast<QVBoxLayout*>(layout())->insertLayout(1, row);
+  connect(slider, &QSlider::valueChanged, this,
+          [this, simplify, show_value](int step)
+          {
+            show_value(step);
+            after_ = simplify(static_cast<double>(step) / kStepsPerPixel);
+            UpdateStats();
+          });
+}
+
 void EdgeFitPreviewDialog::Recompute()
 {
   // Refitting every polygon can take a moment on large images
@@ -636,7 +675,7 @@ TemperatureStatsDialog::TemperatureStatsDialog(
   {
     auto* warning = new QLabel(
         "No temperature file: the values below are derived from grey levels with the mapping "
-        "set in Edge Assist Settings and are NOT real temperatures.\nReason: " +
+        "set in Selection Assistant Settings and are NOT real temperatures.\nReason: " +
         view.fallback_reason);
     warning->setObjectName("grey_warning");
     warning->setWordWrap(true);

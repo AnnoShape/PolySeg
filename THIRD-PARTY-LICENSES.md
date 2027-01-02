@@ -34,7 +34,7 @@ This application uses the following Qt modules:
 - **Qt Widgets** - Desktop widget toolkit
 - **Qt GUI** - Base classes for graphical user interface components
 - **Qt Network** - Model weight downloads in the Plugin Wizard
-- **Qt Concurrent** - Background computation of the Edge Assist edge field
+- **Qt Concurrent** - Background computation of the Selection Assistant edge field
 - **Qt Image Formats** - Image plugins loaded at run time; `libqtiff.so` reads TIFF files
 
 All Qt libraries are dynamically linked (`.so` files on Linux, `.dll` on Windows, `.dylib` on macOS).

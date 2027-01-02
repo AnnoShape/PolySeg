@@ -144,7 +144,7 @@ class PolygonCanvas : public QLabel
   bool HasClipboard() const;
 
   // Edge map (EdgeDetector, algorithm and parameters from the edge assist settings): drawn as
-  // an overlay (Show Edges) or alone (Edge Map Only), and the target of Snap to Edges. It is
+  // an overlay (Show Edges) or alone (Edge Map Only), and the target of Snap to Shown Edges. It is
   // computed once per image and settings, never while painting.
   void SetSnapToEdges(bool enabled);
   void SetEdgeMapOnly(bool enabled);
@@ -193,10 +193,18 @@ class PolygonCanvas : public QLabel
   // Proposes edge-fitted versions of the selected polygon (or all polygons).
   // Does not modify annotations.
   FitProposal ComputeFitProposal(bool selected_only, bool snap_vertices);
+  // Proposes versions of the selected polygon (or all polygons) with fewer points, see
+  // polygonsimplify::Simplify(). Points shared with another polygon stay.
+  FitProposal ComputeSimplifyProposal(bool selected_only, double tolerance) const;
   // Applies the polygons whose points changed as one undo step. Returns how many
   // changed; 0 leaves the annotations and the undo history untouched. ids, before
   // and after are parallel: a proposal whose sizes differ is rejected (returns 0).
   int ApplyFitProposal(const FitProposal& proposal);
+
+  // Snap to Shown Edges, Edge Map Only or Show Edges is on
+  bool EdgeMapNeeded() const { return snap_to_edges_ || edge_map_only_ || edges_visible_; }
+  // Strong threshold of the shown edge map, 0 without one (EdgeDetector::Result)
+  double EdgeMapThreshold() const { return edges_.high_threshold; }
 
  signals:
   void PolygonsChanged();
@@ -216,6 +224,8 @@ class PolygonCanvas : public QLabel
   // without such a polygon or without a temperature file.
   void PolygonTemperatureChanged(const QString& text);
   void ZoomChanged(double scale);
+  // A mode that needs the edge map was switched, or the map was computed anew.
+  void EdgeMapChanged();
 
  protected:
   void mouseMoveEvent(QMouseEvent* ev) override;
@@ -270,8 +280,6 @@ class PolygonCanvas : public QLabel
   const segcore::Segment* ResolveEditTarget() const;
 
   bool AnyEdgeAssistModeOn() const;
-  // Snap to Edges, Edge Map Only or Show Edges is on
-  bool EdgeMapNeeded() const { return snap_to_edges_ || edge_map_only_ || edges_visible_; }
   // Computes the edge map if a mode needs it and it is not cached
   void EnsureEdges();
   // Starts building the edge field in the background if needed and returns whether the field
@@ -330,7 +338,14 @@ class PolygonCanvas : public QLabel
   std::vector<segcore::Point2D> ClosedLiveWirePoints(const segcore::Segment& ip);
   // Appends the livewire path from pts.back() to `to` (without its first point, which is
   // pts.back(); `to` itself only if include_end).
-  void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPointF& to, bool include_end);
+  void AppendLiveWirePath(std::vector<segcore::Point2D>& pts, const QPointF& to, bool include_end,
+                          double min_margin_share = 0.0);
+  // Ctrl+click in livewire mode leads the outline of the selected polygon through the clicked
+  // point along the image edges, between the vertices of segcore::FindDetourEnds(). False, and
+  // nothing is changed, without an edge field.
+  bool InsertLiveWirePoint(const segcore::Segment& seg, const QPointF& pos);
+  // Of the distance from an end to the clicked point: the edge may bend that far away
+  static constexpr double DETOUR_MARGIN_SHARE = 0.3;
   void UpdateEdgeAssistPreview(Qt::KeyboardModifiers modifiers);
   // Sets snap_preview_ and livewire_target_ for the cursor and modifiers
   void UpdatePreviewTargets(Qt::KeyboardModifiers modifiers);
@@ -481,6 +496,8 @@ class PolygonCanvas : public QLabel
   QVector<QPointF> livewire_preview_;
   QVector<QPointF> livewire_closing_preview_;
   std::optional<QPointF> livewire_target_;  // where the previewed path ends (placed point)
+  bool livewire_detour_ = false;            // the target is a point for InsertLiveWirePoint()
+  bool livewire_preview_detour_ = false;    // the same for the paths shown now
   QTimer livewire_timer_;                  // throttles the livewire preview
   bool livewire_preview_pending_ = false;  // a mouse move arrived while the timer ran
   std::optional<QPointF> snap_preview_;

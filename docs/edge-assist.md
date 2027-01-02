@@ -1,7 +1,7 @@
-# Edge Assist
+# Selection Assistant
 
 Tools that place polygon edges on thermal edges (dense isotherms). All modes are **off by
-default** and are toggled from the **Edge Assist** menu. Existing annotations are never changed
+default** and are toggled from the **Selection Assistant** menu. Existing annotations are never changed
 automatically, and the label format is unchanged: a fitted polygon is still one
 `class_id x1 y1 x2 y2 ...` line, only with more vertices.
 
@@ -24,14 +24,14 @@ their own class.
 | Action | Shortcut | Description |
 |---|---|---|
 | Show Isotherms | `Ctrl+I` | Lines of constant temperature every *step* °C (default 0.5), every 4th line bold, computed on the Gaussian-smoothed field (sigma 1 px). Opacity is configurable. With isotherms on, the status bar shows the temperature under the cursor. |
-| Show Edges | `Ctrl+Shift+I` | Overlay of the [image edge map](#image-edges-show-edges-snap-to-edges) as thin magenta lines, with the isotherm opacity. Works on any image. |
-| Snap Vertices to Thermal Edge | `Ctrl+G` (toggle), `Shift` (one click) | When a vertex is added or dragged, it moves to the nearest maximum of the temperature-gradient magnitude within radius R (default 4 px), searched along the contour normal (or in a disk for the first vertex). `Shift` inverts the toggle for that click or drag. A green cross shows where the vertex will land. |
-| Livewire Edges | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (0.5 px). The closing edge is traced on `Enter` or right click. One click is one undo step. |
+| Show Edges | `Ctrl+Shift+I` | Overlay of the [image edge map](#image-edges-show-edges-snap-to-shown-edges) as thin magenta lines, with the isotherm opacity. Works on any image. |
+| Snap to Strongest Edge Nearby | `Ctrl+G` (toggle), `Shift` (one click) | When a vertex is added or dragged, it moves to the nearest maximum of the temperature-gradient magnitude within radius R (default 4 px), searched along the contour normal (or in a disk for the first vertex). `Shift` inverts the toggle for that click or drag. A green cross shows where the vertex will land. |
+| Follow Edges (Livewire) | `Ctrl+W` | While drawing, the edge from the last vertex to the cursor is a minimum-cost path (A* on the pixel grid, cost `1 / (epsilon + abs(grad T) / ref) + length penalty`) inside a corridor around the straight segment (default 10 px). On click the path is added as extra vertices, simplified with Douglas-Peucker (1 px). The closing edge is traced on `Enter` or right click. One click is one undo step. In a finished, selected polygon `Ctrl+Click` leads the outline through the clicked point in the same way; holding `Ctrl` shows the new line first. The farther the point is from the outline, the longer the stretch that is replaced. |
 | Value Wand | `W` (toggle) | Outlines the object you click by its pixel values, see [Value Wand](#value-wand). |
 | Fit Selected Polygon to Edges... | `Ctrl+Shift+F` | Re-traces every edge of the selected polygon with livewire, limited to a maximum offset (default 6 px) from the original edge. A before/after preview shows vertex count, offset and area change, with an option to snap the original vertices first. Nothing changes until **Apply**, which is one undo step. |
 | Fit All Polygons to Edges... | - | The same for all polygons of the current image. |
 | Temperature Statistics... | - | T_min, T_max, T_mean, standard deviation and delta-T against a background ring (gap and width configurable) for every polygon. For images with a temperature file the status bar shows the same values for the polygon under the cursor, or for the selected one, and follows every edit. |
-| Edge Assist Settings... | - | All parameters below. |
+| Selection Assistant Settings... | - | All parameters below. |
 
 ![Temperature Statistics of the cow and hooves](screenshots/temperature-statistics.png)
 
@@ -49,7 +49,7 @@ Picks an object by a threshold on the values, without a model or plugin. Works o
 numeric TIFF, 16-bit PNG, NumPy arrays, FLIR JPEG and grey images; a colour image without data has no
 values to compare.
 
-1. Choose a class and turn on **Edge Assist > Value Wand** (`W`).
+1. Choose a class and turn on **Selection Assistant > Value Wand** (`W`).
 2. Click the object. The outline is that of the connected pixels on the same side of the threshold as
    the clicked pixel, with holes filled. More clicks add more regions. Dragging a box limits
    threshold and outline to the box; without a click in it, the largest region above the threshold is
@@ -68,10 +68,10 @@ Pixels without a value (NoData) belong to no region. If the threshold passes the
 pixel, the pixel changes sides and the outline is that of its surroundings: turn the wheel back.
 Objects that touch at this threshold are outlined together; raise it or drag a box around one.
 
-## Image Edges (Show Edges, Snap to Edges)
+## Image Edges (Show Edges, Snap to Shown Edges)
 
-One edge map per image is shared by three toggles: **Edge Assist > Show Edges** (`Ctrl+Shift+I`,
-overlay on the image), **View > Snap to Edges** (`Ctrl+E`, added and dragged vertices move to the
+One edge map per image is shared by three toggles: **View > Show Edges** (`Ctrl+Shift+I`,
+overlay on the image), **Selection Assistant > Snap to Shown Edges** (`Ctrl+E`, added and dragged vertices move to the
 nearest edge pixel within 15 px) and **View > Edge Map Only** (`Ctrl+Shift+E`, the edges white on
 black instead of the image). Unlike the thermal tools they also work on colour photos.
 
@@ -83,9 +83,14 @@ black instead of the image). Unlike the thermal tools they also work on colour p
 - **Laplacian of Gaussian** (the detector before Canny): 5x5 Gaussian and LoG kernels with an
   Otsu threshold and thinning, on the grey levels.
 
+While one of the three is on, a slider in the status bar sets how many edges there are: to the left
+only the strongest, to the right weak ones too. The image and the target of snapping change at once.
+It sets the Canny high threshold and 0.4 of it as the low one, and is stored in the project;
+**Auto** returns to the level taken from each image.
+
 The map is computed when a toggle first needs it and kept until the image or an edge parameter
-changes, so panning and zooming never recompute it. Snap Vertices to Thermal Edge takes
-precedence: while it is active (toggle or `Shift`), Snap to Edges is not applied.
+changes, so panning and zooming never recompute it. Snap to Strongest Edge Nearby takes
+precedence: while it is active (toggle or `Shift`), Snap to Shown Edges is not applied.
 
 ## Parameters
 
@@ -99,13 +104,13 @@ precedence: while it is active (toggle or `Shift`), Snap to Edges is not applied
 | Snap radius R | 4 px | project | |
 | Livewire epsilon / length penalty | 0.05 / 0.05 | project | gradient is normalized by its 99th percentile |
 | Livewire corridor | 10 px | project | while drawing |
-| Simplify tolerance | 0.5 px | project | Douglas-Peucker |
+| Simplify tolerance | 1 px | project | Douglas-Peucker; larger gives fewer points |
 | Fit max offset | 6 px | project | |
 | Statistics ring gap / width | 2 px / 5 px | project | background ring for delta-T |
 | Scale pixel parameters with image width | on, reference 320 px | project | values apply as given to 320x240 frames and are doubled for 640x480 frames; the dialog shows the effective values |
 | Write statistics CSV next to labels | off | project | `labels/<name>.stats.csv` |
 | Constant added to Otsu | 0 | project | Value Wand threshold, in the unit of the values |
-| Edge algorithm | Canny | project | Canny or Laplacian of Gaussian; Show Edges, Snap to Edges, Edge Map Only |
+| Edge algorithm | Canny | project | Canny or Laplacian of Gaussian; Show Edges, Snap to Shown Edges, Edge Map Only |
 | Canny sigma | 1.4 px | project | image pixels, not scaled with the image width |
 | Canny thresholds | automatic (manual 0.1 / 0.3) | project | low / high, fractions of the strongest gradient |
 | Canny on the temperature file | on | project | grey levels without a file |

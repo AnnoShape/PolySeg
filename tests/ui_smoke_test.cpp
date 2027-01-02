@@ -17,6 +17,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequenceEdit>
@@ -26,6 +27,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -41,6 +43,7 @@
 #include <QTest>
 #include <QTextEdit>
 #include <QTimer>
+#include <QToolButton>
 #include <QWheelEvent>
 
 #include <cstring>
@@ -51,6 +54,7 @@
 #include "aimodelsettingstab.h"
 #include "aipluginmanager.h"
 #include "edgeassistdialogs.h"
+#include "edgelevelbar.h"
 #include "importexportsettingstab.h"
 #include "mainwindow.h"
 #include "metadataimportsettingsdialog.h"
@@ -648,7 +652,7 @@ TEST(MainWindowShortcutsTest, HelpShowsCurrentShortcuts)
   EXPECT_TRUE(
       html.contains(row(Child<QAction>(&window, "actionOpenProject")->shortcut(), "Open Project")));
   // A menu action outside the shortcut map, and a map entry without a default key.
-  EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+E"), "Snap to Edges")));
+  EXPECT_TRUE(html.contains(row(QKeySequence("Ctrl+E"), "Snap to Shown Edges")));
   EXPECT_TRUE(html.contains("<b>(unassigned)</b></td><td>Fit All Polygons to Edges"));
   // Keys that no action carries.
   EXPECT_TRUE(html.contains("<b>Ctrl+Shift+Click</b>"));
@@ -742,6 +746,100 @@ TEST(MainWindowActionsTest, EveryUiActionIsReachable)
         << action->objectName().toStdString() << " is in no menu, toolbar or widget";
   }
   EXPECT_GT(checked, 20);
+}
+
+TEST(EdgeLevelBarTest, LevelsAndThresholdsMatch)
+{
+  EXPECT_DOUBLE_EQ(EdgeLevelBar::ThresholdForLevel(0), 1.0);
+  EXPECT_NEAR(EdgeLevelBar::ThresholdForLevel(EdgeLevelBar::kMaxLevel), 0.01, 1e-12);
+  for (int level = 0; level <= EdgeLevelBar::kMaxLevel; ++level)
+    EXPECT_EQ(EdgeLevelBar::LevelForThreshold(EdgeLevelBar::ThresholdForLevel(level)), level);
+  EXPECT_EQ(EdgeLevelBar::LevelForThreshold(0.0), EdgeLevelBar::kMaxLevel);
+}
+
+TEST(EdgeLevelBarTest, SliderChangesTheEdgesOfTheShownImage)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+  auto* canvas = window.findChild<PolygonCanvas*>();
+  ASSERT_NE(canvas, nullptr);
+  auto* bar = Child<QWidget>(&window, "edge_level_bar");
+  auto* slider = Child<QSlider>(&window, "edge_level_slider");
+  auto* automatic = Child<QToolButton>(&window, "edge_level_automatic");
+
+  // A strong step at x = 20 and a weak one at x = 40
+  QImage image(60, 40, QImage::Format_Grayscale8);
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      image.scanLine(y)[x] = static_cast<uchar>(x < 20 ? 0 : (x < 40 ? 200 : 220));
+  canvas->setPixmap(QPixmap::fromImage(image));
+  EXPECT_TRUE(bar->isHidden());
+
+  Child<QAction>(&window, "actionSnapToEdges")->setChecked(true);
+  EXPECT_FALSE(bar->isHidden());
+  EXPECT_TRUE(automatic->isChecked());
+  EXPECT_EQ(slider->value(), EdgeLevelBar::LevelForThreshold(canvas->EdgeMapThreshold()));
+
+  const auto edges = [canvas]() { return canvas->GetEdgeAssist().Settings(); };
+  slider->setValue(10);
+  EXPECT_FALSE(automatic->isChecked());
+  EXPECT_FALSE(edges().canny_auto_thresholds);
+  EXPECT_NEAR(canvas->EdgeMapThreshold(), EdgeLevelBar::ThresholdForLevel(10), 1e-6);
+  EXPECT_NEAR(edges().canny_low, 0.4 * edges().canny_high, 1e-6);
+  slider->setValue(90);
+  EXPECT_NEAR(canvas->EdgeMapThreshold(), EdgeLevelBar::ThresholdForLevel(90), 1e-6);
+
+  automatic->click();
+  EXPECT_TRUE(edges().canny_auto_thresholds);
+  EXPECT_TRUE(EdgeAssistSettings::Load().canny_auto_thresholds);
+
+  Child<QAction>(&window, "actionSnapToEdges")->setChecked(false);
+  EXPECT_TRUE(bar->isHidden());
+}
+
+TEST(EdgeLevelBarTest, LevelIsStoredWhenTheSliderRests)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+  auto* canvas = window.findChild<PolygonCanvas*>();
+  QPixmap pixmap(40, 40);
+  pixmap.fill(Qt::gray);
+  canvas->setPixmap(pixmap);
+  Child<QAction>(&window, "actionShowEdges")->setChecked(true);
+  Child<QSlider>(&window, "edge_level_slider")->setValue(30);
+  const double high = EdgeLevelBar::ThresholdForLevel(30);
+  EXPECT_TRUE(QTest::qWaitFor(
+      [high]() { return std::abs(EdgeAssistSettings::Load().canny_high - high) < 1e-6; }));
+  EXPECT_FALSE(EdgeAssistSettings::Load().canny_auto_thresholds);
+  QSettings("PolySeg", "PolySeg").clear();
+}
+
+// What is shown, what places an outline and what moves between images are menus of their own.
+TEST(MainWindowActionsTest, EveryActionIsInOneMenu)
+{
+  QSettings("PolySeg", "PolySeg").clear();
+  MainWindow window(nullptr, false);
+
+  const auto menus_of = [](const QAction* action)
+  {
+    QStringList names;
+    for (QObject* object : action->associatedObjects())
+      if (qobject_cast<QMenu*>(object) != nullptr)
+        names << object->objectName();
+    return names;
+  };
+  for (const QAction* action : window.findChildren<QAction*>())
+    EXPECT_LE(menus_of(action).size(), 1) << action->text().toStdString();
+
+  const QList<std::pair<const char*, const char*>> expected = {
+      {"actionShowIsotherms", "menuView"},  {"actionShowEdges", "menuView"},
+      {"actionEdgeMapOnly", "menuView"},    {"actionSnapToEdges", "menuEdgeAssist"},
+      {"actionLiveWire", "menuEdgeAssist"}, {"actionClickToMask", "menuEdgeAssist"},
+      {"actionNextImage", "menuGo"},        {"actionGoToImage", "menuGo"},
+      {"actionNextUnlabeled", "menuGo"},    {"actionNextClass", "menuEdit"},
+  };
+  for (const auto& [action, menu] : expected)
+    EXPECT_EQ(menus_of(Child<QAction>(&window, action)), QStringList{menu}) << action;
 }
 
 // ---------------------------------------------------------------------------
@@ -1166,6 +1264,21 @@ TEST(EdgeFitPreviewDialogTest, RecomputesWhenSnapOptionChanges)
   EXPECT_TRUE(last_snap);
   // The recomputed proposal replaces the initial one.
   EXPECT_EQ(dialog.GetAfter(), snapped);
+}
+
+TEST(EdgeFitPreviewDialogTest, SimplifySliderChangesTheProposal)
+{
+  QImage image(64, 48, QImage::Format_Grayscale8);
+  image.fill(128);
+  const EdgeFitPreviewDialog::Polygons before = {{{10, 10}, {20, 9}, {30, 10}, {30, 30}, {10, 30}}};
+  const EdgeFitPreviewDialog::Polygons square = {{{10, 10}, {30, 10}, {30, 30}, {10, 30}}};
+  const auto simplify = [&](double tolerance) { return tolerance < 1.0 ? before : square; };
+  EdgeFitPreviewDialog dialog(image, before, simplify, 1.5, "labels/a.txt");
+  EXPECT_EQ(dialog.GetAfter(), square);
+  auto* slider = Child<QSlider>(&dialog, "simplify_tolerance");
+  EXPECT_EQ(slider->value(), 15);
+  slider->setValue(5);
+  EXPECT_EQ(dialog.GetAfter(), before);
 }
 
 TEST(EdgeFitPreviewDialogTest, WithoutCallbacksAfterEqualsBefore)

@@ -53,7 +53,7 @@ annotation tool that can be scripted.
 - Zoom, pan, fill and outline views; [shortcuts](docs/shortcuts.md) that can be changed
 
 **Measurement images** ([thermal data](docs/thermal-data.md), [numeric TIFF](docs/numeric-tiff.md),
-[Edge Assist](docs/edge-assist.md))
+[Selection Assistant](docs/edge-assist.md))
 - Temperature matrices from TXT and ASC exports, annotated directly, imported as images with a
   palette, or used together with the camera image
 - One-band uint16, int16 and float32 TIFF files, such as NDVI, surface temperature or 16-bit sensor
@@ -110,7 +110,7 @@ class_id x1 y1 x2 y2 x3 y3 ...
 The [manual](docs/README.md) covers every feature. Frequently used pages:
 [projects](docs/projects.md), [annotation](docs/annotation.md),
 [thermal data](docs/thermal-data.md), [numeric TIFF](docs/numeric-tiff.md),
-[Edge Assist](docs/edge-assist.md), [AI plugins](docs/plugins.md), [settings](docs/settings.md),
+[Selection Assistant](docs/edge-assist.md), [AI plugins](docs/plugins.md), [settings](docs/settings.md),
 [troubleshooting](docs/troubleshooting.md).
 
 ## Known Limitations

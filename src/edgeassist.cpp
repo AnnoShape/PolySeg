@@ -830,7 +830,7 @@ QPointF EdgeAssist::Snap(const QPointF& p, std::optional<QPointF> normal)
   return SampleToImageF(out);
 }
 
-QVector<QPointF> EdgeAssist::LiveWire(const QPointF& a, const QPointF& b)
+QVector<QPointF> EdgeAssist::LiveWire(const QPointF& a, const QPointF& b, double min_margin_share)
 {
   QVector<QPointF> out;
   if (!EnsureField())
@@ -838,8 +838,16 @@ QVector<QPointF> EdgeAssist::LiveWire(const QPointF& a, const QPointF& b)
     out << a << b;
     return out;
   }
+  edgefit::LiveWireParams params = LiveWireParams();
+  const int share = static_cast<int>(std::lround(min_margin_share * QLineF(a, b).length()));
+  if (share > params.margin)
+  {
+    params.margin = share;
+    if (params.max_offset > 0.0f)
+      params.max_offset = static_cast<float>(share);
+  }
   const auto path = edgefit::SimplifyDouglasPeucker(
-      edgefit::LiveWirePath(field_, ImageToSample(a), ImageToSample(b), LiveWireParams()),
+      edgefit::LiveWirePath(field_, ImageToSample(a), ImageToSample(b), params),
       static_cast<float>(settings_.simplify_tolerance));
   for (const auto& p : path)
     out << SampleToImageF(p);

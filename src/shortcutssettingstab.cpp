@@ -45,6 +45,8 @@ QMap<QString, QString> ShortcutsSettingsTab::DefaultShortcuts()
   defaults["Change Class of Selected"] = "Shift+C";
   defaults["Join With Polygon"] = "Ctrl+Shift+J";
   defaults["Split Into Polygons"] = "Ctrl+Shift+K";
+  defaults["Simplify Polygon"] = "";
+  defaults["Simplify All Polygons"] = "";
   for (const char* direction : {"Left", "Right", "Up", "Down"})
   {
     // The arrow keys alone change the image

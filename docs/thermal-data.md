@@ -4,7 +4,7 @@ A radiometric frame holds one temperature per pixel. This page is about frames i
 measurements in TIFF or 16-bit PNG files see [Numeric TIFF Images](numeric-tiff.md), in NumPy files
 [NumPy Arrays](numpy.md), for camera pictures
 [FLIR JPEG Files](#flir-jpeg-files). PolySeg uses a frame in two places: as the image you annotate,
-and as the temperature field behind Edge Assist and temperature statistics.
+and as the temperature field behind Selection Assistant and temperature statistics.
 
 ## Supported Temperature Files
 
@@ -16,7 +16,7 @@ PolySeg is used with frames from different cameras and resolutions, for example:
 | TXT matrix by columns | 320x240 | First line `320 240`, then 320 lines of 240 values: one line per image column |
 | ASC export | 640x480 | Header lines (for example a `[Settings]` block), then tab separated values with decimal comma |
 
-The temperature parser used by Edge Assist and temperature statistics
+The temperature parser used by Selection Assistant and temperature statistics
 accepts whitespace, tab, `;` or `,` separators, decimal comma or decimal point, free-text header
 lines, an optional `width height` header row and a leading row-index column. It decides per file
 whether `,` is a decimal separator or a value separator.
@@ -34,7 +34,7 @@ There are three ways to work with thermal frames today:
    to it. PolySeg looks for `<image base name>.txt` or `.asc` (upper-case variants too) in:
    1. the image folder (`<project>/images/`),
    2. `<project>/thermal/` and `<project>/temperature/`,
-   3. the folder set in *Edge Assist Settings > Temperature folder* (optional).
+   3. the folder set in *Selection Assistant Settings > Temperature folder* (optional).
 
    The first file found is used, so a shared temperature folder never replaces the project's own
    matrix.
@@ -50,12 +50,12 @@ There are three ways to work with thermal frames today:
    is its own temperature source; no PNG is added to `images/` and the labels go to
    `labels/<name>.txt` (see [Raw Data Files](settings.md#raw-data-files)).
 
-If no matrix is found, or its size does not match the image, Edge Assist maps the grey level of an
+If no matrix is found, or its size does not match the image, Selection Assistant maps the grey level of an
 ordinary image back to a temperature linearly (grey 0..255 -> 10..35 °C by default, configurable).
 The status bar shows which source is used. This fallback is used only for grey images (R = G = B in
 every sampled pixel, small JPEG noise allowed): in a colour image, such as a camera palette BMP or
 an import with a palette, brightness does not follow the temperature and would produce false edges.
-For a colour image without a matrix Edge Assist stays off (no isotherms, snapping or livewire), the
+For a colour image without a matrix Selection Assistant stays off (no isotherms, snapping or livewire), the
 status bar says so once per image, and temperature statistics are not available.
 
 ## FLIR JPEG Files
@@ -97,7 +97,7 @@ The screenshot shows the Iron palette over 14..38 °C. Select one file or a whol
    values separated by spaces or tabs. A decimal comma (`36,5`) is accepted. ASC exports
    with a text header are read as well: an ESRI ASCII grid header (`ncols`, `nrows`,
    `xllcorner`, ..., `NODATA_value`) or a `[Settings]` block (any first line starting with
-   `[`). These are read with the parser Edge Assist uses (`;`, tab or `,` separators,
+   `[`). These are read with the parser Selection Assistant uses (`;`, tab or `,` separators,
    decimal comma), so the image and the temperatures agree; NODATA cells (`-9999` or below
    `-1e30`) take the value of the nearest valid cell. Other first lines are not accepted.
 2. One settings dialog (temperature range mapped to black..white, out-of-range handling, colour
@@ -122,7 +122,7 @@ settings count as another file); then the image is skipped (or replaced). When b
 files the import fails for that file, unless Replace is on (the folder path name is replaced). An
 image imported before this naming (no prefix, `metadata_frame_<W>x<H>.png`) is treated as the image
 of that file: it is skipped (or replaced) under its old name and its temperature copy keeps the old
-name too, so importing again never creates a second image. Edge Assist finds the copy there, also
+name too, so importing again never creates a second image. Selection Assistant finds the copy there, also
 after the project folder is moved or synced to another machine. With a data crop the copy holds the
 cropped matrix, so it matches the image (for a file with a text header it is written as a
 `width height` matrix of the parsed values).
@@ -133,7 +133,7 @@ cropped matrix, so it matches the image (for a file with a text header it is wri
   settings) and is listed with the note "temperature copy added"; the image is not touched.
 - With Replace on, the image that is shown is reloaded when the import rewrote it; otherwise
   the first imported image is shown after the import.
-- With the copy turned off, an older copy in `thermal/` stays and Edge Assist keeps using it;
+- With the copy turned off, an older copy in `thermal/` stays and Selection Assistant keeps using it;
   the summary lists such files under *Notes*.
 - A different file already in `thermal/` under the same name is not overwritten (the file
   fails) unless replace is on; two selected files that map to the same name (same folder prefix
@@ -156,7 +156,7 @@ temperatures become pixels:
   99th percentile of its own values (after the data crop), so a few hot or cold pixels do not
   flatten the contrast.
 
-The copy in `thermal/` always holds the raw temperatures, so Edge Assist and the statistics of a
+The copy in `thermal/` always holds the raw temperatures, so Selection Assistant and the statistics of a
 coloured import use the matrix, not the colours. The last palette chosen is remembered (by name)
 for the next import.
 

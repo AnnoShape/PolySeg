@@ -11,7 +11,7 @@
 
 #include "edgeassist.h"
 
-// Edge map of an image for Show Edges, Snap to Edges and Edge Map Only: Laplacian of Gaussian
+// Edge map of an image for Show Edges, Snap to Shown Edges and Edge Map Only: Laplacian of Gaussian
 // with an Otsu threshold, or Canny (edgefit::Canny) on the grey levels or the temperatures.
 class EdgeDetector
 {
@@ -37,6 +37,7 @@ class EdgeDetector
     std::vector<uint8_t> edge_map;
     int width = 0;
     int height = 0;
+    double high_threshold = 0.0;    // used by Canny, fraction of the strongest gradient; 0 = none
     bool from_temperature = false;  // Canny ran on the temperature matrix
     bool isValid() const { return !edge_map.empty(); }
   };

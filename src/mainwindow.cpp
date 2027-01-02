@@ -63,6 +63,7 @@
 #include "datasetexportrequest.h"
 #include "datasetimporter.h"
 #include "edgeassistdialogs.h"
+#include "edgelevelbar.h"
 #include "filestamp.h"
 #include "imageextensions.h"
 #include "imagelistdock.h"
@@ -300,6 +301,10 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           &PolygonCanvas::SetMoveSharedPoints);
   connect(ui->actionValueWand, &QAction::toggled, ui->label, &PolygonCanvas::SetValueWand);
   connect(ui->label, &PolygonCanvas::ValueWandChanged, ui->actionValueWand, &QAction::setChecked);
+  connect(ui->actionSimplifyPolygon, &QAction::triggered, this,
+          [this]() { SimplifyPolygons(true); });
+  connect(ui->actionSimplifyAllPolygons, &QAction::triggered, this,
+          [this]() { SimplifyPolygons(false); });
   connect(ui->actionFitSelectedToEdges, &QAction::triggered, this,
           [this]() { FitPolygonsToEdges(true); });
   connect(ui->actionFitAllToEdges, &QAction::triggered, this,
@@ -308,6 +313,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
           &MainWindow::ShowEdgeAssistSettings);
   connect(ui->actionTemperatureStatistics, &QAction::triggered, this,
           &MainWindow::ShowTemperatureStatistics);
+  SetupEdgeLevelBar();
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::Load());
   connect(ui->label, &PolygonCanvas::EdgeAssistMessage, this,
           [this](const QString& msg) { statusBar()->showMessage(msg, 4000); });
@@ -315,7 +321,7 @@ MainWindow::MainWindow(QWidget* parent, bool load_last_project)
   polygon_temperature_label->setObjectName("polygon_temperature_label");
   polygon_temperature_label->setToolTip(
       "Temperatures or pixel values of the polygon under the cursor, or of the selected polygon.\n"
-      "delta-T, delta: mean of the polygon minus mean of its background ring (Edge Assist "
+      "delta-T, delta: mean of the polygon minus mean of its background ring (Selection Assistant "
       "Settings).");
   // The unit of pixel values is text from the project file
   polygon_temperature_label->setTextFormat(Qt::PlainText);
@@ -1711,9 +1717,9 @@ void MainWindow::SetupImageListDock()
   go_to_image_action_ = new QAction("Go to Image...", this);
   go_to_image_action_->setObjectName("actionGoToImage");
   connect(go_to_image_action_, &QAction::triggered, this, &MainWindow::GoToImage);
-  ui->menuView->insertAction(ui->actionProjectStatistics, go_to_image_action_);
-  ui->menuView->insertAction(ui->actionProjectStatistics, image_list_dock_->toggleViewAction());
-  ui->menuView->insertSeparator(ui->actionProjectStatistics);
+  ui->menuGo->insertAction(ui->actionFirstImage, go_to_image_action_);
+  ui->menuView->insertAction(ui->actionTemperatureStatistics, image_list_dock_->toggleViewAction());
+  ui->menuView->insertSeparator(ui->actionTemperatureStatistics);
 
   // Batch detection writes .meta files for many images; a single detection for the shown one
   connect(ai_plugin_manager_, &AIPluginManager::BatchFinished, image_list_model_,
@@ -1727,7 +1733,8 @@ void MainWindow::SetupObjectListDock()
   object_list_model_ = new ObjectListModel(this);
   object_list_dock_ = new ObjectListDock(object_list_model_, this);
   addDockWidget(Qt::LeftDockWidgetArea, object_list_dock_);
-  ui->menuView->insertAction(go_to_image_action_, object_list_dock_->toggleViewAction());
+  ui->menuView->insertAction(image_list_dock_->toggleViewAction(),
+                             object_list_dock_->toggleViewAction());
   // Its context menu
   object_list_dock_->View()->addActions(
       {ui->actionDelete, ui->actionJoinPolygons, ui->actionSplitPolygon});
@@ -2971,8 +2978,48 @@ void MainWindow::FitPolygonsToEdges(bool selected_only)
       5000);
 }
 
+void MainWindow::SimplifyPolygons(bool selected_only)
+{
+  const QString title = "Simplify Polygons";
+  PolygonCanvas* canvas = ui->label;
+  const segcore::IAnnotationSet* set = canvas->GetAnnotationSet();
+  if (set != nullptr && set->GetInProgress() != nullptr)
+  {
+    QMessageBox::information(this, title,
+                             "Finish (Enter) or cancel (Esc) the polygon being drawn first.");
+    return;
+  }
+  constexpr double kFirstTolerance = 1.5;
+  PolygonCanvas::FitProposal proposal =
+      canvas->ComputeSimplifyProposal(selected_only, kFirstTolerance);
+  if (proposal.IsEmpty())
+  {
+    QMessageBox::information(this, title,
+                             selected_only ? "Select a polygon first, or use Simplify All Polygons."
+                                           : "There are no polygons on this image.");
+    return;
+  }
+  QString label_path;
+  if (!project_directory_.isEmpty() && !current_image_path_.isEmpty())
+    label_path = Labels().RelativeLabelPath(current_image_path_);
+  EdgeFitPreviewDialog dialog(
+      canvas->GetPixmap().toImage(), proposal.before, [canvas, selected_only](double tolerance)
+      { return canvas->ComputeSimplifyProposal(selected_only, tolerance).after; }, kFirstTolerance,
+      label_path, this);
+  dialog.resize(1000, 800);
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  proposal.after = dialog.GetAfter();
+  const int changed = canvas->ApplyFitProposal(proposal);
+  statusBar()->showMessage(changed > 0
+                               ? QString("Simplified %1 polygon(s) (Ctrl+Z to undo)").arg(changed)
+                               : QString("Simplify: no polygon changed"),
+                           5000);
+}
+
 void MainWindow::ShowEdgeAssistSettings()
 {
+  StoreEdgeLevel();
   PolygonCanvas* canvas = ui->label;
   const EdgeAssistSettings original = canvas->GetEdgeAssist().Settings();
   const bool in_project = !project_directory_.isEmpty() && !project_file_path_.isEmpty();
@@ -3004,34 +3051,95 @@ void MainWindow::ShowEdgeAssistSettings()
     return;
   }
   const EdgeAssistSettings settings = dialog.GetSettings();
-  const EdgeAssistStoragePlan plan =
-      PlanEdgeAssistStorage(original, settings, in_project,
-                            project_config_.GetEdgeAssistSettings(), dialog.SaveAsUserDefaults());
+  if (StoreEdgeAssistSettings(original, settings, dialog.SaveAsUserDefaults()))
+    canvas->SetEdgeAssistSettings(settings);
+  else
+    canvas->SetEdgeAssistSettings(original);
+}
+
+bool MainWindow::StoreEdgeAssistSettings(const EdgeAssistSettings& original,
+                                         const EdgeAssistSettings& settings, bool save_as_defaults)
+{
+  const bool in_project = !project_directory_.isEmpty() && !project_file_path_.isEmpty();
+  const EdgeAssistStoragePlan plan = PlanEdgeAssistStorage(
+      original, settings, in_project, project_config_.GetEdgeAssistSettings(), save_as_defaults);
   if (plan.write_project)
   {
     const QJsonObject previous = project_config_.GetEdgeAssistSettings();
     project_config_.SetEdgeAssistSettings(plan.project_block);
     if (!SaveProjectConfig())
     {
-      // Nothing is stored: the canvas goes back to the saved settings as well
       project_config_.SetEdgeAssistSettings(previous);
-      canvas->SetEdgeAssistSettings(original);
-      QMessageBox::warning(this, "Edge Assist Settings",
+      QMessageBox::warning(this, "Selection Assistant Settings",
                            "The project file could not be written, so the settings were not "
                            "changed.\n\n" +
                                last_save_error_);
-      return;
+      return false;
     }
   }
   if (plan.save_all_to_user)
     settings.Save();
   else if (plan.save_user_local)
     settings.SaveUserLocal();
-  canvas->SetEdgeAssistSettings(settings);
+  return true;
+}
+
+void MainWindow::SetupEdgeLevelBar()
+{
+  edge_level_bar_ = new EdgeLevelBar(this);
+  edge_level_bar_->hide();
+  statusBar()->addPermanentWidget(edge_level_bar_);
+  PolygonCanvas* canvas = ui->label;
+  const auto refresh = [this, canvas]()
+  {
+    const EdgeAssistSettings& settings = canvas->GetEdgeAssist().Settings();
+    const double used = canvas->EdgeMapThreshold();
+    edge_level_bar_->ShowThreshold(
+        settings.canny_auto_thresholds && used > 0.0 ? used : settings.canny_high,
+        settings.canny_auto_thresholds, settings.edge_algorithm == EdgeAssistSettings::kEdgeCanny);
+    edge_level_bar_->setVisible(canvas->EdgeMapNeeded() && !canvas->pixmap().isNull());
+  };
+  connect(canvas, &PolygonCanvas::EdgeMapChanged, this, refresh);
+
+  // What is stored: the settings before the first move of the slider, to go back to on failure
+  const auto change = [this, canvas](EdgeAssistSettings settings)
+  {
+    if (!edge_level_before_)
+      edge_level_before_ = canvas->GetEdgeAssist().Settings();
+    canvas->SetEdgeAssistSettings(settings);
+  };
+  connect(edge_level_bar_, &EdgeLevelBar::ThresholdPicked, this,
+          [canvas, change](double high)
+          {
+            EdgeAssistSettings settings = canvas->GetEdgeAssist().Settings();
+            settings.canny_auto_thresholds = false;
+            settings.canny_high = high;
+            settings.canny_low = static_cast<double>(edgefit::kAutoLowRatio) * high;
+            change(settings);
+          });
+  connect(edge_level_bar_, &EdgeLevelBar::AutomaticPicked, this,
+          [canvas, change]()
+          {
+            EdgeAssistSettings settings = canvas->GetEdgeAssist().Settings();
+            settings.canny_auto_thresholds = true;
+            change(settings);
+          });
+  connect(edge_level_bar_, &EdgeLevelBar::Settled, this, &MainWindow::StoreEdgeLevel);
+}
+
+void MainWindow::StoreEdgeLevel()
+{
+  if (!edge_level_before_)
+    return;
+  const EdgeAssistSettings before = *edge_level_before_;
+  edge_level_before_.reset();
+  if (!StoreEdgeAssistSettings(before, ui->label->GetEdgeAssist().Settings(), false))
+    ui->label->SetEdgeAssistSettings(before);
 }
 
 void MainWindow::ApplyProjectEdgeAssistSettings()
 {
+  edge_level_before_.reset();  // belongs to the project shown before
   ui->label->SetEdgeAssistSettings(EdgeAssistSettings::ForProject(
       project_config_.GetEdgeAssistSettings(), EdgeAssistSettings::Load()));
 }
@@ -3063,6 +3171,7 @@ void MainWindow::UpdateTemperatureStatsCsv(const QString& label_path, bool label
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+  StoreEdgeLevel();
   // A training may have run for hours: closing kills it only when the user agrees
   if (ai_plugin_manager_->IsTrainingRunning() &&
       !ai_plugin_manager_->Ask({"Training Running",
@@ -3627,6 +3736,8 @@ QMap<QString, QAction*> MainWindow::ShortcutActionMap() const
   action_map["Change Class of Selected"] = ui->actionChangeSelectedClass;
   action_map["Join With Polygon"] = ui->actionJoinPolygons;
   action_map["Split Into Polygons"] = ui->actionSplitPolygon;
+  action_map["Simplify Polygon"] = ui->actionSimplifyPolygon;
+  action_map["Simplify All Polygons"] = ui->actionSimplifyAllPolygons;
   action_map["Move Polygon Left"] = move_polygon_actions_.value("Move Polygon Left");
   action_map["Move Polygon Left 10 px"] = move_polygon_actions_.value("Move Polygon Left 10 px");
   action_map["Move Polygon Right"] = move_polygon_actions_.value("Move Polygon Right");

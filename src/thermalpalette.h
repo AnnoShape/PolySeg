@@ -12,8 +12,8 @@
 #include <vector>
 
 // Colour palettes for rendering temperatures as an image (File > Import Data as Image) and
-// the check whether an image is greyscale (Edge Assist uses grey levels as temperatures only
-// for grey images).
+// the check whether an image is greyscale (Selection Assistant uses grey levels as temperatures
+// only for grey images).
 //
 // Palettes are JSON files, one palette per file (docs/thermal-data.md):
 //   {

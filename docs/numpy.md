@@ -53,5 +53,5 @@ Grey range, scale, offset, unit, NoData value and isoline step are the
 value of its own. NaN and infinity are always NoData; any other number, such as -9999, must be entered
 in the settings. It is compared with the number in the file before it is rounded.
 
-Edge Assist, statistics, AI plugins and export work as described for
+Selection Assistant, statistics, AI plugins and export work as described for
 [numeric TIFF](numeric-tiff.md#edge-assist-and-statistics).

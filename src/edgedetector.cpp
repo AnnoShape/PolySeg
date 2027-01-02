@@ -407,6 +407,7 @@ EdgeDetector::Result EdgeDetector::Detect(const QImage& image, const Params& par
                 canny.max_magnitude);
   Result result = MakeResult(canny.edges, w, h);
   result.from_temperature = on_temperature;
+  result.high_threshold = canny.high;
   return result;
 }
 

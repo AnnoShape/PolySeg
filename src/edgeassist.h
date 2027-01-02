@@ -56,7 +56,9 @@ struct EdgeAssistSettings
   double livewire_epsilon = 0.05;
   double livewire_length_penalty = 0.05;
   double livewire_margin = 10.0;  // px, ROI margin / corridor half-width while drawing
-  double simplify_tolerance = 0.5;  // px, Douglas-Peucker
+  // px, Douglas-Peucker. A path of pixels is a staircase: at 0.5 most steps stay as points, at 1
+  // a third to a seventh of them, with nearly the same deviation from the edge.
+  double simplify_tolerance = 1.0;
   // Fit existing polygon
   double fit_max_offset = 6.0;  // px
   // Pixel parameter scaling
@@ -71,7 +73,7 @@ struct EdgeAssistSettings
   // with real temperatures (not grey levels). The CSV is a snapshot from the
   // last save of that image; labels written by plugins / batch jobs get none.
   bool export_stats_csv = false;
-  // Edge detector of Show Edges, Snap to Edges and Edge Map Only (project: it moves snapped
+  // Edge detector of Show Edges, Snap to Shown Edges and Edge Map Only (project: it moves snapped
   // points). Canny thresholds are fractions of the strongest gradient of the image.
   static constexpr int kEdgeLoG = 0;    // Laplacian of Gaussian with an Otsu threshold
   static constexpr int kEdgeCanny = 1;  // Canny (edgefit::Canny)
@@ -280,7 +282,9 @@ class EdgeAssist
   // input value.
   QPointF Snap(const QPointF& p, std::optional<QPointF> normal);
   // Livewire path from a to b, simplified; includes both endpoints (exactly a and b).
-  QVector<QPointF> LiveWire(const QPointF& a, const QPointF& b);
+  // The search corridor is at least `min_margin_share` of the distance wide to each side: 0.3
+  // holds the arc of a quarter of a circle.
+  QVector<QPointF> LiveWire(const QPointF& a, const QPointF& b, double min_margin_share = 0.0);
   std::vector<segcore::Point2D> FitPolygon(const std::vector<segcore::Point2D>& polygon,
                                            bool snap_vertices);
 

@@ -90,7 +90,7 @@ Settings:
   decoder: models/sam/sam_mask_decoder_single.onnx
 ```
 
-Leave Detect Args and Train Args empty: the plugin only answers clicks (AI Tools > Click to Mask),
+Leave Detect Args and Train Args empty: the plugin only answers clicks (Selection Assistant > Click to Mask),
 so Auto Detect and Batch Detect report an error with it. The first click on an image takes longest,
 because the image is encoded then (below a second on a current CPU); the next ones reuse that.
 

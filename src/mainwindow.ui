@@ -91,23 +91,25 @@
     <addaction name="actionOutlinesOnly"/>
     <addaction name="actionCurrentClassOnly"/>
     <addaction name="separator"/>
-    <addaction name="actionNextClass"/>
-    <addaction name="actionPreviousClass"/>
-    <addaction name="separator"/>
-    <addaction name="actionSnapToEdges"/>
+    <addaction name="actionShowIsotherms"/>
+    <addaction name="actionShowEdges"/>
     <addaction name="actionEdgeMapOnly"/>
     <addaction name="separator"/>
+    <addaction name="actionTemperatureStatistics"/>
+    <addaction name="actionProjectStatistics"/>
+    <addaction name="actionShowClassGuideline"/>
+   </widget>
+   <widget class="QMenu" name="menuGo">
+    <property name="title">
+     <string>Go</string>
+    </property>
     <addaction name="actionNextImage"/>
     <addaction name="actionPreviousImage"/>
-    <addaction name="separator"/>
-    <addaction name="actionNextUnlabeled"/>
-    <addaction name="actionPreviousUnlabeled"/>
-    <addaction name="separator"/>
     <addaction name="actionFirstImage"/>
     <addaction name="actionLastImage"/>
     <addaction name="separator"/>
-    <addaction name="actionProjectStatistics"/>
-    <addaction name="actionShowClassGuideline"/>
+    <addaction name="actionNextUnlabeled"/>
+    <addaction name="actionPreviousUnlabeled"/>
    </widget>
    <widget class="QMenu" name="menuEdit">
     <property name="title">
@@ -123,6 +125,11 @@
     <addaction name="actionChangeSelectedClass"/>
     <addaction name="actionJoinPolygons"/>
     <addaction name="actionSplitPolygon"/>
+    <addaction name="actionSimplifyPolygon"/>
+    <addaction name="actionSimplifyAllPolygons"/>
+    <addaction name="separator"/>
+    <addaction name="actionNextClass"/>
+    <addaction name="actionPreviousClass"/>
     <addaction name="separator"/>
     <addaction name="actionInterpolate"/>
    </widget>
@@ -133,7 +140,6 @@
     <addaction name="actionPluginWizard"/>
     <addaction name="separator"/>
     <addaction name="actionAutoDetect"/>
-    <addaction name="actionClickToMask"/>
     <addaction name="actionBatchDetect"/>
     <addaction name="separator"/>
     <addaction name="actionTrainModel"/>
@@ -152,21 +158,19 @@
    </widget>
    <widget class="QMenu" name="menuEdgeAssist">
     <property name="title">
-     <string>Edge Assist</string>
+     <string>Selection Assistant</string>
     </property>
-    <addaction name="actionShowIsotherms"/>
-    <addaction name="actionShowEdges"/>
-    <addaction name="actionGradientSnap"/>
     <addaction name="actionLiveWire"/>
-    <addaction name="separator"/>
+    <addaction name="actionGradientSnap"/>
+    <addaction name="actionSnapToEdges"/>
     <addaction name="actionSnapToPolygons"/>
     <addaction name="actionMoveSharedPoints"/>
     <addaction name="separator"/>
     <addaction name="actionValueWand"/>
+    <addaction name="actionClickToMask"/>
+    <addaction name="separator"/>
     <addaction name="actionFitSelectedToEdges"/>
     <addaction name="actionFitAllToEdges"/>
-    <addaction name="separator"/>
-    <addaction name="actionTemperatureStatistics"/>
     <addaction name="separator"/>
     <addaction name="actionEdgeAssistSettings"/>
    </widget>
@@ -182,6 +186,7 @@
    <addaction name="menuFile"/>
    <addaction name="menuEdit"/>
    <addaction name="menuView"/>
+   <addaction name="menuGo"/>
    <addaction name="menuEdgeAssist"/>
    <addaction name="menuTools"/>
    <addaction name="menuHelp"/>
@@ -293,6 +298,22 @@
     <string>Ctrl+Shift+G</string>
    </property>
   </action>
+  <action name="actionSimplifyPolygon">
+   <property name="text">
+    <string>Simplify Polygon...</string>
+   </property>
+   <property name="toolTip">
+    <string>Fewer points for the selected polygon, with a preview</string>
+   </property>
+  </action>
+  <action name="actionSimplifyAllPolygons">
+   <property name="text">
+    <string>Simplify All Polygons...</string>
+   </property>
+   <property name="toolTip">
+    <string>Fewer points for all polygons of the image, with a preview</string>
+   </property>
+  </action>
   <action name="actionInterpolate">
    <property name="text">
     <string>Interpolate Between Images...</string>
@@ -339,10 +360,10 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Snap to Edges</string>
+    <string>Snap to Shown Edges</string>
    </property>
    <property name="toolTip">
-    <string>Snap polygon points to detected edges (Ctrl+E)</string>
+    <string>A point moves to the nearest line of View &gt; Show Edges (Ctrl+E)</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+E</string>
@@ -660,7 +681,7 @@
     <string>Show Edges</string>
    </property>
    <property name="toolTip">
-    <string>Overlay the detected edges (Canny or LoG, see Edge Assist Settings) that Snap to Edges uses (Ctrl+Shift+I)</string>
+    <string>Overlay the detected edges (Canny or LoG, see Selection Assistant Settings) that Snap to Shown Edges uses (Ctrl+Shift+I)</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+I</string>
@@ -671,10 +692,10 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Snap Vertices to Thermal Edge</string>
+    <string>Snap to Strongest Edge Nearby</string>
    </property>
    <property name="toolTip">
-    <string>Move added/dragged vertices to the nearest temperature-gradient maximum (Ctrl+G; hold Shift to invert for one click)</string>
+    <string>A point moves to where the values change most within a few pixels (Ctrl+G; hold Shift to invert for one click)</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+G</string>
@@ -685,10 +706,10 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Livewire Edges</string>
+    <string>Follow Edges (Livewire)</string>
    </property>
    <property name="toolTip">
-    <string>Trace minimum-cost path along the thermal edge between consecutive vertices (Ctrl+W)</string>
+    <string>While drawing, the line between two clicks runs along the edge in the image and is not straight (Ctrl+W)</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+W</string>
@@ -723,7 +744,7 @@
   </action>
   <action name="actionEdgeAssistSettings">
    <property name="text">
-    <string>Edge Assist Settings...</string>
+    <string>Selection Assistant Settings...</string>
    </property>
   </action>
   <action name="actionNextUnreviewed">
